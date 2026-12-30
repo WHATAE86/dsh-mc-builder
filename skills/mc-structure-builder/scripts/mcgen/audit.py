@@ -224,6 +224,207 @@ def water_containment_audit(grid, water_bases=("minecraft:water",)) -> dict:
             "leaks": res["leaks"], "samples": res["samples"]}
 
 
+_DIRS = {"north": (0, -1), "south": (0, 1), "west": (-1, 0), "east": (1, 0)}
+_TALL_PLANTS = {"sunflower", "lilac", "rose_bush", "peony", "tall_grass", "large_fern", "pitcher_plant"}
+
+
+def coverage_audit(grid, ground_y: int | None = None) -> dict:
+    """Site-density metrics for E7: how much of the buildable plot is actually used.
+
+    ground_y: main ground/floor layer (y with the most non-air cells when omitted).
+    Returns:
+      ground_coverage          non-air fraction on that layer (paths/plazas/water/garden count),
+      above_ground_coverage    columns (x,z) that have any non-air block above that layer,
+      whole_coverage           columns with any non-air block anywhere,
+      blank_ground_columns     ground cells that are air with nothing above (empty lots),
+      blank_ground_coverage    their fraction.
+    """
+    occ = grid.blocks != 0
+    X, Y, Z = grid.X, grid.Y, grid.Z
+    layer_counts = occ.sum(axis=(1, 2))
+    if ground_y is None:
+        ground_y = int(np.argmax(layer_counts))
+    ground_y = int(ground_y)
+    if not 0 <= ground_y < Y:
+        raise IndexError(f"ground_y {ground_y} outside 0..{Y - 1}")
+    ground = occ[ground_y]
+    above = occ[ground_y + 1:].any(axis=0) if ground_y + 1 < Y else np.zeros((X, Z), dtype=bool)
+    whole = occ.any(axis=0)
+    cells = X * Z
+    blank = ~(ground | above)
+    return {
+        "ground_y": ground_y,
+        "ground_cells": cells,
+        "ground_non_air": int(ground.sum()),
+        "ground_coverage": round(float(ground.mean()), 4),
+        "above_ground_columns": int(above.sum()),
+        "above_ground_coverage": round(float(above.mean()), 4),
+        "whole_columns": int(whole.sum()),
+        "whole_coverage": round(float(whole.mean()), 4),
+        "blank_ground_columns": int(blank.sum()),
+        "blank_ground_coverage": round(float(blank.mean()), 4),
+        "non_air": int(occ.sum()),
+    }
+
+
+def orientation_audit(grid, allow=()) -> dict:
+    """Check orientation/paired-state invariants of orientation-sensitive blocks.
+
+    Covered:
+      * stairs: state must carry facing/half/shape; for half=bottom the full-block/high side
+        (`facing`) must continue into a solid/stair at the same level or one level up in the
+        facing direction (flight/landing/roof slope/against a wall). For half=top the mirror
+        condition is used (same level or one level down). `allow` lists (x,y,z) decorative
+        exceptions that are skipped for stairs.
+      * doors: lower/upper pair at y / y+1, same base + facing + hinge + open + powered +
+        waterlogged.
+      * beds: foot + head adjacent along facing, same base and facing.
+      * tall plants (sunflower/lilac/rose_bush/peony/tall_grass/large_fern/pitcher_plant):
+        lower at y + upper at y+1, both carrying half=lower/upper.
+    Returns counts, problem total and up to 40 problem samples.
+    """
+    X, Y, Z = grid.X, grid.Y, grid.Z
+    solid = solid_mask(grid)
+    allow_set = {(int(a), int(b), int(c)) for a, b, c in allow}
+    problems: list[dict] = []
+    problem_count = 0
+    counts = {"doors_checked": 0, "beds_checked": 0, "plants_checked": 0, "stairs_checked": 0}
+
+    def problem(kind, x, y, z, detail=""):
+        nonlocal problem_count
+        problem_count += 1
+        if len(problems) < 40:
+            problems.append({"kind": kind, "pos": (int(x), int(y), int(z)), "detail": detail})
+
+    def inb(x, y, z):
+        return 0 <= x < X and 0 <= y < Y and 0 <= z < Z
+
+    def info(x, y, z):
+        if not inb(x, y, z):
+            return None, {}
+        return parse_state(grid.palette[int(grid.blocks[y, x, z])])
+
+    def boolv(props, key):
+        return str(props.get(key, "false")).lower() == "true"
+
+    # index palette entries once
+    parsed = [parse_state(p) for p in grid.palette]
+    for idx, (state, (base, props)) in enumerate(zip(grid.palette, parsed)):
+        if idx == 0:
+            continue
+        name = base.rsplit(":", 1)[-1]
+        coords = np.argwhere(grid.blocks == idx)
+        if base.endswith("_door"):
+            if "facing" not in props or "half" not in props or "hinge" not in props:
+                for y, x, z in coords[:10]:
+                    problem("door_missing_props", x, y, z, f"{state}: 门必须写全 facing/half/hinge/open/powered")
+                continue
+            half = props.get("half")
+            for y, x, z in coords:
+                y, x, z = int(y), int(x), int(z)
+                if half == "lower":
+                    counts["doors_checked"] += 1
+                    ub, up = info(x, y + 1, z)
+                    if ub != base or up.get("half") != "upper":
+                        problem("door_pair", x, y, z, f"门下半应在 y+1 有同材质上半；实际上方为 {ub} {up}")
+                    else:
+                        for k, dflt in (("facing", "north"), ("hinge", "left"), ("open", "false"),
+                                        ("powered", "false"), ("waterlogged", "false")):
+                            a = props.get(k, dflt)
+                            b = up.get(k, dflt)
+                            if k in ("open", "powered", "waterlogged"):
+                                a = str(a).lower(); b = str(b).lower()
+                            if a != b:
+                                problem("door_pair", x, y, z, f"门下/上半 {k} 不一致: {a!r} vs {b!r}")
+                elif half == "upper":
+                    counts["doors_checked"] += 1
+                    lb, lp = info(x, y - 1, z)
+                    if lb != base or lp.get("half") != "lower":
+                        problem("door_pair", x, y, z, f"门上半个下方没有同材质下半（下半为 {lb}）")
+                else:
+                    problem("door_props", x, y, z, f"{state}: half 只能是 lower/upper")
+        elif base.endswith("_bed"):
+            if "facing" not in props or "part" not in props:
+                for y, x, z in coords[:10]:
+                    problem("bed_missing_props", x, y, z, f"{state}: 床必须写全 facing/part=foot/head")
+                continue
+            facing = props.get("facing")
+            if facing not in _DIRS:
+                for y, x, z in coords[:10]:
+                    problem("bed_props", x, y, z, f"{state}: facing 非法")
+                continue
+            dx, dz = _DIRS[facing]
+            part = props.get("part")
+            if part not in ("foot", "head"):
+                for y, x, z in coords[:10]:
+                    problem("bed_props", x, y, z, f"{state}: part 只能是 foot/head")
+                continue
+            for y, x, z in coords:
+                y, x, z = int(y), int(x), int(z)
+                if part == "foot":
+                    counts["beds_checked"] += 1
+                    hb, hp = info(x + dx, y, z + dz)
+                    if hb != base or hp.get("part") != "head" or hp.get("facing") != facing:
+                        problem("bed_pair", x, y, z,
+                                f"床头应在脚+{facing}方向相邻且同朝向；实际 {hb} {hp}")
+                else:
+                    fb, fp = info(x - dx, y, z - dz)
+                    if fb != base or fp.get("part") != "foot" or fp.get("facing") != facing:
+                        problem("bed_pair", x, y, z,
+                                f"床脚应在头-{facing}方向相邻且同朝向；实际 {fb} {fp}")
+        elif name in _TALL_PLANTS:
+            if "half" not in props:
+                for y, x, z in coords[:10]:
+                    problem("plant_missing_props", x, y, z, f"{state}: 两格高植物必须写 half=lower/upper")
+                continue
+            half = props.get("half")
+            for y, x, z in coords:
+                y, x, z = int(y), int(x), int(z)
+                if half == "lower":
+                    counts["plants_checked"] += 1
+                    ub, up = info(x, y + 1, z)
+                    if ub != base or up.get("half") != "upper":
+                        problem("plant_pair", x, y, z, f"高植物下半上方应为同种 half=upper；实际 {ub} {up}")
+                elif half == "upper":
+                    lb, lp = info(x, y - 1, z)
+                    if lb != base or lp.get("half") != "lower":
+                        problem("plant_pair", x, y, z, f"高植物上半下方应为同种 half=lower；实际 {lb}")
+                else:
+                    problem("plant_props", x, y, z, f"{state}: half 只能是 lower/upper")
+        elif base.endswith("_stairs"):
+            if not all(k in props for k in ("facing", "half", "shape")):
+                for y, x, z in coords[:10]:
+                    problem("stairs_missing_props", x, y, z,
+                            f"{state}: 楼梯必须写全 facing/half/shape（建议用 mcgen.shapes.stairs/stair_flight）")
+                continue
+            facing = props.get("facing")
+            half = props.get("half")
+            if facing not in _DIRS or half not in ("bottom", "top") or props.get("shape") not in (
+                    "straight", "inner_left", "inner_right", "outer_left", "outer_right"):
+                for y, x, z in coords[:10]:
+                    problem("stairs_props", x, y, z, f"{state}: facing/half/shape 取值非法")
+                continue
+            dx, dz = _DIRS[facing]
+            for y, x, z in coords:
+                y, x, z = int(y), int(x), int(z)
+                if (x, y, z) in allow_set:
+                    continue
+                counts["stairs_checked"] += 1
+                fx, fz = x + dx, z + dz
+                same = inb(fx, y, fz) and bool(solid[y, fx, fz])
+                if half == "bottom":
+                    up = inb(fx, y + 1, fz) and bool(solid[y + 1, fx, fz])
+                    ok = same or up
+                    hint = f"facing={facing} 应为上坡/高侧方向；其前方({fx},{y},{fz})或({fx},{y + 1},{fz})应接实体/下一级/平台"
+                else:
+                    dn = inb(fx, y - 1, fz) and bool(solid[y - 1, fx, fz])
+                    ok = same or dn
+                    hint = f"half=top facing={facing} 为倒置楼梯全方块侧；其前方同层或下方应接实体/平台/下一级"
+                if not ok:
+                    problem("stairs_facing", x, y, z, hint)
+    return {**counts, "problems": problem_count, "samples": problems}
+
+
 def flood_from_seeds(grid, seeds, passable=None) -> np.ndarray:
     """6-neighbour flood fill over `passable` cells.
 

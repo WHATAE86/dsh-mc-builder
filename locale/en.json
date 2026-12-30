@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Building generation mode",
-    "description": "Adds a Building generation agent preset that asks for style and X/Y/Z size, confirms the design, then generates Minecraft structure files (.litematic) through code. It embraces the full block vocabulary including fluids, researches references online for original non-copied designs, polishes for exquisite detail, keeps a light style memory without biasing recommendations, and ships a multi-style skill, the mcgen toolkit, strict structural audits, a delivery review gate and Chinese file names by default.",
+    "description": "Adds a Building generation agent preset that asks for the target Minecraft version every time plus style and X/Y/Z size, confirms the design, then generates Minecraft structure files (.litematic) through code. It embraces the full block vocabulary including fluids and decorative functional blocks (anvils, lightning rods, end rods...), uses orientation-safe shapes helpers with a mandatory C5 orientation audit for stairs/doors/beds/tall plants/pillars, requires a dense well-filled site (E7 coverage) striving for maximum detail, researches references online for original non-copied designs, polishes for exquisite detail, keeps a light style memory without biasing recommendations, and ships a multi-style skill, the mcgen toolkit, strict structural audits, a delivery review gate and Chinese file names by default.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -60,7 +60,71 @@ g.put(x, y, z, "oak_leaves[persistent=true,distance=1,waterlogged=false]")  # �
 
 > 方块的**形状变体**（如 `oak_stairs`）在 1.13+ 是独立方块 ID，不是属性（不要写 `oak_stairs[shape=...]` 之外的 variant 属性）；每种材质/颜色/木种是各自独立的 ID（`stone_brick_slab`、`dark_oak_planks`……）。
 
-## 4. 流体方块
+## 4. 朝向敏感方块：统一用 `mcgen.shapes` 助手（不要手写状态）
+
+楼梯“有的对有的错”几乎都是因为手写 `facing` 时把方向搞反或把某一跑的朝向照抄给了镜像跑。**凡是带朝向/配对关系的方块，一律调用 `from mcgen import shapes` 的助手**，由代码按几何自动生成正确状态：
+
+```python
+from mcgen import Grid, shapes, audit
+g = Grid(120, 80, 120)
+
+# 1) 直跑楼梯：从 (10,5,20) 起，朝北（-Z）向上爬 12 级，宽 3（横向占 x 10..12）
+shapes.stair_flight(g, 10, 5, 20, "north", steps=12, base="stone_brick", across="x", width=3)
+
+# 2) 镜像/对向的另一跑：朝南（+Z）向上爬——必须用它自己的上坡方向 "south"
+shapes.stair_flight(g, 10, 5, 60, "south", steps=12, base="stone_brick", across="x", width=3)
+
+# 3) 单块楼梯（例如檐口、屋脊、柱础、窗台）：toward = 高侧/上坡方向
+shapes.stairs(g, 10, 20, 50, "quartz", toward="east", shape="straight")
+shapes.slab(g, 11, 20, 50, "smooth_quartz", kind="top")
+
+# 4) 门（自动放好上下两格并保持 facing/hinge/open 一致）
+shapes.door(g, 20, 5, 20, "spruce", facing="north", hinge="left")
+
+# 5) 活板门 / 床（床脚在给定坐标，床头沿 facing 相邻一格）/ 两格高花
+shapes.trapdoor(g, 20, 8, 20, "spruce", facing="north", half="top")
+shapes.bed(g, 30, 5, 30, "red", facing="east")
+shapes.tall_plant(g, 40, 5, 40, "sunflower")
+
+# 6) 原木/柱/铁链：axis 必须和实际方向一致
+shapes.pillar(g, 50, 50, 5, 30, "oak_log")                       # 竖直柱 axis=y
+shapes.axis_fill(g, 50, 70, 31, 31, 50, 50, "oak_log", "x")      # 东西向梁 axis=x
+shapes.axis_fill(g, 50, 50, 31, 31, 50, 70, "chain", "z")        # 南北向吊索 axis=z
+
+rep = audit.orientation_audit(g)        # C5：problems 必须为 0
+```
+
+### 朝向速查表
+
+| 方块 | 属性含义 | 常见错误 |
+|---|---|---|
+| 楼梯 `*_stairs`（half=bottom） | `facing` = 全方块/高侧所在一侧 = **上坡方向**（north=-Z、south=+Z、west=-X、east=+X）。直跑每升高 1 格就沿上坡方向前进 1 格 | 把 facing 写成下坡方向；U 形/双跑楼梯两跑都用同一 facing（应各自 mirror：一跑 north、反向一跑 south）；`shape=inner_left/inner_right/outer_left/outer_right` 与 facing 不匹配会导致转角缺角 |
+| 楼梯 `*_stairs`（half=top） | 倒置楼梯，`facing` 仍是全方块侧方向；用于檐下、屋顶底面、装饰 | 直接把 bottom 楼梯的 facing 套给 top 楼梯而不核对几何 |
+| 台阶 `*_slab` | `type=bottom/top/double` | 把 `double` 当楼梯用；半砖错层悬空 |
+| 门 `*_door` | 占 y（half=lower）与 y+1（half=upper）两格；两格 `facing`、`hinge`、`open`、`powered` 必须完全一致；`facing` = 放置时玩家面朝方向 | 只放了一格；上下 hinge 不同（门裂成两半）；镜像门忘记换 hinge |
+| 活板门 `*_trapdoor` | `facing` = 合页/贴附侧方向；`half=top/bottom`；`open` | 挂在墙上的活板门 facing 没有指向墙 |
+| 床 `*_bed` | 脚 `part=foot` 与头 `part=head` 沿 `facing` 方向相邻且同 facing | 只放一块；头脚方向反了（facing 应从脚指向头） |
+| 两格高花（sunflower/lilac/rose_bush/peony/tall_grass/large_fern/pitcher_plant） | `half=lower` 在下、`half=upper` 在上，同 x/z | 只放半截；上下不同种 |
+| 原木/木/石英柱/紫珀柱/玄武岩/铁链 | `axis=x/y/z` 必须与实际铺设方向一致（铁链另有 `waterlogged`） | 竖直柱子写成 `axis=x`（变成横躺原木）；梁用 `axis=y` |
+| 石墙/栅栏/玻璃板/铁栏杆 | `north/east/south/west` 连接属性与 `up`（墙）应和相邻方块匹配 | 写了 `north=true` 实际北侧无连接 → 游戏里自动重新连接/出现缺口 |
+| 告示牌/旗帜/铁轨 | 告示牌用 `rotation`（0–15）/墙挂牌用 `facing`；旗帜 `rotation`/墙旗 `facing`；铁轨 `shape`（north_south/east_west/ascending_* 等） | 挂在墙上的告示牌用了站立版 `*_sign`（应 `*_wall_sign[facing=...]`） |
+| 铁砧/避雷针/末地烛等 | 铁砧 `anvil[facing=north]`（朝向可 north/south/east/west，另有 chipped_anvil/damaged_anvil）；避雷针 `lightning_rod[facing=up,powered=false,waterlogged=false]`（facing 可取 up/down/north/east/south/west）；末地烛 `end_rod[facing=up]`（up/down/north/east/south/west） | 方向值写法错误或属性缺失；朝上/朝下的壁挂件方向要与实际贴合面一致 |
+
+`audit.orientation_audit(g)` 会检查：楼梯状态是否写全且 facing 与几何一致（bottom 楼梯在 facing 方向同层或上一层应有实体/台阶/平台，top 楼梯为镜像判据）、门上下配对一致、床 foot/head 配对、高花上下配对。**problems 必须为 0**；若有特殊装饰朝向（例如纯装饰的悬挑楼梯），在 `orientation_audit(g, allow=[(x,y,z), ...])` 中列明并在审计 detail 说明。
+
+### 更多可用的装饰与功能方块（都可以建筑，不要自我设限）
+
+| 类别 | 方块示例（按目标版本核对状态） |
+|---|---|
+| 锻造/工坊 | `anvil` / `chipped_anvil` / `damaged_anvil`（朝向属性 `facing`）、`grindstone[facing=...,face=floor/wall/ceiling]`、`stonecutter[facing=...]`、`smithing_table`、`fletching_table`、`cartography_table`、`loom`、`crafting_table`、`furnace[facing=...,lit=...]`、`blast_furnace`、`smoker`、`campfire`、`cauldron` / `water_cauldron[level=1..3]`、`brewing_stand[has_bottle_0..2=false]` |
+| 塔顶/屋脊/照明 | `lightning_rod[facing=up,powered=false,waterlogged=false]`、`end_rod[facing=up]`、`lantern[hanging=...,waterlogged=false]`、`soul_lantern[...]`、`chain[axis=y,waterlogged=false]`、`candle[candles=1..4,lit=true,waterlogged=false]`、`bell[attachment=floor/ceiling/single_wall/double_wall,facing=...]`、`beacon`、`conduit[waterlogged=true]`、`sea_lantern`、`glowstone`、`shroomlight`、`*_froglight`、`redstone_lamp[lit=true]`、`copper_bulb[lit=true,powered=false]`、`torch` / `wall_torch[facing=...]`、`soul_torch` / `soul_wall_torch` |
+| 生活/书香/信仰 | `bookshelf`、`chiseled_bookshelf`、`lectern[facing=...,has_book=false,powered=false]`、`enchanting_table`、`respawn_anchor[charges=0..4]`、`barrel[facing=...,open=false]`、`chest[facing=...,type=single]`、`trapped_chest`、`ender_chest[facing=...,waterlogged=false]`、`decorated_pot`、`flower_pot`、`item_frame[facing=...,map=false]`、`glow_item_frame[facing=...]`、`armor_stand`、`painting`（需方块实体/实体，本库不写）、各类 `*_head` / `*_skull`（`rotation`、`powered`）、`dragon_head`、`tinted_glass` |
+| 园艺/农牧 | `composter[level=0..8]`、`beehive[facing=...,honey_level=0..5]`、`bee_nest[...]`、`sweet_berry_bush[age=0..3]`、`cave_vines`、`glow_berries`、`moss_carpet`、`azalea`、`flowering_azalea`、`bamboo`、`sugar_cane`、`cactus`、`lily_pad`、`seagrass`、`tall_seagrass`、`crimson_fungus`、`warped_fungus`、`red_mushroom`、`brown_mushroom`、`pumpkin`、`carved_pumpkin[facing=...]`、`jack_o_lantern[facing=...]`、`melon`、`hay_block[axis=y]`、`dried_kelp_block` |
+| 广场/城镇小品 | `note_block[instrument=...,note=0..24,powered=false]`、`jukebox[has_record=false]`、`target`、`daylight_detector`、`lever[face=...,facing=...,powered=false]`、`stone_pressure_plate`、`piston[facing=...,extended=false]`、`dispenser[facing=...]`、`dropper[facing=...]`、`hopper[facing=...,enabled=true]`、`observer[facing=...,powered=false]`、`tripwire_hook`、`redstone_wire`、`rail` / `powered_rail` / `detector_rail` / `activator_rail`（`shape=...`）、`ladder[facing=...,waterlogged=false]`、`scaffolding[bottom=...,distance=...,waterlogged=false]` |
+
+> 装饰/功能方块数量很多，这里不是白名单也不是穷举——**任何你能正确写出目标版本状态、且能通过审计的方块都可以用**。不确定的属性先查目标版本文档或改用无属性完整方块；铁砧、避雷针、末地烛、钟、酿造台、炼药锅、砂轮、切石机、锻造台、蜂箱、讲台、附魔台等都能显著提升场景的“生活感”和精美度，别只用石材/木材/混凝土。
+
+## 5. 流体方块
 
 | 状态 | 说明 |
 |---|---|
@@ -74,7 +138,7 @@ g.put(x, y, z, "oak_leaves[persistent=true,distance=1,waterlogged=false]")  # �
 
 **流体不是承重面**：`mcgen.audit.solid_mask` 把空气与流体都视为非实体；`B1/B3` 不会把水/熔岩当作支承。水面上的桥面、平台必须另有实体支撑（桥墩/拱券/底板）。
 
-## 5. 审计与渲染注意点
+## 6. 审计与渲染注意点
 
 - `mcgen.audit.solid_mask` 把**非空气、非流体**的方块都当作支承面（包括楼梯、台阶、栅栏、树叶、花等）——这是几何近似，不判断游戏内真实承重/连接规则。**承重结构请自觉用完整实体方块**，形状方块与植物用作装饰、线脚与非承重构件；必要时用 `extra_non_solid=[...]` 把装饰方块排除出支承判定，或在专项审计里按方块状态逐类核对。
 - 通行（C3）默认以空气为可通行格（`flood_from_seeds(..., passable=air)`）；如果用了台阶、楼梯、活板门、栅栏门等可通行/可攀爬方块，需在项目审计里把它们合理计入可通行集合或明确保证主通道全为空气净空。

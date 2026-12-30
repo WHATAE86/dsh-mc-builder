@@ -41,6 +41,7 @@ B1 判定：体量 mask 某列最低非空气格为 y0；若 y0=0 或 `solid[y0-
 | C2 | 楼梯净空与连续 | 有楼梯/多层时**必须项**。每段楼梯每个踏步上方至少 2 格净空；楼梯段落连续、平台衔接不冲突；换层楼梯不占上层走廊。 |
 | C3 | 室内可达 | 有室内时**必须项**。可通行格（默认空气）6 邻域 BFS：从入口外侧/入口出发，每个带楼板的室内层都能到达；堵点必须打通或改布局。目标数=可达数。 |
 | C4 | 无越界 | 所有非空气格在 `[0,X)×[0,Y)×[0,Z)` 内（`Grid` 写入即越界报错；报告中记录 bbox）。 |
+| C5 | 朝向与配对一致性 | **必须项**。`audit.orientation_audit(g)`：`problems == 0`。检查每块楼梯的状态完整且 `facing` 与几何一致（bottom：facing 同层或上一层有实体/楼梯/平台；top：镜像判据）；门 lower/upper 在 y/y+1 成对且 facing/hinge/open/powered/waterlogged 一致；床 foot/head 沿 facing 相邻同朝向；两格高花 lower/upper 上下成对。阈值：`problems = 0`；故意装饰朝向用 `allow=[...]` 列明并在 detail 说明。 |
 
 ### D. 流体类（`fluid_containment_audit` / `water_containment_audit`）
 
@@ -60,6 +61,7 @@ B1 判定：体量 mask 某列最低非空气格为 y0；若 y0=0 或 `solid[y0-
 | E4 | 交付声明 | 原创/复刻标注正确；未游戏内实测须声明；旧版不再推荐加载须注明。 |
 | E5 | 精美度打磨 | **必须项**。按 `design-guide.md` 的“精美度标准”逐项自查并量化记录：至少完成一轮“看预览→找粗糙处→改进→重跑全链”的打磨；detail 写明打磨前后改了什么（轮廓层次/体量主次/立面进深/材质配色/装饰母题/灯光/室内/园林），并列出实际使用的形状方块、流体、灯具、植被等语汇统计。 |
 | E6 | 原创声明与参考来源 | **必须项**。detail 写明：原创设计声明；若做过网络调研，列出参考来源（标题/链接）并说明只提炼语汇未照搬；若未调研写“未做网络调研，基于内置风格目录原创”；若用户提供底稿照做，注明底稿来源。 |
+| E7 | 场地饱满度 | **必须项**。`audit.coverage_audit(g, ground_y=...)` 并写入 detail：`ground_coverage`（目标 ≥ 0.90）、`above_ground_coverage`（目标 ≥ 0.65，推荐 ≥ 0.75）、`blank_ground_columns`（应接近 0）。不达标必须补建配楼/塔楼/连廊/院墙/庭院/园林/广场小品等真实体量后重跑；水域/广场等有意留空须说明用途并有池岸、灯柱、花坛、码头、雕塑等细节。示例演示项目可在 detail 中说明为固定演示尺寸。 |
 
 ## 交付审查闸门（`scripts/review_gate.py`）
 
@@ -74,7 +76,7 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
 
 - 结构文件格式校验通过（`validate_litematic`），DataVersion 与 `--size` 匹配；
 - `审计报告.json` 存在、`ok=true`、所有检查 `ok=true`，其 `sha256` 等于**最终文件** SHA-256；
-- 必备检查编号均已 PASS：`A1`、`B1`、`B3`、`E5`、`E6`；有水/熔岩自动加 `D1`；无 `--no-interior` 时加 `C3`（可用 `--require` 追加，如 `C1,C2`）；
+- 必备检查编号均已 PASS：`A1`、`B1`、`B3`、`C5`、`E5`、`E6`、`E7`；有水/熔岩自动加 `D1`；无 `--no-interior` 时加 `C3`（可用 `--require` 追加，如 `C1,C2`）；
 - `--preview` 目录存在且至少含 2 个 PNG（应包含正面立面与剖面/俯视）。
 
 闸门失败时逐条看 `交付审查报告.json` 的 `failures`，修复后重跑整条链，直到 PASS。
@@ -93,10 +95,12 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
     {"id": "C3", "name": "室内可达", "ok": true, "detail": "320/320 可达"},
     {"id": "D1", "name": "水体围护", "ok": true, "detail": "96 水格，泄漏 0"},
     {"id": "E3", "name": "预览自查", "ok": true, "detail": "已查看 4 张预览"},
+    {"id": "C5", "name": "朝向与配对一致性", "ok": true, "detail": "楼梯 120 块 facing 全部与几何一致；门 8/8 成对；床 6/6；高花 10/10；problems=0"},
     {"id": "E5", "name": "精美度打磨", "ok": true, "detail": "第一轮打磨：补檐口线脚/窗框/灯串/花箱……"},
-    {"id": "E6", "name": "原创声明与参考来源", "ok": true, "detail": "原创设计；网络调研参考：<标题/链接>（只提炼语汇）"}
+    {"id": "E6", "name": "原创声明与参考来源", "ok": true, "detail": "原创设计；网络调研参考：<标题/链接>（只提炼语汇）"},
+    {"id": "E7", "name": "场地饱满度", "ok": true, "detail": "ground_coverage=0.94, above_ground_coverage=0.72, blank_ground_columns=3（水池区域，有驳岸与灯柱）"}
   ],
-  "passed": 8, "total": 8, "ok": true
+  "passed": 10, "total": 10, "ok": true
 }
 ```
 
@@ -113,3 +117,7 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
 7. **形状方块/流体用错**：写了目标版本不存在的方块 ID 或属性（如把 `oak_stairs` 当属性、`water` 用流动 level）→ 按 `block-palette.md` 写全正确状态，换版本时先核对；离线校验不能判断 ID 是否存在，须如实声明未游戏内实测。
 8. **精美度不足**：只求“能通过审计”，轮廓单调、立面一平面、无装饰/灯光/园林 → 按 E5 做至少一轮打磨：加檐口线脚、窗框壁柱、腰线、收分、退台、灯串、花箱、内饰陈设与园林小景，然后全链重跑。
 9. **照搬参考**：把网上某个作品/投影逐块复制 → 只提炼风格语汇做原创融合，E6 列出参考来源并声明原创。
+10. **楼梯方向错/有的对有的错**：手写 facing 或把一跑的 facing 照抄给镜像/U 形另一跑 → 用 `shapes.stairs` / `shapes.stair_flight` 按各自上坡方向生成；bottom 楼梯 facing = 上坡方向；跑 `orientation_audit` C5 到 problems=0。
+11. **门/床/高花/柱子等配对或方向错误**：只放半截、上下 hinge/facing 不一致、床脚头反向、竖直柱子 axis 写成 x → 用 `shapes.door/trapdoor/bed/tall_plant/pillar/axis_fill`，跑 C5 复核。
+12. **建筑空旷、大片空地未利用**：主体孤零零、周围大片空草地/虚空 → 按 design-guide 第 11 节补建配楼/塔楼/连廊/院墙/庭院/广场/园林/小品，用 `coverage_audit` 写 E7，达到地面层 ≥90%、地上列 ≥65%（推荐 ≥75%）。
+13. **方块语汇单调**：只用石材/木材/混凝土方盒 → 加入楼梯线脚、台阶腰线、栅栏/玻璃板、灯具、植被、铁砧/避雷针/末地烛/钟/酿造台/炼药锅/砂轮/切石机/锻造台/蜂箱/讲台等装饰功能方块（按目标版本写全状态）。

@@ -37,7 +37,7 @@ SKILL_SCRIPTS = r"$skill_scripts"
 if SKILL_SCRIPTS not in sys.path:
     sys.path.insert(0, SKILL_SCRIPTS)
 
-from mcgen import Grid, validate_litematic, audit, render  # noqa: E402
+from mcgen import Grid, validate_litematic, audit, render, shapes  # noqa: E402
 from review_gate import run_gate  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -49,7 +49,7 @@ for _stream in (sys.stdout, sys.stderr):
 NAME = "$name"
 SIZE = ($sx, $sy, $sz)  # X width, Y height, Z length; y=0 is the bottom layer
 FILE_STEM = "$filestem"
-DATA_VERSION = $data_version  # 5023 = Minecraft 26.3
+DATA_VERSION = $data_version  # 5023 = Minecraft 26.3; re-check for the version the user chose this task (always ask!)
 HAS_INTERIOR = $has_interior  # set False when the user wants no interior (skips the C3 requirement)
 OUT = Path(__file__).resolve().parent / "out"
 
@@ -59,9 +59,13 @@ def build() -> Grid:
     # TODO: design from the ground up: terrain -> foundation -> walls -> floors ->
     # roof/eaves with support -> decoration -> lighting -> landscape.
     # Use the full block vocabulary freely: full blocks, stairs, slabs, walls, fences,
-    # doors, trapdoors, panes, carpets, lanterns, plants, and fluid sources
-    # (water[level=0] / lava[level=0], always contained). See references/block-palette.md.
-    # Aim for exquisite detail (design-guide.md section 9), not just a passable box.
+    # doors, trapdoors, panes, carpets, lanterns, plants, anvils, lightning rods, end rods,
+    # bells, brewing stands, cauldrons, and fluid sources (water[level=0] / lava[level=0],
+    # always contained). See references/block-palette.md.
+    # Orientation-sensitive blocks MUST use the shapes helpers (shapes.stairs / stair_flight /
+    # door / trapdoor / bed / tall_plant / pillar / axis_fill) instead of hand-written states.
+    # Fill the site densely: secondary buildings, walls, towers, courtyards, gardens, plazas
+    # (design-guide.md sections 9 & 11), not a lonely box on an empty plot.
     return g
 
 
@@ -88,12 +92,13 @@ def main() -> int:
     # 用 mcgen.audit 原语与 audit.AuditReport 写出真实检查；必带编号：
     #   A1 格式、B1 基础落地、B3 屋顶/主要水平体量支承；
     #   有室内 → C3 可达；有门 → C1 贯通；有楼梯 → C2 净空；有水 → D1 围护；预览 → E3。
-    #   E5 精美度打磨、E6 原创声明与参考来源（后两项为闸门默认必备项）；
+    #   C5 朝向与配对一致性（audit.orientation_audit）、E5 精美度打磨、
+    #   E6 原创声明与参考来源、E7 场地饱满度（audit.coverage_audit）——均为闸门默认必备项；
     #   水池/岩浆池 → D1 用 audit.fluid_containment_audit(g)。
     # 每个 FAIL 都要修复并重跑整条链；不得只放 A1 就交付。
     ar = audit.AuditReport(NAME + " 结构审计", str(lite.resolve()), rep["sha256"])
     ar.check("格式校验", rep["ok"], "validate_litematic ok", check_id="A1")
-    # TODO: ar.check(..., check_id="B1") / B3 / C1 / C2 / C3 / D1 / E5 / E6 ...
+    # TODO: ar.check(..., check_id="B1") / B3 / C1 / C2 / C3 / D1 / C5 / E5 / E6 / E7 ...
 
     renders = render.render_all(g, OUT / "预览")
     print("已生成预览：", ", ".join(renders.values()))
@@ -129,10 +134,10 @@ README_TEMPLATE = Template('''# $name — Minecraft 结构生成项目
 
 ## 工作流
 
-1. 先和用户确认需求（风格、X/Y/Z 尺寸、原创或复刻、内饰、文件名），并把设计确认单给用户确认。
+1. 先和用户确认需求：**每次必问目标 Minecraft 版本**，再问风格、X/Y/Z 尺寸、原创或复刻、内饰/园林、文件名；把设计确认单给用户确认。
 2. 编辑 `build.py` 的 `build()`：先体量表、落地与支承，再立面与装饰。
 3. 运行 `python build.py`：格式校验 → 结构审计 → 预览 → 交付审查闸门。
-4. 补齐 `quality-checklist.md` 要求的审计项（A1/B1/B3/C3 必带；C1/C2/D1/E3 按需）并再次运行。
+4. 补齐 `quality-checklist.md` 要求的审计项（A1/B1/B3/C5/E5/E6/E7 必带；有室内加 C3；有门/楼梯加 C1/C2；有流体加 D1；E3 预览）并再次运行；朝向敏感方块用 `mcgen.shapes` 助手，场地要饱满（`audit.coverage_audit`）。
 5. 用 read_image 亲自查看 `out/预览/*.png`；把 E3 检查写进审计。
 6. 闸门 PASS 才交付；如实说明尚未在游戏客户端实测。
 

@@ -1,0 +1,236 @@
+"""Orientation-safe placement helpers for stairs, doors, trapdoors, beds, tall plants and pillars.
+
+Use these helpers instead of hand-writing block states for orientation-sensitive blocks:
+a single wrong `facing`/`axis`/`half` value makes stairs point the wrong way, doors split,
+beds break or logs lie flat.  Directions (`north/south/east/west`) are world directions:
+  north = -Z, south = +Z, west = -X, east = +X.
+
+Key semantics (Java Edition):
+  * stairs (half=bottom): `facing` is the full-block/high side direction == the direction you
+    climb toward.  A flight that climbs north uses facing=north on every step.
+  * door: `facing` is the direction the player faces when placing it; the door's front faces
+    the opposite side. `half=lower` and `half=upper` must be placed as a pair with the same
+    facing/hinge/open/powered values.
+  * trapdoor: `facing` is the side it is attached/hinged to (the clicked face direction).
+  * bed: `facing` is the direction from the foot part toward the head part.
+  * tall plants (sunflower/lilac/rose_bush/peony/tall_grass/large_fern/pitcher_plant):
+    lower + upper parts in a vertical pair.
+  * logs / pillars / chains: `axis` must match how the block is laid (y = vertical column).
+"""
+from __future__ import annotations
+
+DIRECTIONS = {"north": (0, -1), "south": (0, 1), "west": (-1, 0), "east": (1, 0)}
+STEPS_WORDS = ("bottom", "top")
+STAIR_SHAPES = ("straight", "inner_left", "inner_right", "outer_left", "outer_right")
+
+
+def _ns(base: str) -> str:
+    b = base.strip()
+    if ":" not in b:
+        b = "minecraft:" + b
+    return b
+
+
+def _with_suffix(base: str, suffix: str) -> str:
+    b = _ns(base)
+    if b.endswith(suffix):
+        return b
+    return b + suffix
+
+
+def _bool(v) -> str:
+    return "true" if v else "false"
+
+
+def _check_dir(d: str) -> tuple[int, int]:
+    if d not in DIRECTIONS:
+        raise ValueError(f"direction must be one of {tuple(DIRECTIONS)}, got {d!r}")
+    return DIRECTIONS[d]
+
+
+def _check_in(g, x, y, z, what="block"):
+    if not (0 <= x < g.X and 0 <= y < g.Y and 0 <= z < g.Z):
+        raise IndexError(f"{what} ({x},{y},{z}) is outside grid {g.X}x{g.Y}x{g.Z}")
+
+
+# --------------------------------------------------------------------------- state builders
+def stair_state(base: str, toward: str, *, half: str = "bottom", shape: str = "straight",
+                waterlogged: bool = False) -> str:
+    """State string for a stair (or non-full stair-like block) climbing toward `toward`.
+
+    half='bottom' (default): `toward` is the ascent direction (full-block/high side faces it).
+    half='top': upside-down stair; facing still names the full-block side.
+    """
+    _check_dir(toward)
+    if half not in STEPS_WORDS:
+        raise ValueError("half must be 'bottom' or 'top'")
+    if shape not in STAIR_SHAPES:
+        raise ValueError(f"shape must be one of {STAIR_SHAPES}")
+    b = _with_suffix(base, "_stairs")
+    return f"{b}[facing={toward},half={half},shape={shape},waterlogged={_bool(waterlogged)}]"
+
+
+def slab_state(base: str, *, kind: str = "bottom", waterlogged: bool = False) -> str:
+    if kind not in ("top", "bottom", "double"):
+        raise ValueError("kind must be top/bottom/double")
+    b = _with_suffix(base, "_slab")
+    if b.rsplit(":", 1)[-1] in ("stone", "smooth_stone", "sandstone", "red_sandstone", "cobblestone",
+                                "mossy_cobblestone", "brick", "quartz", "nether_brick", "red_nether_brick",
+                                "purpur", "prismarine", "dark_prismarine", "end_stone_brick", "mud_brick"):
+        # vanilla ids: stone_slab, smooth_stone_slab, brick_slab, quartz_slab ... (regular `_slab` is right)
+        pass
+    return f"{b}[type={kind},waterlogged={_bool(waterlogged)}]"
+
+
+def door_state(base: str, facing: str, *, half: str = "lower", hinge: str = "left",
+               open: bool = False, powered: bool = False, waterlogged: bool = False) -> str:
+    _check_dir(facing)
+    if half not in ("lower", "upper"):
+        raise ValueError("half must be lower/upper")
+    if hinge not in ("left", "right"):
+        raise ValueError("hinge must be left/right")
+    b = _with_suffix(base, "_door")
+    return (f"{b}[facing={facing},half={half},hinge={hinge},open={_bool(open)},"
+            f"powered={_bool(powered)},waterlogged={_bool(waterlogged)}]")
+
+
+def trapdoor_state(base: str, facing: str = "north", *, half: str = "top", open: bool = False,
+                   powered: bool = False, waterlogged: bool = False) -> str:
+    _check_dir(facing)
+    if half not in ("top", "bottom"):
+        raise ValueError("half must be top/bottom")
+    b = _with_suffix(base, "_trapdoor")
+    return (f"{b}[facing={facing},half={half},open={_bool(open)},powered={_bool(powered)},"
+            f"waterlogged={_bool(waterlogged)}]")
+
+
+def bed_state(base: str, facing: str, *, part: str = "foot") -> str:
+    _check_dir(facing)
+    if part not in ("foot", "head"):
+        raise ValueError("part must be foot/head")
+    b = _with_suffix(base, "_bed")
+    return f"{b}[facing={facing},occupied=false,part={part}]"
+
+
+def axis_state(base: str, axis: str = "y", *, waterlogged: bool | None = None) -> str:
+    if axis not in ("x", "y", "z"):
+        raise ValueError("axis must be x/y/z")
+    b = _ns(base)
+    extra = "" if waterlogged is None else f",waterlogged={_bool(waterlogged)}"
+    return f"{b}[axis={axis}{extra}]"
+
+
+# --------------------------------------------------------------------------- placement helpers
+def stairs(g, x: int, y: int, z: int, base: str, toward: str, *, half: str = "bottom",
+           shape: str = "straight", waterlogged: bool = False) -> str:
+    """Place one stair at (x,y,z); `toward` is the ascent / full-block side direction."""
+    state = stair_state(base, toward, half=half, shape=shape, waterlogged=waterlogged)
+    g.put(x, y, z, state)
+    return state
+
+
+stair = stairs
+
+
+def slab(g, x: int, y: int, z: int, base: str, *, kind: str = "bottom", waterlogged: bool = False) -> str:
+    state = slab_state(base, kind=kind, waterlogged=waterlogged)
+    g.put(x, y, z, state)
+    return state
+
+
+def stair_flight(g, x: int, y: int, z: int, toward: str, steps: int, base: str, *,
+                 across: str = "x", width: int = 1, shape: str = "straight",
+                 waterlogged: bool = False) -> list[tuple[int, int, int]]:
+    """Build a straight bottom-half stair flight that climbs toward `toward`.
+
+    * (x, y, z) is the lowest step's cell at the minimum `across` coordinate.
+    * each next step is +1 along `toward` horizontally and +1 in y;
+    * `across` ('x' or 'z') must be perpendicular to `toward`; `width` cells extend toward +across;
+    Everything shares the same facing == `toward`, so mirrored flights cannot disagree.
+    Returns the list of stair coordinates.
+    """
+    dx, dz = _check_dir(toward)
+    if across not in ("x", "z"):
+        raise ValueError("across must be 'x' or 'z'")
+    if (across == "x" and dx != 0) or (across == "z" and dz != 0):
+        raise ValueError(f"across={across!r} must be perpendicular to toward={toward!r}")
+    if steps < 1 or width < 1:
+        raise ValueError("steps and width must be >= 1")
+    state = stair_state(base, toward, half="bottom", shape=shape, waterlogged=waterlogged)
+    placed = []
+    for i in range(steps):
+        sx, sy, sz = x + dx * i, y + i, z + dz * i
+        for j in range(width):
+            px, py, pz = (sx + j, sy, sz) if across == "x" else (sx, sy, sz + j)
+            g.put(px, py, pz, state)
+            placed.append((px, py, pz))
+    return placed
+
+
+def door(g, x: int, y: int, z: int, base: str, facing: str, *, hinge: str = "left",
+         open: bool = False, powered: bool = False, waterlogged: bool = False) -> str:
+    """Place a full two-block door: lower part at y, upper part at y+1 with identical
+    facing/hinge/open/powered/waterlogged. Returns the lower state."""
+    _check_in(g, x, y, z, "door lower")
+    _check_in(g, x, y + 1, z, "door upper")
+    low = door_state(base, facing, half="lower", hinge=hinge, open=open, powered=powered, waterlogged=waterlogged)
+    up = door_state(base, facing, half="upper", hinge=hinge, open=open, powered=powered, waterlogged=waterlogged)
+    g.put(x, y, z, low)
+    g.put(x, y + 1, z, up)
+    return low
+
+
+def trapdoor(g, x: int, y: int, z: int, base: str, facing: str = "north", *, half: str = "top",
+             open: bool = False, powered: bool = False, waterlogged: bool = False) -> str:
+    state = trapdoor_state(base, facing, half=half, open=open, powered=powered, waterlogged=waterlogged)
+    g.put(x, y, z, state)
+    return state
+
+
+def bed(g, x: int, y: int, z: int, base: str, facing: str, *, color: str = "") -> str:
+    """Place a bed with its foot at (x,y,z) and head one block toward `facing`.
+
+    `base` may be 'red_bed' or just 'red'; `color` is accepted as an alias.
+    """
+    dx, dz = _check_dir(facing)
+    hx, hz = x + dx, z + dz
+    _check_in(g, x, y, z, "bed foot")
+    _check_in(g, hx, y, hz, "bed head")
+    b = _ns(base or color)
+    if not b.endswith("_bed"):
+        b += "_bed"
+    g.put(x, y, z, bed_state(b, facing, part="foot"))
+    g.put(hx, y, hz, bed_state(b, facing, part="head"))
+    return b
+
+
+TALL_PLANTS = {"sunflower", "lilac", "rose_bush", "peony", "tall_grass", "large_fern", "pitcher_plant"}
+
+
+def tall_plant(g, x: int, y: int, z: int, base: str, *, waterlogged: bool = False) -> str:
+    """Place a two-block-tall plant: lower at y, upper at y+1."""
+    b = _ns(base)
+    name = b.rsplit(":", 1)[-1]
+    if name not in TALL_PLANTS:
+        raise ValueError(f"not a known two-block plant: {name}; known: {sorted(TALL_PLANTS)}")
+    _check_in(g, x, y, z, "plant lower")
+    _check_in(g, x, y + 1, z, "plant upper")
+    g.put(x, y, z, f"{b}[half=lower,waterlogged={_bool(waterlogged)}]")
+    g.put(x, y + 1, z, f"{b}[half=upper,waterlogged={_bool(waterlogged)}]")
+    return b
+
+
+def axis_fill(g, x0: int, x1: int, y0: int, y1: int, z0: int, z1: int, base: str, axis: str = "y",
+              *, waterlogged: bool | None = None) -> str:
+    """Fill an inclusive box with an axis block (log / pillar / chain / basalt ...) using the
+    correct `axis` for the beam direction: vertical column -> 'y', east-west -> 'x', north-south -> 'z'."""
+    state = axis_state(base, axis, waterlogged=waterlogged)
+    g.fill(x0, x1, y0, y1, z0, z1, state)
+    return state
+
+
+def pillar(g, x: int, z: int, y0: int, y1: int, base: str, *, waterlogged: bool | None = None) -> str:
+    """Vertical axis block column at (x,z) from y0..y1 (axis=y)."""
+    if y1 < y0:
+        y0, y1 = y1, y0
+    return axis_fill(g, x, x, y0, y1, z, z, base, "y", waterlogged=waterlogged)

@@ -25,7 +25,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-DEFAULT_REQUIRED = ("A1", "B1", "B3", "E5", "E6")  # format, foundation, roof support, polish log, originality/sources
+DEFAULT_REQUIRED = ("A1", "B1", "B3", "C5", "E5", "E6", "E7")  # format, support, orientation, polish, originality, site density
 
 
 def parse_size(text: str):

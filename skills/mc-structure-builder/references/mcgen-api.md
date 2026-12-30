@@ -5,7 +5,7 @@
 ```python
 import sys
 sys.path.insert(0, r"<技能基目录>/scripts")
-from mcgen import Grid, validate_litematic, audit, render
+    from mcgen import Grid, validate_litematic, audit, render, shapes
 ```
 
 依赖：Python 3.10+、numpy；渲染需 Pillow。`audit.flood_from_seeds` 有 scipy 时自动加速，没有时用纯 Python BFS（只把小的可通行集合传入即可）。
@@ -68,6 +68,19 @@ audit.fluid_containment_audit(g, fluid_bases=("minecraft:water", "minecraft:lava
 audit.base_counts(g) -> {"minecraft:oak_stairs": n, ...}
 # 按 base 名聚合计数（忽略属性），可用于 E5 精美度证据：统计用了多少形状方块/灯具/植被/流体。
 
+audit.orientation_audit(g, allow=()) -> {
+  "doors_checked", "beds_checked", "plants_checked", "stairs_checked",
+  "problems", "samples": [{"kind","pos","detail"}, ...] }
+# C5 朝向与配对审计：楼梯 facing 与几何一致性（bottom: facing 方向同层或上一层有实体/楼梯/平台；
+# top: 同层或下一层）、门 lower/upper 配对与属性一致、床 foot/head 沿 facing 相邻、高花上下配对、
+# 状态属性写全。problems 必须为 0；allow=[(x,y,z), ...] 豁免故意装饰朝向。
+
+audit.coverage_audit(g, ground_y=None) -> {
+  "ground_y", "ground_cells", "ground_non_air", "ground_coverage",
+  "above_ground_columns", "above_ground_coverage", "whole_columns", "whole_coverage",
+  "blank_ground_columns", "blank_ground_coverage", "non_air" }
+# E7 场地饱满度：ground_y 缺省取非空气最多的层；above 为该层之上任意非空气的列。
+
 reached = audit.flood_from_seeds(g, seeds, passable=None)   # bool mask，可通行格
 #   seeds: [(x,y,z), ...] 或 bool mask（需在 passable 内）
 #   passable: bool mask 或状态列表；None = 所有非 solid 格（空气+流体）
@@ -97,6 +110,25 @@ report = ar.save(outdir / "audit_report.json")
 ```
 
 门洞/楼梯净空/逐层可达等“体量专属”检查用 `box_mask` + `mask_for_states` + `flood_from_seeds` 组合，或自行遍历坐标（如逐行验证门洞空气、逐踏步检查上方净空）。
+
+## 朝向安全助手（`mcgen.shapes`）——朝向敏感方块必须用它
+
+```python
+from mcgen import shapes
+shapes.stairs(g, x, y, z, "quartz", "east")            # bottom 楼梯，facing=上坡/高侧方向
+shapes.stair_flight(g, x, y, z, "north", steps=12, base="stone_brick", across="x", width=3)
+shapes.slab(g, x, y, z, "smooth_quartz", kind="top")
+shapes.door(g, x, y, z, "spruce", "north", hinge="left", open=False)   # 自动放 lower+upper
+shapes.trapdoor(g, x, y, z, "spruce", "north", half="top")
+shapes.bed(g, x, y, z, "red", "east")                  # 脚在 (x,y,z)，头在 +facing 相邻
+shapes.tall_plant(g, x, y, z, "sunflower")             # lower+upper 成对
+shapes.pillar(g, x, z, y0, y1, "oak_log")              # 竖直 axis=y
+shapes.axis_fill(g, x0, x1, y0, y1, z0, z1, "chain", "z")  # 南北向吊索 axis=z
+```
+
+- 状态字符串构造器：`stair_state(base, toward, half="bottom", shape="straight", waterlogged=False)`、`slab_state(base, kind="bottom", waterlogged=False)`、`door_state(base, facing, half=..., hinge=..., open=..., powered=..., waterlogged=...)`、`trapdoor_state(base, facing="north", half="top", ...)`、`bed_state(base, facing, part="foot")`、`axis_state(base, axis="y", waterlogged=None)`。
+- `toward` 对 bottom 楼梯是**上坡方向**（north=-Z/south=+Z/west=-X/east=+X）；`stair_flight` 每步沿 toward 前进 1 格并 +1 y，全部 facing=toward。U 形/镜像双跑分别调用并传各自的朝向。
+- 其他朝向类（告示牌 rotation、铁轨 shape、铁砧/避雷针/末地烛 facing 等）按 `block-palette.md` 写全属性，并跑 `orientation_audit`（C5）。
 
 ## 离线预览（`mcgen.render`）
 
@@ -132,7 +164,7 @@ python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litemati
   --out out/交付审查报告.json [--require C1,C2] [--no-interior]
 ```
 
-闸门 G1–G6：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`E5`、`E6` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG。退出码 0 = PASS。
+闸门 G1–G6：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`C5`、`E5`、`E6`、`E7` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG。退出码 0 = PASS。
 
 ## 轻量风格记忆（`scripts/style_memory.py`）
 

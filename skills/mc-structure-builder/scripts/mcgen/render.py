@@ -106,6 +106,18 @@ def _extend_hex() -> None:
         "red_banner": "#A12722", "white_banner": "#E9ECEC", "blue_banner": "#35399D", "gold_banner": "#F8C627",
         "rail": "#8C7A5B", "powered_rail": "#C9A03A", "detector_rail": "#8C7A5B", "activator_rail": "#8C7A5B",
         "redstone_wire": "#9C1B14", "lever": "#8A7B6A", "ladder": "#8B6B3F",
+        "anvil": "#4A4A4E", "chipped_anvil": "#4A4A4E", "damaged_anvil": "#4A4A4E",
+        "lightning_rod": "#C97B4A", "end_rod": "#E8D8C0", "bell": "#D9B45A",
+        "brewing_stand": "#B58A4A", "cauldron": "#4A4A4E", "grindstone": "#8A8A8A",
+        "stonecutter": "#9A9A9A", "smithing_table": "#4A3A32", "cartography_table": "#5A4630",
+        "fletching_table": "#B99763", "loom": "#B99763", "composter": "#8B6B3F",
+        "beehive": "#B58A4A", "bee_nest": "#C9A34A", "note_block": "#5B3E2B", "jukebox": "#5B3E2B",
+        "lectern": "#9C7A46", "enchanting_table": "#3A2F4A", "respawn_anchor": "#5A3A8A",
+        "beacon": "#7BD5E8", "conduit": "#8AD5D0", "target": "#E8D8C0", "daylight_detector": "#B99763",
+        "dragon_egg": "#1A0F1E", "turtle_egg": "#D8E8C0", "sniffer_egg": "#C9A0A0",
+        "player_head": "#B08855", "skeleton_skull": "#D8D8D0", "wither_skeleton_skull": "#3A3A3A",
+        "zombie_head": "#5A8A4A", "creeper_head": "#5AA04A", "dragon_head": "#2A2A3A", "piglin_head": "#D8A090",
+        "soul_torch": "#6BC9D0", "redstone_torch": "#D04A3A", "lantern_hanging": "#F7B45A",
     }
     for name, hx in extra.items():
         setdefault(name, hx)

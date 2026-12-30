@@ -123,6 +123,20 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     in_bounds = bbox is not None and all(0 <= bbox["min"][i] and bbox["max"][i] < SIZE[i] for i in range(3))
     ar.check("无越界", in_bounds, f"bbox={bbox}", check_id="C4")
 
+    orient = audit.orientation_audit(g)
+    ar.check("朝向与配对一致性", orient["problems"] == 0,
+             f"楼梯 {orient['stairs_checked']} 块（楼梯朝向校验）、门 {orient['doors_checked']} 扇、"
+             f"床 {orient['beds_checked']} 张、高花 {orient['plants_checked']} 株；problems={orient['problems']}",
+             data=orient, check_id="C5")
+
+    cov = audit.coverage_audit(g, ground_y=3)
+    cov_ok = cov["ground_coverage"] >= 0.90 and cov["blank_ground_columns"] == 0
+    ar.check("场地饱满度（E7 指标记录）", cov_ok,
+             f"示例小屋固定演示尺寸：ground_y=3 地面覆盖率={cov['ground_coverage']:.0%}，"
+             f"地上列覆盖率={cov['above_ground_coverage']:.0%}，空白列={cov['blank_ground_columns']}。"
+             "真实项目目标：地面层 ≥90%、地上列 ≥65%（推荐 ≥75%），不达标须补建配楼/院墙/园林/小品后重跑",
+             data=cov, check_id="E7")
+
     families = audit.base_counts(g)
     ar.check("精美度自查（示例：灯、书柜、树、花与水景层次）", True,
              "示例内置起点：山墙坡顶+烟囱+门廊小径+水池+树+室内灯/书柜；真实项目须按 "
