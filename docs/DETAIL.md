@@ -45,6 +45,16 @@
 
 “通过审计”只是最低线。模板/技能要求至少完成一整轮打磨：生成并查看预览 → 找出最粗糙的 3–5 处 → 改进轮廓与天际线、体量主次与收分、立面进深（檐口/窗框/壁柱/腰线）、材质配色、装饰母题、灯光氛围、室内陈设、园林景观 → 重跑全链。审计中新增 `E5 精美度打磨`（记录打磨前后改了什么、使用了哪些形状方块/灯具/植被/流体）与 `E6 原创声明与参考来源`，两者都是交付闸门的默认必备项。
 
+## 去方盒化与曲线造型
+
+- 拒绝“方盒 + 三角顶”的克隆建筑：平面要有翼楼、门廊、角楼、凸窗、切角或圆形体量；屋顶至少混合 2 种形式（弧线坡顶、圆锥顶、穹顶、洋葱顶/钟形顶、重檐、多山墙、老虎窗、尖塔、平屋顶露台）；立面要有勒脚、壁柱/扶壁/半木构架、腰线、檐口、窗楣窗台、拱窗/玫瑰窗/圆窗、门廊台阶、阳台栏杆与灯笼/铁砧/避雷针/末地烛/钟等装饰；**禁止整面墙等距复制同款方窗、禁止相邻建筑复制粘贴、禁止大面积高对比 1×1/2×2 棋盘格铺地**（广场改用低对比混色、环形/放射/带状镶边/中央徽章/花坛等设计）。每个主要建筑至少 2–3 个非方盒特征，E5 检查需写明去方盒化措施。
+- 新增 `mcgen.curves` 曲线造型助手：`cylinder`（圆塔/圆筒，可空心放螺旋梯）、`cone_roof`（圆锥/多边攒尖顶）、`dome`（半球/椭球穹顶）、`layered_dome`（自定义半径序列做洋葱顶/钟形顶，向上变宽需 `check_monotonic=False` 并补支承）、`arch_offsets`（圆拱/尖拱/平拱窗门掩码）、`disc_offsets`（圆盘/环带/圆形花坛/环形铺装）；圆环屋檐楼梯用 `shapes.stairs_toward_point` 指向圆心。相关规则见 `design-guide.md` 第 13 节与 `style-catalog.md`（法国文艺复兴城堡、都铎半木构等）。
+
+## 网络调研失败时的降级
+
+- 网页工具失败很常见：搜索可能超时或返回 0 结果（如 `ddg-lite timed out after 10s`、`engine "bing" returned 0 results`）；抓取可能被 SSRF 防护拦截（本机 DNS/代理把域名解析到内网/保留地址，如 `en.wikipedia.org resolves to private address 2001::1`）、被 Cloudflare 反爬拒绝（`HTTP 403, cf-mitigated: challenge`，如 britannica.com）或超时。`minecraft.wiki` 等页面通常可直接取回。
+- 技能规定：失败时换短关键词/可访问域名（minecraft.wiki、zh.minecraft.wiki、官方文档等）最多重试 1–2 次；仍失败或用户不需要调研则停止调用网页工具，改用内置 `style-catalog.md` 与通用建筑知识继续原创，E6/交付说明如实写“调研受限/未做网络调研，基于内置风格目录原创”；只引用实际取回或确有摘要的来源，不编造。
+
 ## 轻量风格记忆
 
 - 提供 `scripts/style_memory.py`：`list` 查看、`remember` 追加、`forget` 删除、`path` 显示路径；默认存 `~/.dsh/mc-builder/style-memory.json`（沙箱不可写时回退到工作区 `.dsh/mc-builder/style-memory.json`，也可用 `MC_STYLE_MEMORY` 指定），最多保留最近 24 条简短记录（风格名/类型/几个关键词/配色/一句话备注/时间）。
@@ -63,12 +73,12 @@
 
 - `references/style-catalog.md`：多建筑类型/风格的设计要素、体量策略、支承风险与材质配色。
 - `references/block-palette.md`：全方块与流体语汇（方块状态语法、形状方块/家具/植被/灯具/红石/流体示例与审计注意点）。
-- `references/design-guide.md`：通用设计方法（体量、支承、比例、全方块运用、流体、精美度标准、风格记忆原则、预览自查）。
+- `references/design-guide.md`：通用设计方法（体量、支承、比例、全方块运用、流体、精美度标准、场地饱满、朝向安全、风格记忆原则、去方盒化与曲线造型、预览自查）。
 - `references/case-potala.md`：从真实布达拉宫风格山城会话（4 轮迭代、最终 R2 版审计 63/63）提炼的案例与事故数据。
 - `references/litematic-format.md`：`.litematic` v7.1 的 NBT 字段、位打包、调色板与版本规则。
 - `references/quality-checklist.md`：严格验收清单、检查编号与交付闸门要求。
 - `references/mcgen-api.md`：工具库 API（含流体围护、base 计数、扩充配色、风格记忆）。
-- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含朝向审计 C5、覆盖率 E7）、朝向安全助手 `shapes`。
+- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含朝向审计 C5、覆盖率 E7）、朝向安全助手 `shapes`、曲线造型助手 `curves`。
 - `scripts/style_memory.py`、`scripts/review_gate.py`、`scripts/validate_litematic.py`、`scripts/example_house.py`、`scripts/scaffold.py`。
 
 ## 中文命名

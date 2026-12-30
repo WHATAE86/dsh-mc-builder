@@ -128,7 +128,24 @@ shapes.axis_fill(g, x0, x1, y0, y1, z0, z1, "chain", "z")  # 南北向吊索 axi
 
 - 状态字符串构造器：`stair_state(base, toward, half="bottom", shape="straight", waterlogged=False)`、`slab_state(base, kind="bottom", waterlogged=False)`、`door_state(base, facing, half=..., hinge=..., open=..., powered=..., waterlogged=...)`、`trapdoor_state(base, facing="north", half="top", ...)`、`bed_state(base, facing, part="foot")`、`axis_state(base, axis="y", waterlogged=None)`。
 - `toward` 对 bottom 楼梯是**上坡方向**（north=-Z/south=+Z/west=-X/east=+X）；`stair_flight` 每步沿 toward 前进 1 格并 +1 y，全部 facing=toward。U 形/镜像双跑分别调用并传各自的朝向。
+- 圆环/弧形屋檐楼梯：`shapes.stairs_toward_point(g, x, y, z, base, px, pz, half="bottom", shape="straight")` 让 facing 自动指向点 (px,pz)（传圆心即朝内/上坡）；`shapes.toward_vector(dx,dz)` 返回最近基本方向。
 - 其他朝向类（告示牌 rotation、铁轨 shape、铁砧/避雷针/末地烛 facing 等）按 `block-palette.md` 写全属性，并跑 `orientation_audit`（C5）。
+
+## 曲线造型助手（`mcgen.curves`）——去方盒化、拱窗、圆塔、穹顶
+
+```python
+from mcgen import shapes, curves
+curves.disc_offsets(radius, center=(0, 0))          # 圆盘内 (dx,dz) 偏移列表
+curves.cylinder(g, cx, cz, radius, y0, y1, material, hollow=False, wall=1, center=(0,0))
+curves.cone_roof(g, cx, cz, radius, y_base, material, height, top=1, center=(0,0))
+curves.dome(g, cx, cz, radius, y_base, material, height=None, center=(0,0))
+curves.layered_dome(g, cx, cz, radii, y_base, material, center=(0,0), check_monotonic=True)
+curves.arch_offsets(width, height, style="round"|"pointed"|"flat")  # [(dx,dy)]，dy=0 在底部
+```
+
+- `(cx,cz)` 是锚点方块列；`center=(0.5,0.5)` 可让偶数直径居中；半径单位格（格心距 ≤ radius+0.5）。
+- `cylinder(hollow=True)` 生成空心圆塔（墙厚 `wall`），内部可放楼板/螺旋梯；`cone_roof` 逐层线性收小（圆锥/多边攒尖）；`dome` 按半球/椭球轮廓收小；`layered_dome` 自定义每层半径（洋葱顶/钟形顶/收腰顶），默认要求半径向上不增（自然受下方支承），向上变宽必须 `check_monotonic=False` 并另行补支承/专项审计。
+- `arch_offsets` 用于清出或填充拱形窗/门；`disc_offsets` 可做圆形花坛、环形铺装、同心圆图案、环形屋檐。曲线造型后照常跑全套审计（新增体量纳入 B1/B3 等项目 mask）。
 
 ## 离线预览（`mcgen.render`）
 

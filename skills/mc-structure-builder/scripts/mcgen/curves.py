@@ -1,0 +1,152 @@
+"""Curved / non-box geometry helpers (round towers, cones, domes, arches).
+
+All helpers are voxel approximations and write plain block states through `Grid.put/fill`,
+so they work with any target-version material. Coordinates:
+  * (cx, cz) is the anchor block column; `center=(dx, dz)` shifts the geometric centre
+    relative to that anchor in block units (e.g. center=(0.5, 0.5) for an even diameter).
+  * radius is measured in blocks; a cell is inside when its centre is within radius + 0.5.
+  * y grows upward, y_base is the lowest layer.
+
+Use these to break up "box + pyramid roof" buildings: round corner towers, apse, domed
+pavilions, conical turrets, curved roofs, arched windows/doors.  Always keep structural
+logic (B1/B3) in mind: layered_dome/cone_roof shrink upward so every layer rests on the
+one below; overhanging eaves or bulging onion domes need corbels/support and explicit
+audit (pass check_monotonic=False for custom profiles).
+"""
+from __future__ import annotations
+
+import math
+
+
+def disc_offsets(radius: float, center: tuple[float, float] = (0.0, 0.0)) -> list[tuple[int, int]]:
+    """Integer (dx, dz) offsets inside a circle of `radius` around `center`."""
+    if radius <= 0:
+        raise ValueError("radius must be positive")
+    cx, cz = float(center[0]), float(center[1])
+    lim = float(radius) + 0.5
+    lim2 = lim * lim
+    x0, x1 = math.ceil(cx - lim), math.floor(cx + lim)
+    z0, z1 = math.ceil(cz - lim), math.floor(cz + lim)
+    out = []
+    for dz in range(z0, z1 + 1):
+        for dx in range(x0, x1 + 1):
+            ex, ez = dx - cx, dz - cz
+            if ex * ex + ez * ez <= lim2:
+                out.append((dx, dz))
+    return out
+
+
+def cylinder(g, cx: int, cz: int, radius: float, y0: int, y1: int, material: str, *,
+             hollow: bool = False, wall: int = 1, center: tuple[float, float] = (0.0, 0.0)) -> int:
+    """Fill a vertical cylinder (round tower body) from y0..y1 inclusive.
+
+    hollow=True leaves an interior cavity (wall thickness `wall`, at least 1) so the
+    tower can hold floors/stairs. Returns the number of cells written.
+    """
+    y0, y1 = sorted((int(y0), int(y1)))
+    offs = disc_offsets(radius, center)
+    if hollow:
+        inner = disc_offsets(radius - max(1, int(wall)), center) if radius - max(1, int(wall)) > 0 else []
+        inner_set = set(inner)
+        offs = [o for o in offs if o not in inner_set]
+    n = 0
+    for y in range(y0, y1 + 1):
+        for dx, dz in offs:
+            g.put(cx + dx, y, cz + dz, material)
+            n += 1
+    return n
+
+
+def layered_dome(g, cx: int, cz: int, radii: list[float], y_base: int, material: str, *,
+                 center: tuple[float, float] = (0.0, 0.0), check_monotonic: bool = True) -> int:
+    """Fill successive horizontal discs with the given radii (one radius per y layer).
+
+    Radii must be non-increasing from bottom to top for natural support; pass
+    check_monotonic=False for deliberate onion-dome bulges/overhangs (then audit support).
+    Returns number of layers written.
+    """
+    prev = None
+    layers = 0
+    for i, r in enumerate(radii):
+        r = float(r)
+        if r <= 0:
+            continue
+        if check_monotonic and prev is not None and r > prev + 1e-9:
+            raise ValueError(f"radii must be non-increasing for a supported dome: layer {i} radius {r} > {prev}")
+        prev = r
+        for dx, dz in disc_offsets(r, center):
+            g.put(cx + dx, int(y_base) + i, cz + dz, material)
+        layers += 1
+    if layers == 0:
+        raise ValueError("radii must contain at least one positive value")
+    return layers
+
+
+def dome(g, cx: int, cz: int, radius: float, y_base: int, material: str, *,
+         height: int | None = None, center: tuple[float, float] = (0.0, 0.0)) -> int:
+    """Hemispherical/ellipsoidal dome: layer radius = radius * sqrt(1 - (i/height)^2)."""
+    if radius <= 0:
+        raise ValueError("radius must be positive")
+    h = int(height) if height else max(1, int(round(radius)))
+    radii = []
+    for i in range(h + 1):
+        r = radius * math.sqrt(max(0.0, 1.0 - (i / h) ** 2))
+        rr = int(round(r))
+        if rr >= 1:
+            radii.append(rr)
+        elif i == h:
+            radii.append(1)  # finial cell at the very top
+    # enforce non-increasing after integer rounding
+    for i in range(1, len(radii)):
+        radii[i] = min(radii[i], radii[i - 1])
+    return layered_dome(g, cx, cz, radii, y_base, material, center=center)
+
+
+def cone_roof(g, cx: int, cz: int, radius: float, y_base: int, material: str, height: int,
+              *, top: int = 1, center: tuple[float, float] = (0.0, 0.0)) -> int:
+    """Conical / pyramidal roof (round tower spire, turret) shrinking linearly from
+    `radius` at y_base to `top` at the last layer (height layers)."""
+    if radius <= 0 or height < 1:
+        raise ValueError("radius must be positive and height >= 1")
+    radii = []
+    for i in range(int(height)):
+        if height == 1:
+            r = radius
+        else:
+            r = radius - (radius - top) * i / (height - 1)
+        radii.append(max(float(top), round(float(r), 2)))
+    return layered_dome(g, cx, cz, radii, y_base, material, center=center)
+
+
+def arch_offsets(width: int, height: int, style: str = "round") -> list[tuple[int, int]]:
+    """2-D offsets (dx, dy) of a window/door arch mask, dx in 0..width-1, dy in 0..height-1
+    with dy=0 at the bottom. style: 'round' (semicircular top), 'pointed' (gothic-ish
+    pointed top) or 'flat' (rectangle).
+
+    Usage: carve with g.clear(x0+dx, y0+dy, z0) or fill with stained glass / door.
+    """
+    width, height = int(width), int(height)
+    if width < 1 or height < 2:
+        raise ValueError("width >= 1 and height >= 2 required")
+    if style not in ("round", "pointed", "flat"):
+        raise ValueError("style must be round/pointed/flat")
+    r = width / 2.0
+    cc = (width - 1) / 2.0
+    top = max(1, int(math.ceil(r)))
+    spring = height - top
+    out = []
+    for dy in range(height):
+        for dx in range(width):
+            u = abs(dx - cc)
+            if style == "flat" or dy < spring:
+                ok = True
+            elif style == "round":
+                v = (dy - spring + 1) * (r / top)
+                ok = (u * u + v * v) <= (r * r + 0.5)
+            else:  # pointed
+                v = (dy - spring + 1) / max(1.0, float(top))
+                halfw = r * (1.0 - (v ** 1.6))
+                ok = u <= halfw + 0.5
+            if ok:
+                out.append((dx, dy))
+    return out

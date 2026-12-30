@@ -37,7 +37,7 @@ SKILL_SCRIPTS = r"$skill_scripts"
 if SKILL_SCRIPTS not in sys.path:
     sys.path.insert(0, SKILL_SCRIPTS)
 
-from mcgen import Grid, validate_litematic, audit, render, shapes  # noqa: E402
+from mcgen import Grid, validate_litematic, audit, render, shapes, curves  # noqa: E402
 from review_gate import run_gate  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -64,6 +64,8 @@ def build() -> Grid:
     # always contained). See references/block-palette.md.
     # Orientation-sensitive blocks MUST use the shapes helpers (shapes.stairs / stair_flight /
     # door / trapdoor / bed / tall_plant / pillar / axis_fill) instead of hand-written states.
+    # De-box: round towers, domes, cone roofs and arched windows via curves.cylinder / cone_roof /
+    # dome / layered_dome / arch_offsets; avoid clone houses, copy-pasted windows and checkerboard plazas.
     # Fill the site densely: secondary buildings, walls, towers, courtyards, gardens, plazas
     # (design-guide.md sections 9 & 11), not a lonely box on an empty plot.
     return g

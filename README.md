@@ -1,11 +1,11 @@
 # @local/dsh-mc-builder
 
-「建筑生成」Agent 预设 bundle：为 DSH 增加一个独立的 `mc-builder` 模式，内置 `mc-structure-builder` 技能与 `mcgen` 工具库，用于用代码生成 Minecraft `.litematic` 结构文件。适用于各种建筑类型与风格，不预设某一种建筑。**每次开场必问目标 Minecraft 版本**；方块语汇不设限（任何能建筑的方块——完整方块、楼梯/台阶/墙/栅栏/门/活板门/玻璃板/地毯/灯具/植被/铁砧/避雷针/末地烛/钟/酿造台/炼药锅等——与水源、熔岩等流体都可用）；朝向敏感方块用 `mcgen.shapes` 助手生成并通过朝向审计 C5（修好楼梯 facing 与门/床/高花/柱轴等配对方向问题）；要求场地饱满（尽量做建筑与景观，`coverage_audit` E7 量化）；追求极致精美（至少一轮看预览打磨）；可按用户想要的风格先网络调研、提炼语汇后做原创设计，不照搬现成作品；内置轻量风格记忆（只作背景参考、保持多样性，不做默认推荐）。
+「建筑生成」Agent 预设 bundle：为 DSH 增加一个独立的 `mc-builder` 模式，内置 `mc-structure-builder` 技能与 `mcgen` 工具库，用于用代码生成 Minecraft `.litematic` 结构文件。适用于各种建筑类型与风格，不预设某一种建筑。**每次开场必问目标 Minecraft 版本**；方块语汇不设限（任何能建筑的方块——完整方块、楼梯/台阶/墙/栅栏/门/活板门/玻璃板/地毯/灯具/植被/铁砧/避雷针/末地烛/钟/酿造台/炼药锅等——与水源、熔岩等流体都可用）；朝向敏感方块用 `mcgen.shapes` 助手生成并通过朝向审计 C5（修好楼梯 facing 与门/床/高花/柱轴等配对方向问题）；**去方盒化**——拒绝“方盒+三角顶”、复制粘贴同款方窗、大面积高对比棋盘格铺地与克隆建筑，提供 `mcgen.curves` 曲线造型助手（圆塔/圆锥顶/穹顶/洋葱顶/拱窗）并要求每个主要建筑有 2–3 个非方盒特征；要求场地饱满（尽量做建筑与景观，`coverage_audit` E7 量化）；追求极致精美（至少一轮看预览打磨）；可按用户想要的风格先网络调研、提炼语汇后做原创设计，不照搬现成作品（网页失败时按技能指引换源/降级，不卡死、不编造来源）；内置轻量风格记忆（只作背景参考、保持多样性，不做默认推荐）。
 
 ## 内容
 
 - `cordis.patch.yml`：插入预设行 `preset-mc-builder`（`config.id: mc-builder`，名称「建筑生成」，order 7）。人格要求：开场先读轻量风格记忆（只作背景、不偏向推荐），再 `ask_user_question` **每次必问目标版本**及风格/X-Y-Z 尺寸/原创或复刻/内饰与园林/文件名；有具体参考对象时先网络调研、只学设计语汇不照搬；设计确认单经用户确认后才生成；朝向敏感方块必须用 `mcgen.shapes` 助手；场地要饱满、追求精美并做打磨迭代；交付必须通过格式校验、结构审计（含 C5 朝向、E5 精美度、E6 原创声明、E7 场地饱满度）、预览自查与 `review_gate` 闸门；产物默认中文文件名。
-- `skills/mc-structure-builder/`：技能正文、参考文档（风格目录、全方块与流体语汇 `block-palette.md`、通用设计指南、布达拉宫案例复盘、格式、验收清单、mcgen API）、`mcgen` 库（含朝向安全助手 `shapes.py`）与脚本（`review_gate.py`、`validate_litematic.py`、`example_house.py`、`scaffold.py`、`style_memory.py`）。
+- `skills/mc-structure-builder/`：技能正文、参考文档（风格目录、全方块与流体语汇 `block-palette.md`、通用设计指南含去方盒化、布达拉宫案例复盘、格式、验收清单、mcgen API）、`mcgen` 库（含朝向安全助手 `shapes.py`、曲线造型助手 `curves.py`）与脚本（`review_gate.py`、`validate_litematic.py`、`example_house.py`、`scaffold.py`、`style_memory.py`）。
 - `locale/`、`icon.svg`、`docs/DETAIL.md`：插件管理中的展示信息。
 
 ## 安装

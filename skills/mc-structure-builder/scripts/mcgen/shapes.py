@@ -132,6 +132,27 @@ def stairs(g, x: int, y: int, z: int, base: str, toward: str, *, half: str = "bo
 stair = stairs
 
 
+def toward_vector(dx: float, dz: float) -> str:
+    """Nearest cardinal direction (north/south/east/west) for a high-side vector."""
+    if dx == 0 and dz == 0:
+        raise ValueError("direction vector must be non-zero")
+    if abs(dx) >= abs(dz):
+        return "east" if dx > 0 else "west"
+    return "south" if dz > 0 else "north"
+
+
+def stairs_toward_point(g, x: int, y: int, z: int, base: str, px: float, pz: float, *,
+                        half: str = "bottom", shape: str = "straight",
+                        waterlogged: bool = False) -> str:
+    """Stair whose full-block/high side faces toward point (px, pz) using the dominant axis.
+
+    Ideal for circular/curved roof rings and round tower eaves: pass the centre of the
+    circle so each stair's facing points inward/up-slope consistently.
+    """
+    toward = toward_vector(px - x, pz - z)
+    return stairs(g, x, y, z, base, toward, half=half, shape=shape, waterlogged=waterlogged)
+
+
 def slab(g, x: int, y: int, z: int, base: str, *, kind: str = "bottom", waterlogged: bool = False) -> str:
     state = slab_state(base, kind=kind, waterlogged=waterlogged)
     g.put(x, y, z, state)
