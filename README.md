@@ -24,3 +24,9 @@ python skills/mc-structure-builder/scripts/example_house.py --out 示例输出
 
 - 仅验证过 Minecraft 26.3（DataVersion 5023）/ Litematica v7.1 的格式；未在游戏客户端实测。
 - `bundledSkillDir` 优先按 bundle 自身补丁的 `baseUrl` 定位 `skills/`，其次 `$DSH_PROFILE_DIR/node_modules/@local/dsh-mc-builder/skills`，最后 `~/.dsh/profiles/<profile>/node_modules/...`。
+
+## 许可证
+
+Copyright (C) 2026 WHATAE86
+
+本项目采用 **GNU General Public License v3.0（GPL-3.0-only）** 授权，完整条款见 [LICENSE](LICENSE)。您可以在许可证条款下自由使用、修改和再分发本项目；分发修改版本时须同样以 GPL-3.0 开源并提供对应源码。
