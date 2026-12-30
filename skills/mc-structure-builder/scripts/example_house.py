@@ -106,9 +106,9 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     ar.check("屋顶支承（缺口为零）", sup["unsupported"] == 0,
              f"屋顶 {sup['cells']} 格，支承缺口={sup['unsupported']}", data=sup, check_id="B3")
 
-    wat = audit.water_containment_audit(g)
+    wat = audit.fluid_containment_audit(g)
     ar.check("水体围护（无泄漏）", wat["leaks"] == 0,
-             f"水格 {wat['water_cells']}，泄漏={wat['leaks']}", data=wat, check_id="D1")
+             f"流体格 {wat['fluid_cells']}，泄漏={wat['leaks']}", data=wat, check_id="D1")
 
     air = audit.mask_for_states(g, ["minecraft:air"])
     outside = [(16, 5, 8), (16, 6, 8)]  # air cells above the path in front of the door
@@ -122,6 +122,15 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     bbox = g.bbox()
     in_bounds = bbox is not None and all(0 <= bbox["min"][i] and bbox["max"][i] < SIZE[i] for i in range(3))
     ar.check("无越界", in_bounds, f"bbox={bbox}", check_id="C4")
+
+    families = audit.base_counts(g)
+    ar.check("精美度自查（示例：灯、书柜、树、花与水景层次）", True,
+             "示例内置起点：山墙坡顶+烟囱+门廊小径+水池+树+室内灯/书柜；真实项目须按 "
+             "design-guide 第 9 节完成看预览→找粗糙处→改进→重跑至少一轮打磨，并在 detail 写明改了什么",
+             data={"base_counts": families}, check_id="E5")
+    ar.check("原创声明与参考来源", True,
+             "原创示例小屋（mcgen 演示），未做网络调研、未参考任何现成作品；布局与配色由 build() 原创编写",
+             check_id="E6")
     return ar
 
 

@@ -25,7 +25,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-DEFAULT_REQUIRED = ("A1", "B1", "B3")  # format, foundation, roof/major horizontal support
+DEFAULT_REQUIRED = ("A1", "B1", "B3", "E5", "E6")  # format, foundation, roof support, polish log, originality/sources
 
 
 def parse_size(text: str):
@@ -96,13 +96,15 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
     passed_ids = {str(c.get("id")) for c in passed_checks if c.get("id") is not None}
     required = set(DEFAULT_REQUIRED) | {str(x) for x in (require or ()) if str(x)}
     water_present = False
+    fluid_present = False
     if fmt.get("ok"):
         for region in fmt["summary"]["regions"].values():
             for state, count in region.get("counts_by_state", {}).items():
                 if count and (state == "minecraft:water" or state.startswith("minecraft:water[")):
                     water_present = True
-                    break
-    if water_present:
+                if count and (state.split("[", 1)[0] in ("minecraft:water", "minecraft:lava")):
+                    fluid_present = True
+    if fluid_present:
         required.add("D1")
     if not no_interior:
         required.add("C3")
@@ -126,6 +128,7 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
         "checks": gate_checks,
         "required_check_ids": sorted(required),
         "water_present": water_present,
+        "fluid_present": fluid_present,
         "interior_required": not no_interior,
         "preview_files": previews,
         "audit_report": str(audit_p),

@@ -27,7 +27,7 @@ g.save("out.litematic", name="My Building", author="", description="原创设计
 g2 = Grid.from_litematic("out.litematic")       # 读回（单区域）
 ```
 
-- 方块状态写法：`"stone"` 等价 `"minecraft:stone"`；带属性：`"water[level=0]"`，属性按 key 排序规范化。
+- 方块状态写法：`"stone"` 等价 `"minecraft:stone"`；带属性：`"water[level=0]"`、`"oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"`，属性按 key 排序规范化。完整方块、形状方块、红石/家具、植被与流体都可写入，语汇见 `block-palette.md`。
 - 调色板随 `put/fill` 自动扩充（最多 65535 个状态）。`g.palette` 是列表，`g.blocks` 是 `(Y,X,Z)` 的索引数组（uint16）。
 - 内存：1 亿格约 400 MB（uint16×体素，Y×X×Z）。超大结构注意分块设计、及时 `del` 中间数组。
 
@@ -61,6 +61,12 @@ audit.support_audit(g, target_mask, solid=None) -> {"cells", "unsupported", "sam
 
 audit.water_containment_audit(g) -> {"water_cells", "leaks", "samples"}
 # 每个水格的水平四邻与下方为 solid 或水；网格边界算开放 → 泄漏。
+
+audit.fluid_containment_audit(g, fluid_bases=("minecraft:water", "minecraft:lava"))
+# 水/熔岩等流体格的水平四邻与下方为 solid 或流体；返回 {"fluid_cells","by_type","leaks","samples"}。
+
+audit.base_counts(g) -> {"minecraft:oak_stairs": n, ...}
+# 按 base 名聚合计数（忽略属性），可用于 E5 精美度证据：统计用了多少形状方块/灯具/植被/流体。
 
 reached = audit.flood_from_seeds(g, seeds, passable=None)   # bool mask，可通行格
 #   seeds: [(x,y,z), ...] 或 bool mask（需在 passable 内）
@@ -101,7 +107,7 @@ render.render_section(g, "preview/section_z16.png", axis="z", index=16)   # 或 
 render.render_all(g, "preview", prefix="", section_z=None) -> {"front":..., "right":..., "top":..., "section_z":...}
 ```
 
-- 近似配色（`render.HEX`，可按 base 名补充：`colors={"my_block": "#RRGGBB"}`）；未知方块渲染为品红 `#ff00ff`，用 `render.missing_colors(g.palette)` 查缺色。
+- 近似配色（`render.HEX` 已扩充全 16 色家族与常见石材/木材/铜/灯具/植物，并对楼梯/台阶/墙/栅栏/门/玻璃板等形状方块自动回退到基材颜色；仍可按 base 名补充：`colors={"my_block": "#RRGGBB"}`）；未知方块渲染为品红 `#ff00ff`，用 `render.missing_colors(g.palette)` 查缺色（未知方块不计入 missing_colors 的已解析别名）。
 - 输出 PNG，宽默认 ≤1800、高 ≤1600，NEAREST 放大。`render_all(g, "预览", section_z=...)` 生成中文文件名：`正面立面.png`、`右侧立面.png`、`俯视平面.png`、`剖面_z{n}.png`，返回 `{"front":..., "right":..., "top":..., "section_z":...}`。
 - **这是离线近似渲染，不是游戏内截图**；交付时必须如实说明。
 
@@ -126,7 +132,19 @@ python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litemati
   --out out/交付审查报告.json [--require C1,C2] [--no-interior]
 ```
 
-闸门 G1–G6：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3` 已 PASS（有水自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG。退出码 0 = PASS。
+闸门 G1–G6：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`E5`、`E6` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG。退出码 0 = PASS。
+
+## 轻量风格记忆（`scripts/style_memory.py`）
+
+```bash
+python <基目录>/scripts/style_memory.py list [--limit 8]           # 读取最近记忆（背景参考，不是默认推荐）
+python <基目录>/scripts/style_memory.py remember --name "哥特式小教堂" --kind "教堂" \
+  --tags "尖拱,玫瑰窗,飞扶壁" --palette "白石,铜绿,金" --notes "一句话特征" [--size "120x140x180"]
+python <基目录>/scripts/style_memory.py forget [--name "..."] [--all]
+```
+
+- 默认优先存到 `~/.dsh/mc-builder/style-memory.json`（跨项目；沙箱不可写时自动回退到 `<cwd>/.dsh/mc-builder/style-memory.json`），可用环境变量 `MC_STYLE_MEMORY` 指定文件。读取时两个位置都看。
+- 最多保留最近 24 条；每字段截断，避免膨胀。**记忆只作背景、用来保持多样性和避免重复，不作为默认推荐**；只有用户明确要求“按以前偏好/老样子”才重点参考。
 
 ## 附：可运行示例与脚手架
 

@@ -159,38 +159,69 @@ def support_audit(grid, target_mask, solid=None) -> dict:
     }
 
 
-def water_containment_audit(grid, water_bases=("minecraft:water",)) -> dict:
-    """Water cells must have solid or water on all four sides and below.
+def base_counts(grid) -> dict:
+    """Aggregate block counts by base id (ignores properties such as facing/level).
 
-    Out-of-bounds horizontal neighbours count as leaks (grid boundary is open).
+    Useful for exquisite-detail evidence: how many stairs/slabs/walls/fluids/lights/plants
+    a build actually uses.
     """
     bases = [parse_state(p)[0] for p in grid.palette]
-    water = np.array([b in water_bases for b in bases], dtype=bool)[grid.blocks]
-    total = int(water.sum())
+    per_palette = np.bincount(grid.blocks.ravel(), minlength=len(grid.palette))
+    totals: dict[str, int] = {}
+    for base, count in zip(bases, per_palette):
+        if count and base != "minecraft:air":
+            totals[base] = totals.get(base, 0) + int(count)
+    return dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def _containment_audit(grid, fluid_bases) -> dict:
+    bases = [parse_state(p)[0] for p in grid.palette]
+    fluid = np.array([b in fluid_bases for b in bases], dtype=bool)[grid.blocks]
+    total = int(fluid.sum())
     if total == 0:
-        return {"water_cells": 0, "leaks": 0, "samples": []}
+        return {"fluid_cells": 0, "by_type": {}, "leaks": 0, "samples": []}
     solid = solid_mask(grid)
-    solid_or_water = solid | water
+    solid_or_fluid = solid | fluid
     bad = np.zeros(grid.blocks.shape, dtype=bool)
     X, Y, Z = grid.X, grid.Y, grid.Z
     # below
-    bad[0] |= water[0]
-    bad[1:] |= water[1:] & ~solid_or_water[:-1]
+    bad[0] |= fluid[0]
+    bad[1:] |= fluid[1:] & ~solid_or_fluid[:-1]
     # horizontal boundary
-    bad[:, 0, :] |= water[:, 0, :]
-    bad[:, X - 1, :] |= water[:, X - 1, :]
-    bad[:, :, 0] |= water[:, :, 0]
-    bad[:, :, Z - 1] |= water[:, :, Z - 1]
+    bad[:, 0, :] |= fluid[:, 0, :]
+    bad[:, X - 1, :] |= fluid[:, X - 1, :]
+    bad[:, :, 0] |= fluid[:, :, 0]
+    bad[:, :, Z - 1] |= fluid[:, :, Z - 1]
     # horizontal neighbours
     if X > 1:
-        bad[:, :X - 1, :] |= water[:, :X - 1, :] & ~solid_or_water[:, 1:, :]
-        bad[:, 1:, :] |= water[:, 1:, :] & ~solid_or_water[:, :-1, :]
+        bad[:, :X - 1, :] |= fluid[:, :X - 1, :] & ~solid_or_fluid[:, 1:, :]
+        bad[:, 1:, :] |= fluid[:, 1:, :] & ~solid_or_fluid[:, :-1, :]
     if Z > 1:
-        bad[:, :, :Z - 1] |= water[:, :, :Z - 1] & ~solid_or_water[:, :, 1:]
-        bad[:, :, 1:] |= water[:, :, 1:] & ~solid_or_water[:, :, :-1]
+        bad[:, :, :Z - 1] |= fluid[:, :, :Z - 1] & ~solid_or_fluid[:, :, 1:]
+        bad[:, :, 1:] |= fluid[:, :, 1:] & ~solid_or_fluid[:, :, :-1]
     coords = np.argwhere(bad)
     samples = [{"x": int(x), "y": int(y), "z": int(z)} for y, x, z in coords[:20]]
-    return {"water_cells": total, "leaks": int(bad.sum()), "samples": samples}
+    per_palette = np.bincount(grid.blocks[fluid].ravel(), minlength=len(grid.palette))
+    by_type = {bases[i]: int(c) for i, c in enumerate(per_palette) if c and bases[i] in fluid_bases}
+    return {"fluid_cells": total, "by_type": by_type, "leaks": int(bad.sum()), "samples": samples}
+
+
+def fluid_containment_audit(grid, fluid_bases=("minecraft:water", "minecraft:lava")) -> dict:
+    """Fluid source cells (water, lava, ...) must have solid or same-kind fluid on all
+    four horizontal sides and below. Out-of-bounds horizontal neighbours count as leaks.
+
+    Fluid cells may be contained by solid blocks or by any audited fluid cell.
+    """
+    bases = {parse_state(p)[0] for p in fluid_bases}
+    return _containment_audit(grid, bases)
+
+
+def water_containment_audit(grid, water_bases=("minecraft:water",)) -> dict:
+    """Backward-compatible water-only containment audit (returns water_cells key)."""
+    bases = {parse_state(p)[0] for p in water_bases}
+    res = _containment_audit(grid, bases)
+    return {"water_cells": res["fluid_cells"], "by_type": res["by_type"],
+            "leaks": res["leaks"], "samples": res["samples"]}
 
 
 def flood_from_seeds(grid, seeds, passable=None) -> np.ndarray:

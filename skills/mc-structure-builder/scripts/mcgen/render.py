@@ -45,6 +45,147 @@ HEX = {
     "yellow_concrete": "#EFC63F", "snow_block": "#F4F8FB", "ice": "#A5C9F0",
     "netherite_block": "#3D383B", "emerald_ore": "#7C8C7C", "deepslate": "#4B4B4F",
 }
+
+
+def _extend_hex() -> None:
+    """Approximate colours for the wider block vocabulary (shapes, fluids, plants, lights)."""
+    setdefault = HEX.setdefault
+    # 16 dye colours shared by concrete / wool / terracotta / stained glass / carpet / glazed terracotta
+    dye = {
+        "white": "#E9ECEC", "orange": "#F07613", "magenta": "#BD44B3", "light_blue": "#3AAFD9",
+        "yellow": "#F8C627", "lime": "#70B919", "pink": "#ED8DAC", "gray": "#3E4447",
+        "light_gray": "#8E8E86", "cyan": "#158991", "purple": "#792AAC", "blue": "#35399D",
+        "brown": "#724728", "green": "#546D1B", "red": "#A12722", "black": "#141519",
+    }
+    for name, hx in dye.items():
+        setdefault(f"{name}_concrete", hx)
+        setdefault(f"{name}_wool", hx)
+        setdefault(f"{name}_stained_glass", hx)
+        setdefault(f"{name}_carpet", hx)
+        setdefault(f"{name}_terracotta", hx)
+        setdefault(f"{name}_glazed_terracotta", hx)
+    # extra families not in the base table
+    extra = {
+        "terracotta": "#9C6348", "glass_pane": "#BFE1E8", "tinted_glass": "#2B2B2B",
+        "iron_bars": "#8A8A8A", "chain": "#6B6E73", "lantern": "#F7B45A", "soul_lantern": "#7BD5D8",
+        "campfire": "#E07B2A", "soul_campfire": "#57C9D0", "candle": "#E8D8A8", "torch": "#F7C644",
+        "copper_bulb": "#F5B85B", "redstone_lamp": "#D89E4A", "glow_lichen": "#7DA98A",
+        "moss_carpet": "#5D7F2D", "vine": "#3E6B24", "sugar_cane": "#7FB35C", "bamboo": "#86A83A",
+        "cactus": "#4E7F2C", "short_grass": "#5D8F3A", "fern": "#5A8040",
+        "poppy": "#D0382F", "oxeye_daisy": "#E8E5D8", "cornflower": "#4A6FD0", "lily_of_the_valley": "#E4EAE2",
+        "pink_tulip": "#E78FB8", "white_tulip": "#E6E6E1", "red_tulip": "#C8372F", "orange_tulip": "#E27A2F",
+        "sunflower": "#F1C531", "lilac": "#C38CC9", "rose_bush": "#B3303A", "peony": "#E7A3C4",
+        "mud": "#4A3A2B", "mud_bricks": "#8C6A52", "clay": "#9EA4B0", "powder_snow": "#F4F8FB",
+        "sculk": "#0D2B2B", "soul_sand": "#514135", "soul_soil": "#4C3B32", "magma_block": "#D4601E",
+        "basalt": "#4C4C52", "smooth_basalt": "#48484E", "blackstone": "#2C2830",
+        "polished_blackstone": "#38313E", "polished_blackstone_bricks": "#33303A",
+        "quartz": "#EBE6DE", "quartz_bricks": "#E9E3DA", "quartz_pillar": "#E8E1D7", "chiseled_quartz_block": "#E8E1D7",
+        "purpur_block": "#A97BA9", "purpur_pillar": "#A97BA9", "end_stone": "#DDE1A2",
+        "end_stone_bricks": "#DCE0A0", "nether_bricks": "#2F171A", "red_nether_bricks": "#480808",
+        "prismarine": "#63A695", "dark_prismarine": "#315C55", "prismarine_bricks": "#5CA69C",
+        "smooth_stone": "#9A9A9A", "cracked_stone_bricks": "#747474", "chiseled_stone_bricks": "#777777",
+        "mossy_stone_bricks": "#6B7A5A", "mossy_cobblestone": "#6A7C5B", "polished_deepslate": "#45454A",
+        "cracked_deepslate_bricks": "#48484B", "cracked_deepslate_tiles": "#3A3A3D",
+        "chiseled_deepslate": "#3D3D40", "deepslate_tile": "#37373A",
+        "smooth_sandstone": "#E3D6A8", "cut_sandstone": "#DCD0A3", "chiseled_sandstone": "#D5C999",
+        "smooth_red_sandstone": "#A5582E", "cut_red_sandstone": "#A8572D", "chiseled_red_sandstone": "#9E522B",
+        "exposed_copper": "#A26B52", "weathered_copper": "#6C9C82", "oxidized_copper": "#4DA491",
+        "waxed_copper_block": "#C66A4A", "waxed_exposed_copper": "#A26B52", "waxed_weathered_copper": "#6C9C82",
+        "waxed_oxidized_copper": "#4DA491", "raw_copper_block": "#9A6B4F", "raw_iron_block": "#A88E7C",
+        "shroomlight": "#F7A43A", "glowstone": "#F5BC50", "sea_lantern": "#A8DAD0",
+        "ochre_froglight": "#F7EBB2", "verdant_froglight": "#D5E8B4", "pearlescent_froglight": "#F0DDEB",
+        "obsidian": "#14101E", "crying_obsidian": "#2A1555", "amethyst_block": "#8B63C8",
+        "tuff": "#71736A", "polished_tuff": "#787A72", "tuff_bricks": "#6E7069", "chiseled_tuff": "#6B6D66",
+        "dripstone_block": "#866B5C", "granite": "#9D6B59", "diorite": "#CBCBCB", "calcite": "#D7DBD3",
+        "packed_mud": "#8F6E50", "coarse_dirt": "#6E4F35", "rooted_dirt": "#8C6B4D", "podzol": "#5D4319",
+        "mycelium": "#6F6265", "gravel": "#8A8683", "clay_ball": "#9EA4B0", "snow": "#F2F6FA",
+        "ice": "#A5C9F0", "packed_ice": "#A9C2ED", "blue_ice": "#74A4F0",
+        "amethyst_cluster": "#A57BD8", "bookshelf": "#8B6C49", "chiseled_bookshelf": "#8B6C49",
+        "crafting_table": "#7B5836", "furnace": "#6E6E6E", "chest": "#9C7A36", "barrel": "#8A6A3E",
+        "item_frame": "#B08855", "glow_item_frame": "#D8C07A", "flower_pot": "#8A4B36", "decorated_pot": "#9C6C52",
+        "red_banner": "#A12722", "white_banner": "#E9ECEC", "blue_banner": "#35399D", "gold_banner": "#F8C627",
+        "rail": "#8C7A5B", "powered_rail": "#C9A03A", "detector_rail": "#8C7A5B", "activator_rail": "#8C7A5B",
+        "redstone_wire": "#9C1B14", "lever": "#8A7B6A", "ladder": "#8B6B3F",
+    }
+    for name, hx in extra.items():
+        setdefault(name, hx)
+    # wood families: planks / log / stripped log / leaves
+    woods = {
+        "oak": ("#B8935A", "#6B5332", "#4B7F2A"), "spruce": ("#72512D", "#3B2A1A", "#2E5B2E"),
+        "birch": ("#D7C185", "#D7D2C4", "#5F8F3A"), "jungle": ("#A87F52", "#55411D", "#4C8A23"),
+        "acacia": ("#AD5D32", "#6A3D21", "#6C8F2E"), "dark_oak": ("#452C17", "#311E10", "#2E6B2A"),
+        "mangrove": ("#7B4234", "#5A3525", "#4E8C2D"), "cherry": ("#E5B7B7", "#3A2A2B", "#F1A7C4"),
+        "pale_oak": ("#E4E0D8", "#6B6358", "#8FA37A"), "bamboo": ("#D9C46B", "#7E9C3D", "#6FA33A"),
+        "crimson": ("#713A4A", "#5C2A3A", "#8A2F4E"), "warped": ("#2A6B66", "#1C4E4E", "#3A9C8C"),
+    }
+    for wood, (planks, log, leaves) in woods.items():
+        setdefault(f"{wood}_planks", planks)
+        setdefault(f"{wood}_log", log)
+        setdefault(f"{wood}_wood", log)
+        setdefault(f"stripped_{wood}_log", planks)
+        setdefault(f"stripped_{wood}_wood", planks)
+        setdefault(f"{wood}_leaves", leaves)
+        setdefault(f"{wood}_mosaic", planks)
+    # stone-family shapes resolve to their parent material via _lookup()
+    for stem, base in {
+        "stone": "stone", "cobblestone": "cobblestone", "mossy_cobblestone": "mossy_cobblestone",
+        "stone_brick": "stone_bricks", "mossy_stone_brick": "mossy_stone_bricks",
+        "granite": "granite", "polished_granite": "polished_granite", "diorite": "diorite",
+        "polished_diorite": "polished_diorite", "andesite": "andesite", "polished_andesite": "polished_andesite",
+        "cobbled_deepslate": "cobbled_deepslate", "polished_deepslate": "polished_deepslate",
+        "deepslate_brick": "deepslate_bricks", "deepslate_tile": "deepslate_tiles",
+        "tuff": "tuff", "polished_tuff": "polished_tuff", "tuff_brick": "tuff_bricks",
+        "mud_brick": "mud_bricks", "brick": "bricks", "sandstone": "sandstone", "smooth_sandstone": "smooth_sandstone",
+        "red_sandstone": "red_sandstone", "smooth_red_sandstone": "smooth_red_sandstone",
+        "prismarine": "prismarine", "prismarine_brick": "prismarine_bricks", "dark_prismarine": "dark_prismarine",
+        "nether_brick": "nether_bricks", "red_nether_brick": "red_nether_bricks", "end_stone_brick": "end_stone_bricks",
+        "purpur": "purpur_block", "quartz": "quartz_block", "smooth_quartz": "smooth_quartz",
+        "blackstone": "blackstone", "polished_blackstone": "polished_blackstone",
+        "polished_blackstone_brick": "polished_blackstone_bricks", "cut_copper": "copper_block",
+        "exposed_cut_copper": "exposed_copper", "weathered_cut_copper": "weathered_copper",
+        "oxidized_cut_copper": "oxidized_copper", "waxed_copper": "copper_block",
+        "waxed_exposed_copper": "exposed_copper", "waxed_weathered_copper": "weathered_copper",
+        "waxed_oxidized_copper": "oxidized_copper", "resin_brick": "resin_block",
+    }.items():
+        for suffix in ("_stairs", "_slab", "_wall"):
+            setdefault(stem + suffix, HEX.get(base, "#999999"))
+        setdefault(stem + "_slab", HEX.get(base, "#999999"))
+    # shape/utility blocks resolve to the material they are made of
+    for wood in woods:
+        planks = HEX[f"{wood}_planks"]
+        for suffix in ("_stairs", "_fence", "_fence_gate", "_door", "_trapdoor", "_button",
+                       "_pressure_plate", "_sign", "_wall_sign", "_hanging_sign", "_wall_hanging_sign"):
+            setdefault(wood + suffix, planks)
+
+
+_extend_hex()
+
+_SHAPE_SUFFIXES = (
+    "_stairs", "_wall", "_fence_gate", "_fence", "_gate", "_door", "_trapdoor", "_button",
+    "_pressure_plate", "_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign", "_pane",
+    "_bars", "_slab", "_carpet", "_banner",
+)
+
+
+def _lookup_color(name: str, table: dict) -> str | None:
+    """Find an approximate colour for `name`, falling back from shapes to base materials."""
+    if name in table:
+        return table[name]
+    candidates = []
+    for suffix in _SHAPE_SUFFIXES:
+        if name.endswith(suffix):
+            stem = name[: -len(suffix)]
+            candidates.extend([stem, stem + "s", stem + "_planks", stem + "_block", stem + "s_planks"])
+    if name.endswith("_bricks"):
+        candidates.append(name[:-1])
+    if name.endswith("_planks"):
+        candidates.append(name[: -len("_planks")] + "_planks")
+    if name.startswith("stripped_"):
+        candidates.append(name[len("stripped_"):])
+    for cand in candidates:
+        if cand in table:
+            return table[cand]
+    return None
 _DEFAULT_TOP = (0.80, 0.87, 0.96)
 _DEFAULT_BOTTOM = (0.95, 0.94, 0.90)
 
@@ -63,14 +204,17 @@ def palette_colors(palette, extra: dict | None = None) -> np.ndarray:
         name = _base_name(state)
         if name == "air":
             continue
-        h = table.get(name, "#ff00ff").lstrip("#")
+        h = (_lookup_color(name, table) or "#ff00ff").lstrip("#")
         out[i] = np.array([int(h[j:j + 2], 16) for j in (0, 2, 4)], dtype=np.float32) / 255.0
     return out
 
 
 def missing_colors(palette, extra: dict | None = None) -> list[str]:
-    table = set(HEX) | ({k.split(":", 1)[-1] for k in extra} if extra else set())
-    return sorted({_base_name(s) for s in palette if _base_name(s) != "air" and _base_name(s) not in table})
+    table = dict(HEX)
+    if extra:
+        table.update({k.split(":", 1)[-1]: v for k, v in extra.items()})
+    return sorted({_base_name(s) for s in palette
+                   if _base_name(s) != "air" and _lookup_color(_base_name(s), table) is None})
 
 
 def _save(arr: np.ndarray, out, width: int | None, max_height: int) -> str:

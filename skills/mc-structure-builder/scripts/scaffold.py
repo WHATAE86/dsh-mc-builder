@@ -57,7 +57,11 @@ OUT = Path(__file__).resolve().parent / "out"
 def build() -> Grid:
     g = Grid(*SIZE)
     # TODO: design from the ground up: terrain -> foundation -> walls -> floors ->
-    # roof/eaves with support -> decoration. Example: g.fill(..., "stone").
+    # roof/eaves with support -> decoration -> lighting -> landscape.
+    # Use the full block vocabulary freely: full blocks, stairs, slabs, walls, fences,
+    # doors, trapdoors, panes, carpets, lanterns, plants, and fluid sources
+    # (water[level=0] / lava[level=0], always contained). See references/block-palette.md.
+    # Aim for exquisite detail (design-guide.md section 9), not just a passable box.
     return g
 
 
@@ -84,10 +88,12 @@ def main() -> int:
     # 用 mcgen.audit 原语与 audit.AuditReport 写出真实检查；必带编号：
     #   A1 格式、B1 基础落地、B3 屋顶/主要水平体量支承；
     #   有室内 → C3 可达；有门 → C1 贯通；有楼梯 → C2 净空；有水 → D1 围护；预览 → E3。
+    #   E5 精美度打磨、E6 原创声明与参考来源（后两项为闸门默认必备项）；
+    #   水池/岩浆池 → D1 用 audit.fluid_containment_audit(g)。
     # 每个 FAIL 都要修复并重跑整条链；不得只放 A1 就交付。
     ar = audit.AuditReport(NAME + " 结构审计", str(lite.resolve()), rep["sha256"])
     ar.check("格式校验", rep["ok"], "validate_litematic ok", check_id="A1")
-    # TODO: ar.check(..., check_id="B1") / B3 / C1 / C2 / C3 / D1 ...
+    # TODO: ar.check(..., check_id="B1") / B3 / C1 / C2 / C3 / D1 / E5 / E6 ...
 
     renders = render.render_all(g, OUT / "预览")
     print("已生成预览：", ", ".join(renders.values()))

@@ -1,11 +1,11 @@
 # @local/dsh-mc-builder
 
-「建筑生成」Agent 预设 bundle：为 DSH 增加一个独立的 `mc-builder` 模式，内置 `mc-structure-builder` 技能与 `mcgen` 工具库，用于用代码生成 Minecraft `.litematic` 结构文件。适用于各种建筑类型与风格，不预设某一种建筑。
+「建筑生成」Agent 预设 bundle：为 DSH 增加一个独立的 `mc-builder` 模式，内置 `mc-structure-builder` 技能与 `mcgen` 工具库，用于用代码生成 Minecraft `.litematic` 结构文件。适用于各种建筑类型与风格，不预设某一种建筑。方块语汇不设限（完整方块、楼梯/台阶/墙/栅栏/门/活板门/玻璃板/地毯/灯具/植被/红石元件与水源、熔岩等流体都可用）；追求极致精美（至少一轮看预览打磨）；可按用户想要的风格先网络调研、提炼语汇后做原创设计，不照搬现成作品；内置轻量风格记忆（只作背景参考、保持多样性，不做默认推荐）。
 
 ## 内容
 
-- `cordis.patch.yml`：插入预设行 `preset-mc-builder`（`config.id: mc-builder`，名称「建筑生成」，order 7）。人格要求：开场先 `ask_user_question` 问清风格/X-Y-Z 尺寸/原创或复刻/内饰/文件名，设计确认单经用户确认后才生成；交付必须通过格式校验、结构审计、预览自查与 `review_gate` 闸门；产物默认中文文件名。预设内的 `skill-filesystem` 通过 `bundledSkillDir` 只挂载本包自带的技能。
-- `skills/mc-structure-builder/`：技能正文、参考文档（风格目录、通用设计指南、布达拉宫案例复盘、格式、验收清单、mcgen API）、`mcgen` 库与脚本（`review_gate.py`、`validate_litematic.py`、`example_house.py`、`scaffold.py`）。
+- `cordis.patch.yml`：插入预设行 `preset-mc-builder`（`config.id: mc-builder`，名称「建筑生成」，order 7）。人格要求：开场先读轻量风格记忆（只作背景、不偏向推荐），再 `ask_user_question` 问清风格/X-Y-Z 尺寸/原创或复刻/内饰/文件名；有具体参考对象时先网络调研、只学设计语汇不照搬；设计确认单经用户确认后才生成；追求精美并做打磨迭代；交付必须通过格式校验、结构审计（含精美度 E5 与原创声明 E6）、预览自查与 `review_gate` 闸门；产物默认中文文件名。
+- `skills/mc-structure-builder/`：技能正文、参考文档（风格目录、全方块与流体语汇 `block-palette.md`、通用设计指南、布达拉宫案例复盘、格式、验收清单、mcgen API）、`mcgen` 库与脚本（`review_gate.py`、`validate_litematic.py`、`example_house.py`、`scaffold.py`、`style_memory.py`）。
 - `locale/`、`icon.svg`、`docs/DETAIL.md`：插件管理中的展示信息。
 
 ## 安装
@@ -23,6 +23,8 @@ python skills/mc-structure-builder/scripts/example_house.py --out 示例输出
 ## 说明
 
 - 仅验证过 Minecraft 26.3（DataVersion 5023）/ Litematica v7.1 的格式；未在游戏客户端实测。
+- 全方块/流体状态按目标版本书写，离线校验只检查语法与结构，不能判断方块 ID/属性是否存在于该版本；换版本时请先核对。
+- 风格记忆默认存于 `~/.dsh/mc-builder/style-memory.json`（最多 24 条；沙箱不可写时回退到工作区 `.dsh/mc-builder/style-memory.json`；可用 `MC_STYLE_MEMORY` 指定）。可用 `scripts/style_memory.py list/remember/forget` 查看、追加或删除。
 - `bundledSkillDir` 优先按 bundle 自身补丁的 `baseUrl` 定位 `skills/`，其次 `$DSH_PROFILE_DIR/node_modules/@local/dsh-mc-builder/skills`，最后 `~/.dsh/profiles/<profile>/node_modules/...`。
 
 ## 许可证
