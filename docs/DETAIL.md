@@ -51,6 +51,16 @@
 - 拒绝“方盒 + 三角顶”的克隆建筑：平面要有翼楼、门廊、角楼、凸窗、切角或圆形体量；屋顶至少混合 2 种形式（弧线坡顶、圆锥顶、穹顶、洋葱顶/钟形顶、重檐、多山墙、老虎窗、尖塔、平屋顶露台）；立面要有勒脚、壁柱/扶壁/半木构架、腰线、檐口、窗楣窗台、拱窗/玫瑰窗/圆窗、门廊台阶、阳台栏杆与灯笼/铁砧/避雷针/末地烛/钟等装饰；**禁止整面墙等距复制同款方窗、禁止相邻建筑复制粘贴、禁止大面积高对比 1×1/2×2 棋盘格铺地**（广场改用低对比混色、环形/放射/带状镶边/中央徽章/花坛等设计）。每个主要建筑至少 2–3 个非方盒特征，E5 检查需写明去方盒化措施。
 - 新增 `mcgen.curves` 曲线造型助手：`cylinder`（圆塔/圆筒，可空心放螺旋梯）、`cone_roof`（圆锥/多边攒尖顶）、`dome`（半球/椭球穹顶）、`layered_dome`（自定义半径序列做洋葱顶/钟形顶，向上变宽需 `check_monotonic=False` 并补支承）、`arch_offsets`（圆拱/尖拱/平拱窗门掩码）、`disc_offsets`（圆盘/环带/圆形花坛/环形铺装）；圆环屋檐楼梯用 `shapes.stairs_toward_point` 指向圆心。相关规则见 `design-guide.md` 第 13 节与 `style-catalog.md`（法国文艺复兴城堡、都铎半木构等）。
 
+## 艺术发挥与场地融合
+
+- **鼓励大胆发挥艺术细胞**：在用户结构硬约束内，可以把环带/场地做成有主题叙事的完整艺术场景，而不是方盒排排坐。环形/弧形场地的建筑与回廊要顺应弧线——用 `curves.annulus_offsets` / `curves.arc_offsets` / `curves.disc_offsets` 做弧形/扇形/环形平面、弧形回廊、扇形阶梯剧场、环形台地/花坛/水池/观景廊，沿切线或放射方向布置；高差用梯田台地、挡土墙、台阶、坡道、拱桥、露台衔接；建筑底部用勒脚/基座/铺装/花坛/绿化与地形融合，**禁止孤立的方盒平台+方盒房子直接摆在草地/草坪上**。鼓励地标焦点（主塔、穹顶大殿、钟楼、喷泉、观景台）、非对称有机构图、多样屋顶与材质色彩节奏、主题分区（集市/神殿/学院/花园/码头/工坊/观星台等）。规则见 `design-guide.md` 第 13、14 节；E5 必须写明艺术与场地融合做法并确认没有孤立方盒平台。
+
+## 大型结构分区（多个投影文件）
+
+- 当结构任一边 > 512 格、非空气方块超过约 150 万、用户要求分块或加载/渲染卡顿时，主文件通过审计与闸门后运行 `scripts/split_litematic.py`（或 `mcgen.split.split_litematic`）按默认 `256×256×256`（可调 `--tile-size`，支持 N 或 X,Y,Z）切成多个独立可校验的 `.litematic`，输出到 `out/分区/`。
+- 每个分区文件名自带分区序号、X/Y/Z 网格编号与原结构坐标范围，例如 `天空之城_分区01_X1_Y1-Z1_x0-255_y0-195_z0-255.litematic`；同时生成 `分区清单.json`（每块 file/bounds/offset/size/non_air/sha256/format_ok）与 `分区说明.md`（分区表、俯视位置示意图、放置方法）。默认每块裁剪至自身非空气包围盒，`--no-trim` 保留完整网格尺寸，`--keep-empty` 保留空块；脚本逐块校验格式并核对非空气方块总数与源文件一致。
+- 所有 `offset` 相对原结构原点 `(0,0,0)`；在 Minecraft + Litematica 中按每块 offset 放置即可无缝拼回完整结构。交付时同时给出完整主文件（整体审计与留档）与分区目录，并在正文逐块说明编号/文件名/范围/放置偏移与总块数。
+
 ## 网络调研失败时的降级
 
 - 网页工具失败很常见：搜索可能超时或返回 0 结果（如 `ddg-lite timed out after 10s`、`engine "bing" returned 0 results`）；抓取可能被 SSRF 防护拦截（本机 DNS/代理把域名解析到内网/保留地址，如 `en.wikipedia.org resolves to private address 2001::1`）、被 Cloudflare 反爬拒绝（`HTTP 403, cf-mitigated: challenge`，如 britannica.com）或超时。`minecraft.wiki` 等页面通常可直接取回。
@@ -74,13 +84,13 @@
 
 - `references/style-catalog.md`：多建筑类型/风格的设计要素、体量策略、支承风险与材质配色。
 - `references/block-palette.md`：全方块与流体语汇（方块状态语法、形状方块/家具/植被/灯具/红石/流体示例与审计注意点）。
-- `references/design-guide.md`：通用设计方法（体量、支承、比例、全方块运用、流体、精美度标准、场地饱满、朝向安全、风格记忆原则、去方盒化与曲线造型、预览自查）。
+- `references/design-guide.md`：通用设计方法（体量、支承、比例、全方块运用、流体、精美度标准、场地饱满、朝向安全、风格记忆原则、去方盒化与曲线造型、艺术发挥与场地融合、预览自查）。
 - `references/case-potala.md`：从真实布达拉宫风格山城会话（4 轮迭代、最终 R2 版审计 63/63）提炼的案例与事故数据。
 - `references/litematic-format.md`：`.litematic` v7.1 的 NBT 字段、位打包、调色板与版本规则。
 - `references/quality-checklist.md`：严格验收清单、检查编号与交付闸门要求。
 - `references/mcgen-api.md`：工具库 API（含流体围护、base 计数、扩充配色、风格记忆）。
-- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含朝向审计 C5、覆盖率 E7）、朝向安全助手 `shapes`、曲线造型助手 `curves`。
-- `scripts/style_memory.py`、`scripts/review_gate.py`、`scripts/validate_litematic.py`、`scripts/example_house.py`、`scripts/scaffold.py`。
+- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含朝向审计 C5、覆盖率 E7）、朝向安全助手 `shapes`、曲线造型助手 `curves`、分区助手 `split`。
+- `scripts/style_memory.py`、`scripts/split_litematic.py`、`scripts/review_gate.py`、`scripts/validate_litematic.py`、`scripts/example_house.py`、`scripts/scaffold.py`。
 
 ## 中文命名
 

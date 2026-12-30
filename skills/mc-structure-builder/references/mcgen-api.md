@@ -141,11 +141,31 @@ curves.cone_roof(g, cx, cz, radius, y_base, material, height, top=1, center=(0,0
 curves.dome(g, cx, cz, radius, y_base, material, height=None, center=(0,0))
 curves.layered_dome(g, cx, cz, radii, y_base, material, center=(0,0), check_monotonic=True)
 curves.arch_offsets(width, height, style="round"|"pointed"|"flat")  # [(dx,dy)]，dy=0 在底部
+curves.annulus_offsets(inner_radius, outer_radius, center=(0, 0))   # 环带偏移
+curves.arc_offsets(inner_radius, outer_radius, start_deg, end_deg, center=(0, 0))  # 环带扇区弧段
 ```
 
 - `(cx,cz)` 是锚点方块列；`center=(0.5,0.5)` 可让偶数直径居中；半径单位格（格心距 ≤ radius+0.5）。
 - `cylinder(hollow=True)` 生成空心圆塔（墙厚 `wall`），内部可放楼板/螺旋梯；`cone_roof` 逐层线性收小（圆锥/多边攒尖）；`dome` 按半球/椭球轮廓收小；`layered_dome` 自定义每层半径（洋葱顶/钟形顶/收腰顶），默认要求半径向上不增（自然受下方支承），向上变宽必须 `check_monotonic=False` 并另行补支承/专项审计。
 - `arch_offsets` 用于清出或填充拱形窗/门；`disc_offsets` 可做圆形花坛、环形铺装、同心圆图案、环形屋檐。曲线造型后照常跑全套审计（新增体量纳入 B1/B3 等项目 mask）。
+- `annulus_offsets`/`arc_offsets` 用于环形/弧形场地上的建筑与景观：弧形翼楼/回廊、扇形平台、环形花坛/台地、弧形柱廊、环形铺装；角度以俯视顺时针计，0°=东(+X)、90°=南(+Z)、180°=西(-X)、270°=北(-Z)，`start_deg == end_deg` 表示整个环。
+
+## 大型结构分区（`scripts/split_litematic.py` / `mcgen.split`）
+
+```bash
+python <基目录>/scripts/split_litematic.py "out/天空之城_1024x256x1024.litematic" \
+  --out "out/分区" --tile-size 256 --name "天空之城"
+```
+
+```python
+from mcgen.split import split_litematic
+manifest = split_litematic("out/大建筑.litematic", "out/分区", tile_size=(256, 256, 256),
+                           name="大建筑", trim=True)
+```
+
+- 把单区域 `.litematic` 按 `tile_size`（整数或 X,Y,Z，默认 256）切成互不重叠的网格块；默认每块裁剪到自身非空气包围盒并只输出含方块的分区；逐块写出独立可校验的 `.litematic`（沿用源 DataVersion/作者/区域名），并校验、核对非空气总数与源文件一致。
+- 输出 `<stem>_分区NN_X列[_Y层]-Z行_x起-止_y起-止_z起-止.litematic`、`分区清单.json`（`tiles[]`：`index/file/bounds/offset/size/non_air/sha256/palette_states/format_ok`）、`分区说明.md`（分区表+俯视位置示意图+放置方法）。
+- `offset` 是分区在原结构坐标系中的最小角（相对原结构原点 `(0,0,0)`）；在 Litematica 中把每块放到对应 offset 即可拼回原结构。原主文件仍用于整体审计与 `review_gate`。
 
 ## 离线预览（`mcgen.render`）
 

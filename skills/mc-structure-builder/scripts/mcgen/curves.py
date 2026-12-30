@@ -150,3 +150,41 @@ def arch_offsets(width: int, height: int, style: str = "round") -> list[tuple[in
             if ok:
                 out.append((dx, dy))
     return out
+
+
+def annulus_offsets(inner_radius: float, outer_radius: float,
+                    center: tuple[float, float] = (0.0, 0.0)) -> list[tuple[int, int]]:
+    """Ring / annulus offsets: cells inside outer radius but outside inner radius.
+
+    Useful for circular/arc-shaped galleries, ring terraces, curved flower beds,
+    colonnade footprints and concentric plazas.
+    """
+    if outer_radius <= 0:
+        raise ValueError("outer_radius must be positive")
+    outer = disc_offsets(outer_radius, center)
+    if inner_radius <= 0:
+        return outer
+    inner = set(disc_offsets(inner_radius, center))
+    return [o for o in outer if o not in inner]
+
+
+def arc_offsets(inner_radius: float, outer_radius: float, start_deg: float, end_deg: float,
+                center: tuple[float, float] = (0.0, 0.0)) -> list[tuple[int, int]]:
+    """Annular sector offsets between `start_deg` and `end_deg` (inclusive).
+
+    Angles are measured clockwise from east in plan view: 0=east(+X), 90=south(+Z),
+    180=west(-X), 270=north(-Z). If end_deg <= start_deg the sector wraps through 360°.
+    Use for arc-shaped wings / curved terraces that follow a ring's curvature.
+    """
+    ring = annulus_offsets(inner_radius, outer_radius, center)
+    cx, cz = float(center[0]), float(center[1])
+    if float(start_deg) == float(end_deg) or abs(end_deg - start_deg) >= 360.0:
+        return ring
+    span = (end_deg - start_deg) % 360.0
+    out = []
+    for dx, dz in ring:
+        ang = math.degrees(math.atan2(dz - cz, dx - cx)) % 360.0
+        delta = (ang - start_deg) % 360.0
+        if delta <= span + 1e-9:
+            out.append((dx, dz))
+    return out
