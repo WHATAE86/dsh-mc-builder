@@ -1,0 +1,138 @@
+# mcgen 工具库 API
+
+位于技能基目录 `scripts/mcgen/`。生成脚本里先加入导入路径：
+
+```python
+import sys
+sys.path.insert(0, r"<技能基目录>/scripts")
+from mcgen import Grid, validate_litematic, audit, render
+```
+
+依赖：Python 3.10+、numpy；渲染需 Pillow。`audit.flood_from_seeds` 有 scipy 时自动加速，没有时用纯 Python BFS（只把小的可通行集合传入即可）。
+
+## Grid（体素网格）
+
+```python
+g = Grid(X, Y, Z)                 # 形状 (Y, X, Z)，y=0 为底层；palette[0] 固定 minecraft:air
+g.put(x, y, z, "oak_planks")      # 单格；越界抛 IndexError；skip_out_of_bounds=True 可忽略越界
+g.fill(x0, x1, y0, y1, z0, z1, "stone_bricks")   # 闭区间盒子，坐标顺序任意；越界抛 ValueError，clip=True 裁剪
+g.clear(x0, x1, y0, y1, z0, z1)   # = fill(..., "minecraft:air")
+g.get(x, y, z) -> "minecraft:stone"
+g.count("oak_planks") -> int
+g.bbox() -> {"min": (x,y,z), "max": (x,y,z)} | None
+g.stats() -> {"size": (X,Y,Z), "volume": N, "palette_states": P, "air": ..., "non_air": ...,
+              "bbox": ..., "counts_by_state": {"minecraft:...": n, ...}}
+g.save("out.litematic", name="My Building", author="", description="原创设计",
+       data_version=5023, region_name="main")   # 返回 save 统计（含 sha256）
+g2 = Grid.from_litematic("out.litematic")       # 读回（单区域）
+```
+
+- 方块状态写法：`"stone"` 等价 `"minecraft:stone"`；带属性：`"water[level=0]"`，属性按 key 排序规范化。
+- 调色板随 `put/fill` 自动扩充（最多 65535 个状态）。`g.palette` 是列表，`g.blocks` 是 `(Y,X,Z)` 的索引数组（uint16）。
+- 内存：1 亿格约 400 MB（uint16×体素，Y×X×Z）。超大结构注意分块设计、及时 `del` 中间数组。
+
+## 写出 / 读取 / 校验
+
+```python
+write_litematic(path, blocks, palette, *, name="Untitled", author="", description="",
+                data_version, version=7, sub_version=1, region_name="main",
+                position=(0,0,0), time_created_ms=None, gzip_level=6, progress=None) -> dict
+read_litematic(path, decode=True) -> dict
+validate_litematic(path, *, data_version=None, expected_size=(X,Y,Z)) -> dict
+```
+
+- `validate_litematic` 返回 `{"ok", "errors", "warnings", "sha256", "enclosing_size", "summary": {...}}`；`summary.regions.<name>.counts_by_state` 含空气计数（与 `Grid.stats()["counts_by_state"]` 比较时去掉 `minecraft:air`）。
+- 命令行：`python scripts/validate_litematic.py out.litematic --data-version 5023 --size X,Y,Z --save format_report.json`（exit 0 通过）。
+- 记住 `palette[0]` 必须是 `minecraft:air`；空气也写入位流；索引顺序 x 最快、其次 z、最后 y。
+
+## 审计原语（`mcgen.audit`）
+
+```python
+audit.mask_for_states(g, ["minecraft:air"])          # 全状态精确匹配 → bool mask (Y,X,Z)
+audit.solid_mask(g, extra_non_solid=())              # 非空气、非流体 → bool mask
+audit.box_mask(g, x0, x1, y0, y1, z0, z1)            # 盒选 mask（自动裁剪）
+
+audit.foundation_audit(g, mask, solid=None) -> {
+  "columns", "supported", "unsupported", "max_gap", "no_floor", "samples", "unsupported_columns"}
+# 每个含 mask 的 (x,z) 列：最低格在 y=0 或正下方 solid → 支承；否则记 unsupported。
+
+audit.support_audit(g, target_mask, solid=None) -> {"cells", "unsupported", "samples"}
+# target_mask 的每一格正下方必须是 solid（y=0 视为落地）。用于屋顶/出檐/挑台/斗拱落脚。
+
+audit.water_containment_audit(g) -> {"water_cells", "leaks", "samples"}
+# 每个水格的水平四邻与下方为 solid 或水；网格边界算开放 → 泄漏。
+
+reached = audit.flood_from_seeds(g, seeds, passable=None)   # bool mask，可通行格
+#   seeds: [(x,y,z), ...] 或 bool mask（需在 passable 内）
+#   passable: bool mask 或状态列表；None = 所有非 solid 格（空气+流体）
+audit.reach_summary(reached, targets_mask) -> {"targets", "reached", "unreached", "samples"}
+```
+
+`audit.AuditReport("标题", file=..., sha256=...)`：`rep.check(name, ok, detail="", data=None, check_id=None)`、`rep.ok`、`rep.passed`、`rep.save("audit_report.json")`、`rep.print_summary()`。
+
+审计写法示例：
+
+```python
+ar = audit.AuditReport("My Building audit", str(lite.resolve()), fmt["sha256"])
+house = audit.box_mask(g, 7, 25, 4, 10, 9, 23) & (g.blocks != 0)
+fnd = audit.foundation_audit(g, house)
+ar.check("B1 foundation grounded", fnd["unsupported"] == 0,
+         f"{fnd['columns']} columns, unsupported={fnd['unsupported']}", check_id="B1")
+roof = audit.mask_for_states(g, ["oak_planks", "dark_oak_planks"]) & audit.box_mask(g, 7, 25, 12, 18, 9, 23)
+sup = audit.support_audit(g, roof)
+ar.check("B3 roof supported", sup["unsupported"] == 0, f"unsupported={sup['unsupported']}", check_id="B3")
+wat = audit.water_containment_audit(g)
+ar.check("D1 water contained", wat["leaks"] == 0, f"{wat['water_cells']} cells, leaks={wat['leaks']}", check_id="D1")
+air = audit.mask_for_states(g, ["minecraft:air"])
+reached = audit.flood_from_seeds(g, [(16, 5, 8), (16, 6, 8)], passable=air)
+rs = audit.reach_summary(reached, audit.box_mask(g, 8, 24, 5, 6, 10, 22) & air)
+ar.check("C3 reachable", rs["unreached"] == 0, f"{rs['reached']}/{rs['targets']}", check_id="C3")
+report = ar.save(outdir / "audit_report.json")
+```
+
+门洞/楼梯净空/逐层可达等“体量专属”检查用 `box_mask` + `mask_for_states` + `flood_from_seeds` 组合，或自行遍历坐标（如逐行验证门洞空气、逐踏步检查上方净空）。
+
+## 离线预览（`mcgen.render`）
+
+```python
+render.render_elevation(g, "front"|"back"|"left"|"right", "preview/front.png", colors=None, width=None)
+render.render_top(g, "preview/top.png")
+render.render_section(g, "preview/section_z16.png", axis="z", index=16)   # 或 axis="x"
+render.render_all(g, "preview", prefix="", section_z=None) -> {"front":..., "right":..., "top":..., "section_z":...}
+```
+
+- 近似配色（`render.HEX`，可按 base 名补充：`colors={"my_block": "#RRGGBB"}`）；未知方块渲染为品红 `#ff00ff`，用 `render.missing_colors(g.palette)` 查缺色。
+- 输出 PNG，宽默认 ≤1800、高 ≤1600，NEAREST 放大。`render_all(g, "预览", section_z=...)` 生成中文文件名：`正面立面.png`、`右侧立面.png`、`俯视平面.png`、`剖面_z{n}.png`，返回 `{"front":..., "right":..., "top":..., "section_z":...}`。
+- **这是离线近似渲染，不是游戏内截图**；交付时必须如实说明。
+
+## 交付审查闸门（`scripts/review_gate.py`）
+
+```python
+import sys
+sys.path.insert(0, r"<技能基目录>/scripts")
+from review_gate import run_gate
+
+gate = run_gate("out/雪山城堡_200x120x300.litematic", data_version=5023, expected_size=(200, 120, 300),
+                audit_path="out/审计报告.json", preview_dir="out/预览",
+                out="out/交付审查报告.json", no_interior=False, require=["C1", "C2"])
+print(gate["ok"], gate["failures"])
+```
+
+命令行：
+
+```bash
+python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litematic" \
+  --data-version 5023 --size 200,120,300 --audit out/审计报告.json --preview out/预览 \
+  --out out/交付审查报告.json [--require C1,C2] [--no-interior]
+```
+
+闸门 G1–G6：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3` 已 PASS（有水自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG。退出码 0 = PASS。
+
+## 附：可运行示例与脚手架
+
+```bash
+python <基目录>/scripts/example_house.py --out 示例输出   # 生成+校验+审计+渲染+闸门，应输出 DEMO OK 与 REVIEW GATE PASS
+python <基目录>/scripts/scaffold.py ./my-project --name "雪山城堡" --size 200,120,300 --data-version 5023 [--no-interior]
+python <基目录>/scripts/validate_litematic.py "out/雪山城堡_200x120x300.litematic" --data-version 5023 --size 200,120,300 --save out/格式校验报告.json
+python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litematic" --data-version 5023 --size 200,120,300 --audit out/审计报告.json --preview out/预览
+```

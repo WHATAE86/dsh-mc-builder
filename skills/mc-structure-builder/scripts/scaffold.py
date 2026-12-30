@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Create a new project skeleton for the mc-structure-builder workflow.
+
+Usage:
+    python scaffold.py <project_dir> --name "雪山城堡" --size 200,120,300 [--data-version 5023] [--no-interior]
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+from string import Template
+
+SKILL_SCRIPTS = str(Path(__file__).resolve().parent)
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+BUILD_TEMPLATE = Template('''#!/usr/bin/env python3
+"""Generator for "$name" (X=$sx, Y=$sy, Z=$sz) — original design.
+
+Edit build() to design the structure from the ground up, then write the
+project audits (mcgen.audit primitives, check ids per quality-checklist.md)
+and run the delivery gate. Full working example: scripts/example_house.py.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+SKILL_SCRIPTS = r"$skill_scripts"
+if SKILL_SCRIPTS not in sys.path:
+    sys.path.insert(0, SKILL_SCRIPTS)
+
+from mcgen import Grid, validate_litematic, audit, render  # noqa: E402
+from review_gate import run_gate  # noqa: E402
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+NAME = "$name"
+SIZE = ($sx, $sy, $sz)  # X width, Y height, Z length; y=0 is the bottom layer
+FILE_STEM = "$filestem"
+DATA_VERSION = $data_version  # 5023 = Minecraft 26.3
+HAS_INTERIOR = $has_interior  # set False when the user wants no interior (skips the C3 requirement)
+OUT = Path(__file__).resolve().parent / "out"
+
+
+def build() -> Grid:
+    g = Grid(*SIZE)
+    # TODO: design from the ground up: terrain -> foundation -> walls -> floors ->
+    # roof/eaves with support -> decoration. Example: g.fill(..., "stone").
+    return g
+
+
+def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "预览").mkdir(parents=True, exist_ok=True)
+    g = build()
+    stats = g.stats()
+    lite = OUT / (FILE_STEM + ".litematic")
+    save = g.save(lite, name=NAME, author="", description="原创设计。X%d Y%d Z%d。" % SIZE,
+                  data_version=DATA_VERSION)
+    print("已写出结构：", lite, save["size_bytes"], "字节")
+
+    rep = validate_litematic(lite, data_version=DATA_VERSION, expected_size=SIZE)
+    (OUT / "格式校验报告.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not rep["ok"]:
+        print("格式校验失败：")
+        for err in rep["errors"]:
+            print(" -", err)
+        return 1
+    print("格式校验通过：非空气", rep["summary"]["total_blocks_decoded"], "格")
+
+    # TODO: 严格结构审计——参考 example_house.py 的 build_audit() 与 quality-checklist.md。
+    # 用 mcgen.audit 原语与 audit.AuditReport 写出真实检查；必带编号：
+    #   A1 格式、B1 基础落地、B3 屋顶/主要水平体量支承；
+    #   有室内 → C3 可达；有门 → C1 贯通；有楼梯 → C2 净空；有水 → D1 围护；预览 → E3。
+    # 每个 FAIL 都要修复并重跑整条链；不得只放 A1 就交付。
+    ar = audit.AuditReport(NAME + " 结构审计", str(lite.resolve()), rep["sha256"])
+    ar.check("格式校验", rep["ok"], "validate_litematic ok", check_id="A1")
+    # TODO: ar.check(..., check_id="B1") / B3 / C1 / C2 / C3 / D1 ...
+
+    renders = render.render_all(g, OUT / "预览")
+    print("已生成预览：", ", ".join(renders.values()))
+    # TODO: 亲自用 read_image 查看预览后，再追加 E3 检查：
+    # ar.check("预览自查", True, "已查看 4 张预览，无悬空/断层/比例失衡", check_id="E3")
+
+    reports = ar.save(OUT / "审计报告.json")
+    ar.print_summary()
+
+    gate = run_gate(lite, data_version=DATA_VERSION, expected_size=SIZE,
+                    audit_path=OUT / "审计报告.json", preview_dir=OUT / "预览",
+                    no_interior=not HAS_INTERIOR, out=OUT / "交付审查报告.json")
+    ok = rep["ok"] and reports["ok"] and gate["ok"]
+    print("GATE OK" if ok else "GATE FAILED — fix and rerun")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+''')
+
+README_TEMPLATE = Template('''# $name — Minecraft 结构生成项目
+
+由 `mc-structure-builder` 技能（mcgen 工具库）生成的项目骨架。
+
+- 目标：Minecraft $data_version（DataVersion；5023 = 26.3），Litematica `.litematic` v7.1
+- 尺寸：X=$sx，Y=$sy，Z=$sz（y=0 为底层）
+- 产物（默认中文文件名）：
+  - `out/$filestem.litematic` 结构文件
+  - `out/预览/正面立面.png`、`右侧立面.png`、`俯视平面.png`、`剖面_z{n}.png`
+  - `out/格式校验报告.json`、`out/审计报告.json`、`out/交付审查报告.json`
+- 生成器：`build.py`（通过技能目录的 `mcgen` 库；不要修改技能目录）
+
+## 工作流
+
+1. 先和用户确认需求（风格、X/Y/Z 尺寸、原创或复刻、内饰、文件名），并把设计确认单给用户确认。
+2. 编辑 `build.py` 的 `build()`：先体量表、落地与支承，再立面与装饰。
+3. 运行 `python build.py`：格式校验 → 结构审计 → 预览 → 交付审查闸门。
+4. 补齐 `quality-checklist.md` 要求的审计项（A1/B1/B3/C3 必带；C1/C2/D1/E3 按需）并再次运行。
+5. 用 read_image 亲自查看 `out/预览/*.png`；把 E3 检查写进审计。
+6. 闸门 PASS 才交付；如实说明尚未在游戏客户端实测。
+
+原创设计；除用户提供可信底稿外，不得声称写实复刻。
+''')
+
+
+def parse_size(text: str):
+    parts = [p.strip() for p in text.lower().replace("x", ",").split(",") if p.strip()]
+    if len(parts) != 3:
+        raise argparse.ArgumentTypeError("size must be X,Y,Z")
+    try:
+        vals = tuple(int(p) for p in parts)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("size must contain integers") from exc
+    if min(vals) <= 0:
+        raise argparse.ArgumentTypeError("size values must be positive")
+    return vals
+
+
+def safe_file_stem(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\s]+', "_", name.strip()).strip("._")
+    return cleaned or "我的建筑"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Create an mc-structure-builder project skeleton")
+    ap.add_argument("project_dir")
+    ap.add_argument("--name", default="我的建筑")
+    ap.add_argument("--size", type=parse_size, required=True, help="X,Y,Z (y=0 bottom)")
+    ap.add_argument("--data-version", type=int, default=5023)
+    ap.add_argument("--no-interior", action="store_true", help="the building will have no interior")
+    ap.add_argument("--force", action="store_true", help="overwrite existing build.py")
+    args = ap.parse_args(argv)
+
+    dest = Path(args.project_dir).resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    build_py = dest / "build.py"
+    if build_py.exists() and not args.force:
+        print(f"refusing to overwrite {build_py} (use --force)")
+        return 1
+    sx, sy, sz = args.size
+    filestem = f"{safe_file_stem(args.name)}_{sx}x{sy}x{sz}"
+    build_py.write_text(BUILD_TEMPLATE.safe_substitute(
+        name=args.name, sx=sx, sy=sy, sz=sz, filestem=filestem,
+        skill_scripts=SKILL_SCRIPTS, data_version=args.data_version,
+        has_interior=("False" if args.no_interior else "True"),
+    ), encoding="utf-8")
+    readme = dest / "README.md"
+    if not readme.exists():
+        readme.write_text(README_TEMPLATE.safe_substitute(
+            name=args.name, sx=sx, sy=sy, sz=sz, data_version=args.data_version, filestem=filestem,
+        ), encoding="utf-8")
+    print(f"created project at {dest}")
+    print(f"  {build_py}")
+    print(f"  {readme}")
+    print(f"next: edit build() in build.py (output: out/{filestem}.litematic), then run: python build.py")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

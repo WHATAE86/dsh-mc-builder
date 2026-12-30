@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""交付审查闸门：对最终结构文件和审计证据做一次独立的闭环检查。
+
+Usage:
+    python review_gate.py <结构文件.litematic> [--data-version 5023] [--size X,Y,Z]
+        [--audit 审计报告.json] [--preview 预览] [--out 交付审查报告.json]
+        [--require C1,C2] [--no-interior]
+
+Exit code 0 = PASS (允许交付), 1 = FAIL (禁止交付).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from mcgen import validate_litematic  # noqa: E402
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+DEFAULT_REQUIRED = ("A1", "B1", "B3")  # format, foundation, roof/major horizontal support
+
+
+def parse_size(text: str):
+    parts = [p.strip() for p in text.lower().replace("x", ",").split(",") if p.strip()]
+    if len(parts) != 3:
+        raise argparse.ArgumentTypeError("size must be X,Y,Z")
+    try:
+        return tuple(int(p) for p in parts)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("size must contain integers") from exc
+
+
+def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=None,
+             preview_dir=None, require=(), no_interior=False, out=None):
+    """Run the delivery gate. Returns the report dict; report['ok'] is the verdict."""
+    lite = Path(litematic).resolve()
+    audit_p = Path(audit_path).resolve() if audit_path else lite.parent / "审计报告.json"
+    preview_p = Path(preview_dir).resolve() if preview_dir else lite.parent / "预览"
+    out_p = Path(out).resolve() if out else lite.parent / "交付审查报告.json"
+
+    gate_checks = []
+    failures = []
+
+    def gate(name, ok, detail):
+        ok = bool(ok)
+        gate_checks.append({"name": name, "ok": ok, "detail": detail})
+        print(("[PASS] " if ok else "[FAIL] ") + name + " — " + detail)
+        if not ok:
+            failures.append(f"{name}: {detail}")
+        return ok
+
+    # G1 format validation
+    if lite.is_file():
+        fmt = validate_litematic(str(lite), data_version=data_version, expected_size=expected_size)
+    else:
+        fmt = {"ok": False, "errors": [f"file not found: {lite}"], "warnings": []}
+    sha = fmt.get("sha256")
+    gate("G1_format_valid", fmt.get("ok") is True,
+         "format ok" if fmt.get("ok") else "; ".join(fmt.get("errors", ["invalid"])))
+
+    # G2/G3/G4 audit report, all pass, sha matches the final file
+    audit_rep = None
+    if audit_p.is_file():
+        try:
+            audit_rep = json.loads(audit_p.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            audit_rep = None
+            gate("G2_audit_report_present", False, f"{audit_p.name} unreadable: {exc}")
+        else:
+            gate("G2_audit_report_present", True, str(audit_p))
+    else:
+        gate("G2_audit_report_present", False, f"missing {audit_p}")
+    checks_list = audit_rep.get("checks", []) if isinstance(audit_rep, dict) else []
+    if not isinstance(checks_list, list):
+        checks_list = []
+    passed_checks = [c for c in checks_list if isinstance(c, dict) and c.get("ok") is True]
+    all_ok = bool(checks_list) and bool(isinstance(audit_rep, dict) and audit_rep.get("ok") is True) \
+        and len(passed_checks) == len(checks_list)
+    gate("G3_audit_all_pass", all_ok,
+         f"{len(passed_checks)}/{len(checks_list)} checks passed"
+         + ("" if isinstance(audit_rep, dict) else " (no audit report)"))
+    audit_sha = audit_rep.get("sha256") if isinstance(audit_rep, dict) else None
+    gate("G4_audit_matches_final_file", bool(sha) and audit_sha == sha,
+         "audit sha256 matches final file" if audit_sha == sha and sha
+         else f"audit sha256={audit_sha!r} final={sha!r}")
+
+    # G5 required check ids
+    passed_ids = {str(c.get("id")) for c in passed_checks if c.get("id") is not None}
+    required = set(DEFAULT_REQUIRED) | {str(x) for x in (require or ()) if str(x)}
+    water_present = False
+    if fmt.get("ok"):
+        for region in fmt["summary"]["regions"].values():
+            for state, count in region.get("counts_by_state", {}).items():
+                if count and (state == "minecraft:water" or state.startswith("minecraft:water[")):
+                    water_present = True
+                    break
+    if water_present:
+        required.add("D1")
+    if not no_interior:
+        required.add("C3")
+    missing = sorted(required - passed_ids)
+    gate("G5_required_checks_passed", not missing,
+         f"required={sorted(required)}" + (f"; missing={missing}" if missing else ""))
+
+    # G6 previews exist
+    previews = []
+    if preview_p.is_dir():
+        previews = sorted(str(p) for p in preview_p.glob("*.png"))
+    gate("G6_previews_present", len(previews) >= 2,
+         f"{len(previews)} PNG in {preview_p}" if preview_p.is_dir() else f"missing preview dir {preview_p}")
+
+    report = {
+        "title": "交付审查报告",
+        "file": str(lite),
+        "sha256": sha,
+        "ok": not failures,
+        "failures": failures,
+        "checks": gate_checks,
+        "required_check_ids": sorted(required),
+        "water_present": water_present,
+        "interior_required": not no_interior,
+        "preview_files": previews,
+        "audit_report": str(audit_p),
+        "format_validation": fmt,
+    }
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(("REVIEW GATE PASS" if report["ok"] else "REVIEW GATE FAIL") + f" -> {out_p}")
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="交付审查闸门：格式 + 审计证据 + 必备检查 + 预览")
+    ap.add_argument("litematic")
+    ap.add_argument("--data-version", type=int, default=None, help="expected MinecraftDataVersion, e.g. 5023")
+    ap.add_argument("--size", type=parse_size, default=None, help="expected EnclosingSize X,Y,Z")
+    ap.add_argument("--audit", default=None, help="审计报告.json (default: alongside the litematic)")
+    ap.add_argument("--preview", default=None, help="预览 directory (default: alongside the litematic)")
+    ap.add_argument("--out", default=None, help="交付审查报告.json output path")
+    ap.add_argument("--require", action="append", default=[],
+                    help="extra required check ids, comma separated (e.g. --require C1,C2)")
+    ap.add_argument("--no-interior", action="store_true", help="structure has no interior: C3 not required")
+    args = ap.parse_args(argv)
+    require = []
+    for item in args.require:
+        require.extend(part.strip() for part in item.split(",") if part.strip())
+    report = run_gate(
+        args.litematic, data_version=args.data_version, expected_size=args.size,
+        audit_path=args.audit, preview_dir=args.preview, require=require,
+        no_interior=args.no_interior, out=args.out,
+    )
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

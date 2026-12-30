@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "建筑生成模式",
+    "description": "新增「建筑生成」Agent 预设：开场先问清风格与 X/Y/Z 尺寸，经设计确认后用代码生成 Minecraft 结构文件（.litematic）；内置多风格技能、mcgen 工具库、严格结构审计与交付审查闸门，产物默认中文命名。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@local/dsh-mc-builder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "「建筑生成」模式：开场先问清风格与 X/Y/Z 尺寸，再通过代码生成 Minecraft 结构文件（.litematic）；独立 Agent 预设 + 多风格内置技能 + 严格审查闸门。",
+  "exports": {
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "docs",
+    "skills"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
