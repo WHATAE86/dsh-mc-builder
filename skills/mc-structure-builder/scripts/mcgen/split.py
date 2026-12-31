@@ -145,10 +145,24 @@ def split_litematic(path, outdir=None, *, tile_size=256, name: str | None = None
     with open(src, "rb") as fh:
         for blk in iter(lambda: fh.read(1 << 20), b""):
             h.update(blk)
+    source_sha256 = h.hexdigest()
+    h2 = hashlib.sha256()
+    with open(src, "rb") as fh:
+        for blk in iter(lambda: fh.read(1 << 20), b""):
+            h2.update(blk)
+    if h2.hexdigest() != source_sha256:
+        raise RuntimeError("source file changed during splitting; the unpartitioned master must stay intact")
     manifest = {
         "title": title,
         "source_file": src,
-        "source_sha256": h.hexdigest(),
+        "source_sha256": source_sha256,
+        "full_file": {
+            "file": os.path.basename(src),
+            "path": src,
+            "sha256": source_sha256,
+            "kept_unpartitioned": True,
+            "note": "完整未分区主文件原样保留（未删除、未移动、未修改）；交付时必须与分区文件一同给出，不得只交分区。",
+        },
         "data_version": dv,
         "source_size": [X, Y, Z],
         "tile_size": [tx, ty, tz],
@@ -165,6 +179,8 @@ def split_litematic(path, outdir=None, *, tile_size=256, name: str | None = None
 
     # human-readable guide
     lines = [f"# {title} — 投影分区说明", "",
+             f"> **完整未分区主文件（必须同时保留并交付）**：`{src}`（sha256 `{source_sha256}`，未删除、未移动、未修改）。",
+             f"> 分区只是为了游戏内分块摆放；完整版用于整体查看、留档、重新审计与一次性的整体对齐。", "",
              f"- 源文件：`{os.path.basename(src)}`（总尺寸 X×Y×Z = {X}×{Y}×{Z}，DataVersion {dv}）",
              f"- 分区数：**{len(tiles)}**；每块上限 {tx}×{ty}×{tz}；非空气方块合计 {total_non_air:,}（与源文件一致）",
              "- 所有偏移 `offset` 均相对于原结构原点 (0,0,0)。在 Minecraft + Litematica 中逐块加载，把每块放置到对应偏移坐标即可拼回完整结构。",

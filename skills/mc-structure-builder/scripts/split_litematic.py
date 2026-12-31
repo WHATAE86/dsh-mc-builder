@@ -59,6 +59,8 @@ def main(argv=None) -> int:
         print(f"SPLIT FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     print(f"SPLIT OK: {m['title']} → {m['total_tiles']} 个分区，共 {m['total_non_air']:,} 个非空气方块")
+    print(f"  完整未分区主文件（原样保留，必须与分区一起交付）: {m['full_file']['path']}")
+    print(f"  完整版 sha256: {m['full_file']['sha256']}")
     print(f"  输出目录: {m['outdir']}")
     for t in m["tiles"]:
         print(f"  分区{t['index']:02d}  {t['file']}  offset={tuple(t['offset'])}  size={t['size']}  非空气={t['non_air']:,}")
