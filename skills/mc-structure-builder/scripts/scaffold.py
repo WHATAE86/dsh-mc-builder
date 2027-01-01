@@ -68,10 +68,12 @@ def build() -> Grid:
     # dome / layered_dome / arch_offsets; avoid clone houses, copy-pasted windows and checkerboard plazas.
     # Fill the site densely: secondary buildings, walls, towers, courtyards, gardens, plazas
     # (design-guide.md sections 9 & 11), not a lonely box on an empty plot.
-    # RATIONALITY (C6/C7/C8): use shapes.staircase for REAL walkable stairs (>=3 wide, headroom,
-    # landing, stringer; NEVER a solid wedge of full blocks pretending to be stairs);
-    # use shapes.archway + shapes.double_door(count=opening width) for proportional entrances
-    # (no tiny doors under a grand arch); keep main corridors >=3 wide and entrances prominent.
+    # RATIONALITY (B5/C6/C7/C8): no floating decorations (furniture/items must sit on a support or
+    # connect via chain/wall/bracket); use shapes.staircase for REAL walkable stairs (>=3 wide,
+    # headroom, landing, stringer; NEVER a solid wedge of full blocks pretending to be stairs);
+    # use shapes.grand_entrance(center=..., width=..., height=..., gate="doors"|"bars"|"open")
+    # for centered, proportional entrances (no tiny doors under a grand arch/window, no misalignment);
+    # keep main corridors >=3 wide and entrances prominent.
     # AESTHETICS (E8): score 10 dimensions 1..5 with concrete evidence, min>=3 avg>=4.0; run two
     # rounds (fix C6/C7/C8 first, then improve the 2 lowest E8 dimensions) and render at least
     # 3 render.render_perspective views (entrance/stairs/hall) to inspect like a player.
@@ -101,7 +103,7 @@ def main() -> int:
     # 用 mcgen.audit 原语与 audit.AuditReport 写出真实检查；必带编号：
     #   A1 格式、B1 基础落地、B3 屋顶/主要水平体量支承；
     #   有室内 → C3 可达；有门 → C1 贯通；有楼梯 → C2 净空；有水 → D1 围护；预览 → E3。
-    #   C5 朝向与配对一致性（audit.orientation_audit）、C6 玩家尺度可达（audit.walkability_audit）、
+    #   B5 悬空/游离装饰与连通性（audit.attachment_audit）、C5 朝向与配对一致性（audit.orientation_audit）、C6 玩家尺度可达（audit.walkability_audit）、
     #   C7 楼梯真实性（audit.stair_audit）、C8 入口比例/显眼度（audit.entrance_audit）、
     #   E5 精美度打磨、E6 原创声明与参考来源、E7 场地饱满度（audit.coverage_audit）、
     #   E8 审美评分表（audit.aesthetic_rubric，10 维 1-5 分 + 证据，单项>=3 均分>=4.0）
@@ -109,7 +111,7 @@ def main() -> int:
     # 每个 FAIL 都要修复并重跑整条链；不得只放 A1 就交付。
     ar = audit.AuditReport(NAME + " 结构审计", str(lite.resolve()), rep["sha256"])
     ar.check("格式校验", rep["ok"], "validate_litematic ok", check_id="A1")
-    # TODO: ar.check(..., check_id="B1") / B3 / C1 / C2 / C3 / D1 / C5 / C6 / C7 / C8 / E5 / E6 / E7 / E8 ...
+    # TODO: ar.check(..., check_id="B1") / B3 / B5 / C1 / C2 / C3 / D1 / C5 / C6 / C7 / C8 / E5 / E6 / E7 / E8 ...
 
     renders = render.render_all(g, OUT / "预览")
     # TODO: 追加至少 3 张玩家视角近似透视图（入口/楼梯/大厅）：
@@ -151,7 +153,7 @@ README_TEMPLATE = Template('''# $name — Minecraft 结构生成项目
 1. 先和用户确认需求：**每次必问目标 Minecraft 版本**，再问风格、X/Y/Z 尺寸、原创或复刻、内饰/园林、文件名；把设计确认单给用户确认。
 2. 编辑 `build.py` 的 `build()`：先体量表、落地与支承，再去方盒化/艺术发挥与场地融合（顺应环形/弧线/地形，用 `mcgen.curves` 圆塔/穹顶/锥顶/拱窗/弧带掩码，禁止孤立方盒摆在草坪上、棋盘格与克隆建筑），最后立面装饰与园林。
 3. 运行 `python build.py`：格式校验 → 结构审计 → 预览 → 交付审查闸门。
-4. 补齐 `quality-checklist.md` 要求的审计项（A1/B1/B3/C5/C6/C7/C8/E5/E6/E7/E8 必带；有室内加 C3；有门/楼梯加 C1/C2；有流体加 D1；E3 预览含透视）并再次运行；朝向敏感方块用 `mcgen.shapes` 助手（真楼梯用 `shapes.staircase`，大门用 `shapes.archway`+`shapes.double_door`），场地要饱满（`audit.coverage_audit`），审美按 E8 十维评分表两轮迭代（详见 `references/architecture-rationality.md`）。
+4. 补齐 `quality-checklist.md` 要求的审计项（A1/B1/B3/B5/C5/C6/C7/C8/E5/E6/E7/E8 必带；有室内加 C3；有门/楼梯加 C1/C2；有流体加 D1；E3 预览含透视）并再次运行；朝向敏感方块用 `mcgen.shapes` 助手（真楼梯用 `shapes.staircase`，居中大门用 `shapes.grand_entrance`，不要悬空装饰），场地要饱满（`audit.coverage_audit`），审美按 E8 十维评分表两轮迭代（详见 `references/architecture-rationality.md`）。
 5. 用 read_image 亲自查看 `out/预览/*.png`；把 E3 检查写进审计。
 6. 闸门 PASS 才交付；如实说明尚未在游戏客户端实测。
 7. 大型结构（任一边 > 512 格或非空气 > 约 150 万，或用户要求）在主文件过闸门后用 `scripts/split_litematic.py` 切成多个带编号/坐标标注的投影文件，交付 `分区/`（含 `分区清单.json`、`分区说明.md`）与主文件。

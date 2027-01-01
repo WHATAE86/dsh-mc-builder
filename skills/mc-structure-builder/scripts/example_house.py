@@ -123,6 +123,12 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     ar.check("屋顶支承（缺口为零）", sup["unsupported"] == 0,
              f"屋顶 {sup['cells']} 格，支承缺口={sup['unsupported']}", data=sup, check_id="B3")
 
+    attach = audit.attachment_audit(g)
+    ar.check("悬空/游离装饰审计（全部与地面/主体相连）", attach["problems"] == 0,
+             f"连通分量 {attach['components']} 个，接地 {attach['grounded']} 个，未声明悬空结构 {attach['ungrounded_large']} 个，"
+             f"悬空小构件问题 {attach['problems']} 个（吊灯经连接件/方块与天花板相连，家具均落在支撑面上）",
+             data=attach, check_id="B5")
+
     wat = audit.fluid_containment_audit(g)
     ar.check("水体围护（无泄漏）", wat["leaks"] == 0,
              f"流体格 {wat['fluid_cells']}，泄漏={wat['leaks']}", data=wat, check_id="D1")

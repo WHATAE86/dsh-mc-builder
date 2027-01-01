@@ -686,6 +686,129 @@ def _in_boxes(x, y, z, boxes) -> bool:
     return False
 
 
+def _bbox_in_boxes(x0, x1, y0, y1, z0, z1, boxes) -> bool:
+    for box in boxes or ():
+        if len(box) != 6:
+            continue
+        bx0, bx1, by0, by1, bz0, bz1 = box
+        if min(bx0, bx1) <= x0 and x1 <= max(bx0, bx1) and min(by0, by1) <= y0 and y1 <= max(by0, by1) \
+                and min(bz0, bz1) <= z0 and z1 <= max(bz0, bz1):
+            return True
+    return False
+
+
+def attachment_audit(grid, allow_floating_boxes=(), min_floating_size: int = 32,
+                     allow_ungrounded_large: bool = False) -> dict:
+    """B5 floating / disconnected decoration audit.
+
+    Labels all non-air blocks by 6-neighbour face connectivity. Every component must either
+    reach the bottom layer (y=0, i.e. grounded through terrain/foundation) or be an explicitly
+    declared floating structure:
+      * small ungrounded components (< min_floating_size, default 32 blocks) are flagged as
+        `floating_component` — e.g. a red block, carpet or candle hovering above a table with
+        air underneath (must sit on a support or attach via chain/wall/bracket);
+      * large ungrounded components (>= min_floating_size) are flagged as
+        `floating_structure_undeclared` unless their bounding box is inside
+        allow_floating_boxes=[(x0,x1,y0,y1,z0,z1), ...] (user-approved floating islands)
+        or allow_ungrounded_large=True.
+    Returns {"components", "grounded", "ungrounded_large", "allowed_floating",
+             "problems", "samples", "ok"}.
+    """
+    occ = grid.blocks != 0
+    Y, X, Z = occ.shape
+    total = int(occ.sum())
+    problems = []
+    problem_count = 0
+    if total == 0:
+        return {"components": 0, "grounded": 0, "ungrounded_large": 0, "allowed_floating": 0,
+                "problems": 0, "samples": [], "ok": True}
+    comps = []  # list of (size, (x0,x1,y0,y1,z0,z1), sample(x,y,z))
+    try:
+        from scipy import ndimage
+        structure = ndimage.generate_binary_structure(3, 1)
+        labels, ncomp = ndimage.label(occ, structure=structure)
+        counts = np.bincount(labels.ravel(), minlength=ncomp + 1)
+        objects = ndimage.find_objects(labels)
+        for cid in range(1, ncomp + 1):
+            size = int(counts[cid])
+            if size <= 0:
+                continue
+            sl = objects[cid - 1]
+            y0, y1 = int(sl[0].start), int(sl[0].stop - 1)
+            x0, x1 = int(sl[1].start), int(sl[1].stop - 1)
+            z0, z1 = int(sl[2].start), int(sl[2].stop - 1)
+            sub = labels[sl] == cid
+            idx = np.argwhere(sub)[0]
+            sample = (x0 + int(idx[1]), y0 + int(idx[0]), z0 + int(idx[2]))
+            comps.append((size, (x0, x1, y0, y1, z0, z1), sample))
+    except Exception:  # noqa: BLE001 - pure python fallback
+        from collections import deque
+        seen = np.zeros_like(occ)
+        for sy, sx, sz in np.argwhere(occ):
+            sy, sx, sz = int(sy), int(sx), int(sz)
+            if seen[sy, sx, sz]:
+                continue
+            dq = deque([(sx, sy, sz)])
+            seen[sy, sx, sz] = True
+            size = 0
+            bx0 = bx1 = sx; by0 = by1 = sy; bz0 = bz1 = sz
+            while dq:
+                x, y, z = dq.popleft()
+                size += 1
+                bx0, bx1 = min(bx0, x), max(bx1, x)
+                by0, by1 = min(by0, y), max(by1, y)
+                bz0, bz1 = min(bz0, z), max(bz1, z)
+                for nx, ny, nz in ((x + 1, y, z), (x - 1, y, z), (x, y + 1, z), (x, y - 1, z), (x, y, z + 1), (x, y, z - 1)):
+                    if 0 <= nx < X and 0 <= ny < Y and 0 <= nz < Z and occ[ny, nx, nz] and not seen[ny, nx, nz]:
+                        seen[ny, nx, nz] = True
+                        dq.append((nx, ny, nz))
+            comps.append((size, (bx0, bx1, by0, by1, bz0, bz1), (sx, sy, sz)))
+    grounded = 0
+    ungrounded_large = 0
+    allowed_floating = 0
+    for size, (x0, x1, y0, y1, z0, z1), sample in comps:
+        if y0 == 0:
+            grounded += 1
+            continue
+        if _bbox_in_boxes(x0, x1, y0, y1, z0, z1, allow_floating_boxes):
+            allowed_floating += 1
+            continue
+        if size >= int(min_floating_size):
+            ungrounded_large += 1
+            if allow_ungrounded_large:
+                continue
+            problem_count += 1
+            if len(problems) < 40:
+                problems.append({
+                    "kind": "floating_structure_undeclared",
+                    "pos": list(sample), "size": size,
+                    "bbox": {"x": [x0, x1], "y": [y0, y1], "z": [z0, z1]},
+                    "detail": (f"未接地的独立结构（{size} 块，bbox x[{x0}..{x1}] y[{y0}..{y1}] z[{z0}..{z1}]）："
+                               "若这是用户明确同意的浮空岛/浮空结构，请用 attachment_audit(g, allow_floating_boxes=[...]) "
+                               "或 allow_ungrounded_large=True 显式声明；否则用支撑/地基/桥梁/塔身与地面或主体连接"),
+                })
+        else:
+            problem_count += 1
+            if len(problems) < 40:
+                problems.append({
+                    "kind": "floating_component",
+                    "pos": list(sample), "size": size,
+                    "bbox": {"x": [x0, x1], "y": [y0, y1], "z": [z0, z1]},
+                    "detail": (f"悬空小构件/装饰（{size} 块，位置 {list(sample)}）：与地面及主体完全不相连（6 邻域无接触）。"
+                               "悬浮的方块/地毯/蜡烛/家具/花盆等必须有支撑面，或用链条/墙挂/支架/桌面与主体连接；"
+                               "不要凭空空放"),
+                })
+    return {
+        "components": len(comps),
+        "grounded": grounded,
+        "ungrounded_large": ungrounded_large,
+        "allowed_floating": allowed_floating,
+        "problems": problem_count,
+        "samples": problems,
+        "ok": problem_count == 0,
+    }
+
+
 def stair_audit(grid, allow_solid_wedges=()) -> dict:
     """Stair realism audit (C7).
 
@@ -843,6 +966,17 @@ def _door_name(state: str) -> str:
     return parse_state(state)[0].rsplit(":", 1)[-1]
 
 
+def _is_opening_fill(state: str) -> bool:
+    """Cells that read as part of a doorway/arch/window opening (air, doors, glazing, bars)."""
+    base, _ = parse_state(state)
+    name = base.rsplit(":", 1)[-1]
+    if name in ("air", "cave_air", "void_air", "water", "glass", "glass_pane", "tinted_glass", "iron_bars"):
+        return True
+    if name.endswith(("_door", "_trapdoor", "_fence_gate", "_stained_glass", "_stained_glass_pane", "_pane", "_bars")):
+        return True
+    return False
+
+
 def entrance_audit(grid, allow=()) -> dict:
     """Entrance scale / prominence / continuity audit (C8).
 
@@ -869,6 +1003,10 @@ def entrance_audit(grid, allow=()) -> dict:
     entrances = []
     seen = np.zeros((Y, X, Z), dtype=bool)
     doors_checked = 0
+    feature = np.zeros((Y, X, Z), dtype=bool)
+    for idx, st in enumerate(grid.palette):
+        if _is_opening_fill(st):
+            feature |= (blocks == idx)
 
     def add(kind, pos, detail):
         nonlocal problem_count
@@ -910,51 +1048,79 @@ def entrance_audit(grid, allow=()) -> dict:
         door_h = 2
         cx = sum(xs) / len(xs)
         cz = sum(zs) / len(zs)
-        # ---- opening component in the wall plane ----
-        open_cells = set()
-        start = (int(round(cx)), y0)
-        plane_cells = set()
+        # ---- opening / arch / window feature in the wall plane (air + doors + glazing + bars) ----
         if wall_axis == "x":
-            # 2D (u=x, y) at z=z0; ignore open sky rows above the wall top (rows with no solid wall)
-            for yy in range(Y):
-                if not (~passable[yy, :, z0]).any():
-                    continue
-                for xx in range(X):
-                    if passable[yy, xx, z0]:
-                        plane_cells.add((xx, yy))
-            start = (x0, y0)
-            def to_world(u, v): return (u, v, z0)
+            plane = feature[:, :, z0]                      # (Y, X)
+            wall_has_solid = np.array([bool((~feature[yy, :, z0]).any()) for yy in range(Y)])
+            door_u0, door_u1 = min(xs), max(xs)
+            door_center = (door_u0 + door_u1) / 2.0
+            lim_u = X
         else:
-            for yy in range(Y):
-                if not (~passable[yy, x0, :]).any():
+            plane = feature[:, x0, :]                      # (Y, Z)
+            wall_has_solid = np.array([bool((~feature[yy, x0, :]).any()) for yy in range(Y)])
+            door_u0, door_u1 = min(zs), max(zs)
+            door_center = (door_u0 + door_u1) / 2.0
+            lim_u = Z
+        window_u = range(max(0, int(door_center) - 8), min(lim_u, int(door_center) + 9))
+        window_v = range(max(0, y0 - 1), min(Y, y0 + 13))
+        seen2 = set()
+        features = []
+        for v in window_v:
+            if not wall_has_solid[v]:
+                continue
+            for u in window_u:
+                if not plane[v, u] or (u, v) in seen2:
                     continue
-                for zz in range(Z):
-                    if passable[yy, x0, zz]:
-                        plane_cells.add((zz, yy))
-            start = (z0, y0)
-            def to_world(u, v): return (x0, v, u)
-        # flood fill in plane
-        if start in plane_cells:
-            st = [start]
-            open_cells.add(start)
-            while st:
-                u, v = st.pop()
-                for nu, nv in ((u + 1, v), (u - 1, v), (u, v + 1), (u, v - 1)):
-                    if (nu, nv) in plane_cells and (nu, nv) not in open_cells:
-                        open_cells.add((nu, nv))
-                        st.append((nu, nv))
-        if open_cells:
-            us = [c[0] for c in open_cells]
-            vs = [c[1] for c in open_cells]
-            open_w = max(us) - min(us) + 1
-            open_h = max(vs) - min(vs) + 1
-        else:
-            open_w, open_h = door_w, door_h
-        if open_w >= door_w + 2 or (open_h >= 4 and door_w < open_w) or open_h >= 5:
-            add("small_door_in_large_opening", (x0, y0, z0),
-                f"门洞 {door_w}x{door_h} 却嵌在 {open_w}x{open_h} 的大拱门/大开口里（两扇小门塞大拱门）："
-                "大门应使用与开口同宽的大门（多扇门/栅栏门/闸门）或直接做成敞开的拱门通道，或在拱上部用窗棂/拱心石/雕饰填充；"
-                "不要让小门显得比例失调")
+                st = [(u, v)]
+                seen2.add((u, v))
+                cells = []
+                while st:
+                    cu, cv = st.pop()
+                    cells.append((cu, cv))
+                    for nu, nv in ((cu + 1, cv), (cu - 1, cv), (cu, cv + 1), (cu, cv - 1)):
+                        if nu in window_u and nv in window_v and wall_has_solid[nv] and plane[nv, nu] \
+                                and (nu, nv) not in seen2:
+                            seen2.add((nu, nv))
+                            st.append((nu, nv))
+                us = [c[0] for c in cells]
+                vs = [c[1] for c in cells]
+                features.append({"cells": set(cells), "u0": min(us), "u1": max(us),
+                                 "v0": min(vs), "v1": max(vs),
+                                 "w": max(us) - min(us) + 1, "h": max(vs) - min(vs) + 1})
+        primary = None
+        above = []
+        for f in features:
+            contains_door = any((ux, y0) in f["cells"] for ux in (door_u0, door_u1)) or \
+                any((ux, y0 + 1) in f["cells"] for ux in (door_u0, door_u1))
+            if contains_door:
+                if primary is None or len(f["cells"]) > len(primary["cells"]):
+                    primary = f
+            elif f["v0"] >= y0 + door_h and f["v0"] <= y0 + door_h + 4 and f["w"] >= door_w + 2 \
+                    and f["u1"] >= door_u0 and f["u0"] <= door_u1:
+                above.append(f)
+        checked = ([primary] if primary else []) + above
+        open_w, open_h = (primary["w"], primary["h"]) if primary else (door_w, door_h)
+        flagged_large = False
+        flagged_align = False
+        for f in checked:
+            fw, fh = f["w"], f["h"]
+            # Narrow doors under a much wider / much taller arch are disproportional.
+            # A wide gate that spans the whole opening width may legitimately have a tall
+            # open transom/tympanum above it, so height alone only matters when door_w < fw.
+            if fw >= door_w + 2 or (fh >= door_h + 2 and door_w < fw):
+                if not flagged_large:
+                    flagged_large = True
+                    open_w, open_h = max(open_w, fw), max(open_h, fh)
+                    add("small_door_in_large_opening", (x0, y0, z0),
+                        f"门洞 {door_w}x{door_h} 却嵌在 {open_w}x{open_h} 的大拱门/大开口/大拱窗之下（小门大拱，比例失调）："
+                        "大门应使用与开口同宽的大门（多扇门/栅栏门/闸门）或直接做成敞开的拱门/门廊，或在上部用窗棂/拱心石/雕饰/彩窗填充；"
+                        "不要让小门显得比例失调")
+            fcenter = (f["u0"] + f["u1"]) / 2.0
+            if abs(fcenter - door_center) > 0.75 and not flagged_align:
+                flagged_align = True
+                add("door_misaligned_with_opening", (x0, y0, z0),
+                    f"门洞中心 {door_center:.1f} 与所在拱门/大开口/拱窗中心 {fcenter:.1f} 偏移 {abs(fcenter - door_center):.1f} 格："
+                    "门应与拱门/门廊/立面中轴对齐（居中），不要偏在一边；用 shapes.grand_entrance(center=...) 或先算好中心再放门")
         # ---- corridor width on both sides ----
         corridor_widths = []
         for n in (1, -1):

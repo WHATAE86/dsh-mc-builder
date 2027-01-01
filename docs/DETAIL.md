@@ -58,11 +58,12 @@
 ## 建筑合理性与审美提升（跨模型通用）
 
 - **真楼梯 vs 假楼梯**：新增 `C7 楼梯真实性` 审计（`audit.stair_audit`）与 `shapes.staircase` 助手——室内/通行楼梯必须是真楼梯方块（bottom `*_stairs`）：主/公共楼梯净宽 ≥3（服务梯 ≥2，禁止 1 格），每级下方有阶梯状梯梁、上方 ≥2 格可通行净空（上层楼板开楼梯井）、顶层同层平台、底层可站立地面；**检测并禁止用完整方块堆出的实心阶梯状楔形/假楼梯**（`solid_wedge_stair`），仅室外纪念台地/看台/屋顶装饰可用 `allow_solid_wedges` 显式登记。`shapes.staircase` 自动生成真楼梯、梯梁、平台并清出净空。
-- **门与入口比例/显眼度**：新增 `C8 入口比例、连续性与显眼度` 审计（`audit.entrance_audit`）与 `shapes.archway`（拱门洞）+ `shapes.double_door`（同宽多扇大门）——大拱门不能只塞两扇小门（`small_door_in_large_opening`）；入口净宽与走廊匹配、禁止宽走廊窄入口（`narrow_entrance`）；主入口居中显眼，角落入口允许但必须有灯/旗帜/招牌/门廊等标识（`hidden_entrance_unmarked`）；门 2 高成对且有地板。
+- **门与入口比例/对齐/显眼度**：新增 `C8 入口比例、对齐、连续性与显眼度` 审计（`audit.entrance_audit`）与 `shapes.grand_entrance`（居中拱门+同宽大门/铁栅门/敞开拱门+可选门框）、`shapes.archway`、`shapes.double_door`——大拱门/大开口/大拱窗（含玻璃彩窗填充）不能只塞小门（`small_door_in_large_opening`）；门中心必须与拱门/开口/拱窗中心对齐（偏移 >0.75 格报 `door_misaligned_with_opening`）；入口净宽与走廊匹配、禁止宽走廊窄入口（`narrow_entrance`）；主入口居中显眼，角落入口允许但必须有灯/旗帜/招牌/门廊等标识（`hidden_entrance_unmarked`）；门 2 高成对且有地板；门的美观按“怎么好看怎么来”，宽门/高门/铁栅门/门廊皆可。
+- **悬空装饰/游离构件**：新增 `B5 悬空/游离装饰与连通性` 审计（`audit.attachment_audit`）——按 6 邻域连通分量检查所有非空气方块：桌面/半空漂浮的方块、地毯、蜡烛、家具等未接地小分量报 `floating_component`；用户同意的浮空岛/浮空平台等大连通块需用 `allow_floating_boxes` 或 `allow_ungrounded_large=True` 显式声明；桌面摆件必须落在桌面上，吊灯用灯笼或链条连到天花板，壁挂物贴墙。
 - **玩家尺度可达**：新增 `C6 玩家尺度可达性`（`audit.walkability_audit`），按 Minecraft 玩家 1×1.8 建模（支撑上方 2 格净空；0.5 台阶可上、可跳 1 格、可下 3 格；门视为可开启；栅栏/墙/玻璃板阻挡），验证从室外入口经门、室内、真楼梯到各层主要房间全部可达（`unreached=0`）。
 - **审美量化**：新增 `E8 审美评分表`（`audit.aesthetic_rubric`），10 维（轮廓/体量/立面进深/屋顶艺术/材质配色/窗与母题/室内陈设/场地融合/通行合理性/原创细节）各打 1–5 分并写具体证据，单项 ≥3、均分 ≥4.0；闸门新增 G7 独立核对分数与证据。预设与技能要求两轮迭代：先修合理性（C6/C7/C8）再挑 E8 最低 2 项提升。
 - **透视预览**：新增 `render.render_perspective`（体素光线步进，近似配色），生成入口/楼梯/大厅的玩家视角图，用 `read_image` 亲自查看楼梯是否真台阶、净空、门/拱比例、入口显眼度、走廊连续性与室内空旷感。详见 `references/architecture-rationality.md`。
-- **闸门默认必备编号更新为**：`A1 B1 B3 C5 C6 C7 C8 E5 E6 E7 E8`（有室内加 `C3`，有水/熔岩加 `D1`）。
+- **闸门默认必备编号更新为**：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8`（有室内加 `C3`，有水/熔岩加 `D1`）。
 
 ## 大型结构分区（多个投影文件）
 
@@ -86,9 +87,9 @@
 交付前必须全部通过，任何一项失败都要修复并重跑整条链，禁止带问题交付：
 
 1. **独立格式校验**（`validate_litematic.py`）：重新解析磁盘字节流，核对 DataVersion、Litematica v7.1、尺寸、调色板、位流与方块计数。
-2. **结构审计**（`mcgen.audit`，项目 `审计报告.json`）：必带编号 `A1` 格式、`B1` 基础落地（悬空列=0）、`B3` 屋顶/主要水平体量支承（缺口=0）、`C5` 朝向与配对一致性（`orientation_audit` problems=0）、`C6` 玩家尺度可达性（`walkability_audit` unreached=0）、`C7` 楼梯真实性（`stair_audit` problems=0，禁止实心假楼梯）、`C8` 入口比例/连续性/显眼度（`entrance_audit` problems=0）、`E5` 精美度打磨、`E6` 原创声明与参考来源、`E7` 场地饱满度（`coverage_audit`）、`E8` 审美评分表（`aesthetic_rubric`，10 维 1–5 分 + 证据，单项 ≥3 均分 ≥4.0）；有室内必须 `C3` 可达；有门 `C1` 贯通、有楼梯 `C2` 净空；有水/熔岩 `D1` 泄漏=0（`fluid_containment_audit`）；预览 `E3`。每项都要有量化证据。
+2. **结构审计**（`mcgen.audit`，项目 `审计报告.json`）：必带编号 `A1` 格式、`B1` 基础落地（悬空列=0）、`B3` 屋顶/主要水平体量支承（缺口=0）、`B5` 悬空/游离装饰与连通性（`attachment_audit` problems=0）、`C5` 朝向与配对一致性（`orientation_audit` problems=0）、`C6` 玩家尺度可达性（`walkability_audit` unreached=0）、`C7` 楼梯真实性（`stair_audit` problems=0，禁止实心假楼梯）、`C8` 入口比例/连续性/显眼度（`entrance_audit` problems=0）、`E5` 精美度打磨、`E6` 原创声明与参考来源、`E7` 场地饱满度（`coverage_audit`）、`E8` 审美评分表（`aesthetic_rubric`，10 维 1–5 分 + 证据，单项 ≥3 均分 ≥4.0）；有室内必须 `C3` 可达；有门 `C1` 贯通、有楼梯 `C2` 净空；有水/熔岩 `D1` 泄漏=0（`fluid_containment_audit`）；预览 `E3`。每项都要有量化证据。
 3. **预览自查**：生成并亲自查看 `预览/` 下的中文命名 PNG（立面/剖面/俯视 + 至少 3 张 `render.render_perspective` 玩家视角透视：入口/楼梯/大厅或走廊；近似配色，不是游戏截图）；未知方块渲染为品红时需补色；重点看楼梯是否真台阶可走、净空、门/拱比例、入口显眼度与走廊连续性。
-4. **交付审查闸门**（`review_gate.py`）：自动核对格式、审计全部通过、审计 `sha256` 等于最终文件、必备编号已 PASS（默认 `A1/B1/B3/C5/C6/C7/C8/E5/E6/E7/E8`，有室内加 `C3`，有水/熔岩加 `D1`）、G7 核对 E8 评分表（十维齐全、各 1–5 分、证据非空、单项 ≥3、均分 ≥4.0）、预览存在；输出 `交付审查报告.json` 且 PASS 才允许交付。
+4. **交付审查闸门**（`review_gate.py`）：自动核对格式、审计全部通过、审计 `sha256` 等于最终文件、必备编号已 PASS（默认 `A1/B1/B3/B5/C5/C6/C7/C8/E5/E6/E7/E8`，有室内加 `C3`，有水/熔岩加 `D1`）、G7 核对 E8 评分表（十维齐全、各 1–5 分、证据非空、单项 ≥3、均分 ≥4.0）、预览存在；输出 `交付审查报告.json` 且 PASS 才允许交付。
 
 ## 内置技能 `mc-structure-builder`
 
@@ -100,7 +101,7 @@
 - `references/litematic-format.md`：`.litematic` v7.1 的 NBT 字段、位打包、调色板与版本规则。
 - `references/quality-checklist.md`：严格验收清单、检查编号与交付闸门要求。
 - `references/mcgen-api.md`：工具库 API（含流体围护、base 计数、扩充配色、风格记忆）。
-- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含朝向 C5、玩家尺度可达 C6、楼梯真实性 C7、入口合理性 C8、覆盖率 E7、审美评分表 E8、语汇统计 design_metrics）、朝向/建筑助手 `shapes`（含 staircase/archway/double_door）、曲线造型助手 `curves`、分区助手 `split`、透视渲染 `render_perspective`。
+- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含悬空/连通性 B5、朝向 C5、玩家尺度可达 C6、楼梯真实性 C7、入口比例/对齐 C8、覆盖率 E7、审美评分表 E8、语汇统计 design_metrics）、朝向/建筑助手 `shapes`（含 staircase/archway/double_door/grand_entrance）、曲线造型助手 `curves`、分区助手 `split`、透视渲染 `render_perspective`。
 - `scripts/style_memory.py`、`scripts/split_litematic.py`、`scripts/review_gate.py`、`scripts/validate_litematic.py`、`scripts/example_house.py`、`scripts/scaffold.py`。
 
 ## 中文命名

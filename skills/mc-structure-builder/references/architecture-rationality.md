@@ -40,6 +40,15 @@ shapes.staircase(g, 11, 5, 13, "east", steps=6, width=3, base="oak",
 
 **什么时候允许实心阶梯？** 仅限**非通行装饰**：室外纪念大台阶/台地、看台/阶梯剧场、屋顶/檐口造型、花园梯田。它们必须不承担楼层通行，且在 C7 里用 `allow_solid_wedges=[(x0,x1,y0,y1,z0,z1), ...]` 显式登记并在 detail 说明理由；**室内楼梯、楼层之间、任何玩家需要走上去的地方一律禁止**。
 
+### 1.3 悬空装饰与摆件：必须落在支撑上或与主体相连（B5）
+
+- **反例（B5 报 `floating_component`）**：室内桌子上方凭空飘着一块陶瓦/红色方块、蓝色地毯浮在半空、蜡烛悬在空中——与地面及主体完全不相连，明显不合理。
+- **规则**：任何非空气方块都必须与地面（y=0 的地形/地基）连通，或者用链条/墙挂/支架/桌面/书架等与主体连接：
+  - 桌面摆件放在桌面上（与桌面接触）；吊灯用灯笼直接挂在天花板下或通过 `chain` 与天花板相连；壁灯/火把/旗帜/告示牌贴在墙上；地毯铺在楼板上；花盆放在地面/台面。
+  - 不要用“凭空漂浮的方块+地毯+蜡烛”凑装饰；想表现魔法/悬浮效果，必须有可见的支撑/连接件（柱、链条、底座、书架、花架）或明确向用户说明并登记豁免。
+- **审计**：`attach = audit.attachment_audit(g)`，`problems` 必须为 0。它用 6 邻域连通分量检查：小连通块（<32 块）未接地 → `floating_component`；大连通块未接地 → `floating_structure_undeclared`，浮空岛/浮空平台等用户同意的悬浮结构需显式 `allow_floating_boxes=[(x0,x1,y0,y1,z0,z1), ...]` 或 `allow_ungrounded_large=True` 并在 detail 说明用户已同意悬浮。
+- 注意：吊灯只有与上方方块/链条相邻时才连通；如果灯笼与天花板之间隔了空气，同样会被判为悬空。
+
 ## 2. 门与入口：比例协调、显眼、连续
 
 ### 2.1 反例与正例
@@ -55,13 +64,23 @@ shapes.double_door(g, 15, 5, 9, "spruce", facing="south", axis="x", count=2)
 # 5 格宽大拱门：配 5 格宽大门（或铁栅/闸门），或留空做敞开门廊
 shapes.archway(g, 30, 5, 9, width=5, height=6, axis="x", depth=2, style="pointed", fill=None)
 shapes.double_door(g, 30, 5, 9, "dark_oak", facing="south", axis="x", count=5)
+
+# 推荐：一步生成居中、比例协调的大门（center 为墙面几何中心；偶数宽用整数中心、奇数宽用半整数）
+# 宽 5 的大拱门 + 5 扇门/铁栅门（gate="doors"/"bars"/"open"），可选石材门框
+shapes.grand_entrance(g, center=15.0, y0=5, wall_coord=9, width=5, height=7,
+                      axis="x", facing="south", style="pointed",
+                      gate="doors", door_base="dark_oak", frame_base="stone_bricks")
+# 宽 2 的双开门（中心 16.0 → 占 x=15..16，精确居中）
+shapes.grand_entrance(g, center=16.0, y0=5, wall_coord=9, width=2, height=3,
+                      axis="x", facing="south", style="round", gate="doors", door_base="spruce")
 ```
 
 ### 2.2 硬性规则（C8 检查）
 
 | 项目 | 要求 | 审计 |
 |---|---|---|
-| 比例 | 门宽/门高不能远小于所在拱门/开口：开口宽 ≥ 门宽+2 或明显更高却只放小门 → 返工；大门用 `shapes.double_door(count=开口宽度)` 或敞开拱门/门廊/闸门 | C8 `small_door_in_large_opening` |
+| 比例 | 门宽/门高不能远小于所在拱门/开口/大拱窗（含玻璃填充的拱窗）：开口宽 ≥ 门宽+2，或门比开口窄却明显更矮 → 返工；大门用 `shapes.grand_entrance` / `shapes.double_door(count=开口宽度)` 或敞开拱门/门廊/闸门；宽门占满开口宽度时上方可留高气窗/拱心装饰 | C8 `small_door_in_large_opening` |
+| 对齐 | 门洞中心必须与所在拱门/大开口/拱窗中心对齐（偏差 >0.75 格即报警）：用 `shapes.grand_entrance(g, center=..., ...)` 居中生成，别把门放偏到一边 | C8 `door_misaligned_with_opening` |
 | 走廊连续 | 入口净宽与走廊匹配：门宽 ≥ 走廊宽-1；主走廊 ≥3 格宽（推荐 4），主入口 ≥2 格宽（公共建筑建议 ≥3 或做大门）；禁止 4 格宽走廊配 1 格小门 | C8 `narrow_entrance` |
 | 显眼度 | 主入口放主立面中轴/主路尽头，门前有 ≥3 格直线可视空间；有台阶/门廊/雨棚/灯/旗帜/招牌更好 | C8 `hidden_entrance_unmarked` |
 | 角落入口 | **允许**做在拐角/侧边，但必须让它可被发现：门两侧或附近放灯（灯笼/火把/海晶灯等）、旗帜、招牌，或做台阶/门廊/拓宽入口 | C8 `hidden_entrance_unmarked` |
@@ -124,6 +143,9 @@ render.render_perspective(g, "预览/透视_大厅.png", eye=(22.5, 6.7, 11.5), 
 | 入口藏在犄角旮旯没人看得见 | C8 `hidden_entrance_unmarked` | 角落入口保留也行：加灯/灯笼/旗帜/招牌/门廊台阶；最好主入口居中显眼 |
 | 火柴盒房子、审美差 | E8 低分 | 按 design-guide 第 9/13/14 节：曲线体量、多样屋顶、立面线脚、材质配色、室内外陈设、场地融合 |
 | 门/床/高花/柱轴朝向错 | C5 | 用 `mcgen.shapes` 助手生成 |
+| 桌子/地面上方飘着方块、地毯、蜡烛 | B5 `floating_component` | 摆件放到桌面/地面/台面上；吊灯用灯笼或链条连到天花板；删除无支撑的漂浮装饰 |
+| 小门塞在大拱窗/玻璃拱门下、门偏在拱门一边 | C8 `small_door_in_large_opening` / `door_misaligned_with_opening` | 用 `shapes.grand_entrance(center=...)` 居中生成同宽大门/铁栅门/敞开拱门；或填拱上部窗棂雕饰；确保门与拱中心对齐 |
+| 浮空岛被误报悬空 | B5 `floating_structure_undeclared` | 用户同意的浮空结构用 `allow_floating_boxes=[(x0,x1,y0,y1,z0,z1), ...]` 或 `allow_ungrounded_large=True` 显式声明并在 detail 说明 |
 
 ## 7. 一键自检模板
 
@@ -147,4 +169,4 @@ rubric = audit.aesthetic_rubric(g, scores, evidence)
 ar.check("审美评分表", rubric["ok"], f"均分 {rubric['average']} 最低 {rubric['min_score']}", data=rubric, check_id="E8")
 ```
 
-闸门默认必备编号：`A1 B1 B3 C5 C6 C7 C8 E5 E6 E7 E8`（有室内加 `C3`，有水/熔岩加 `D1`）。
+闸门默认必备编号：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8`（有室内加 `C3`，有水/熔岩加 `D1`）。

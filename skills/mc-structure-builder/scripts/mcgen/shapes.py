@@ -376,3 +376,71 @@ def archway(g, x0: int, y0: int, z0: int, width: int, height: int, *, axis: str 
             g.put(px, py, pz, state)
             cells.append((px, py, pz))
     return cells
+
+
+def grand_entrance(g, center: float, y0: int, wall_coord: int, width: int, height: int, *,
+                   axis: str = "x", facing: str = "south", style: str = "round",
+                   gate: str = "auto", door_base: str = "dark_oak", gate_base: str = "iron_bars",
+                   frame_base: str | None = None, depth: int = 1, door_height: int = 2,
+                   open_doors: bool = False) -> dict:
+    """Build a centered, proportional grand entrance (arch + gate + optional frame).
+
+    `center` is the geometric centre along the wall axis in block coordinates (block i spans
+    [i, i+1)); for even widths pass an integer centre (e.g. 16.0), for odd widths a half-integer
+    (e.g. 16.5). For axis='x' the wall runs along x at z=wall_coord; for axis='z' it runs along
+    z at x=wall_coord.
+    `gate`:
+      * "doors": place `width` door panels filling the opening width (2-high; recommended for
+        width 2-4, e.g. 2 = classic double door, 4 = wide four-panel gate);
+      * "bars" / "portcullis": fill the lower `door_height` rows with gate_base (iron bars etc.);
+      * "open": leave the arch as an open passage / porch;
+      * "auto" (default): doors when width <= 4, otherwise open.
+    `frame_base`: optional block (e.g. "stone_bricks") for two side pilasters and a lintel
+    around the opening.
+    Returns {"opening": [...], "doors": [...], "frame": [...], "start": int}.
+    """
+    if axis not in ("x", "z"):
+        raise ValueError("axis must be x or z")
+    if gate not in ("auto", "doors", "open", "bars", "portcullis"):
+        raise ValueError("gate must be auto/doors/open/bars/portcullis")
+    if width < 1 or height < 2:
+        raise ValueError("width >= 1 and height >= 2 required")
+    start = int(round(center - width / 2.0))
+    if axis == "x":
+        opening = archway(g, start, y0, wall_coord, width, height, axis="x", depth=depth, style=style, fill=None)
+    else:
+        opening = archway(g, wall_coord, y0, start, width, height, axis="z", depth=depth, style=style, fill=None)
+    mode = gate
+    if mode == "auto":
+        mode = "doors" if width <= 4 else "open"
+    doors_cells = []
+    if mode == "doors":
+        if axis == "x":
+            states = double_door(g, start, y0, wall_coord, door_base, facing, axis="x", count=width, open=open_doors)
+        else:
+            states = double_door(g, wall_coord, y0, start, door_base, facing, axis="z", count=width, open=open_doors)
+        doors_cells = [s for s in states]
+    elif mode in ("bars", "portcullis"):
+        gh = min(int(door_height), height)
+        for dy in range(gh):
+            for i in range(width):
+                if axis == "x":
+                    g.put(start + i, y0 + dy, wall_coord, gate_base)
+                else:
+                    g.put(wall_coord, y0 + dy, start + i, gate_base)
+    frame_cells = []
+    if frame_base:
+        for dy in range(height + 1):
+            for side in (start - 1, start + width):
+                if axis == "x":
+                    g.put(side, y0 + dy, wall_coord, frame_base, skip_out_of_bounds=True)
+                else:
+                    g.put(wall_coord, y0 + dy, side, frame_base, skip_out_of_bounds=True)
+                frame_cells.append((side, y0 + dy))
+        for i in range(start - 1, start + width + 1):
+            if axis == "x":
+                g.put(i, y0 + height, wall_coord, frame_base, skip_out_of_bounds=True)
+            else:
+                g.put(wall_coord, y0 + height, i, frame_base, skip_out_of_bounds=True)
+            frame_cells.append((i, y0 + height))
+    return {"opening": opening, "doors": doors_cells, "frame": frame_cells, "start": start, "mode": mode}

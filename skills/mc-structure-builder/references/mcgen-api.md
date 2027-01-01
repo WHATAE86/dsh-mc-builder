@@ -97,10 +97,18 @@ audit.stair_audit(g, allow_solid_wedges=()) -> {
 # 并检测顶盖下实心方块逐列 +1 的“实心阶梯状假楼梯”（solid_wedge_stair）。problems 必须为 0；
 # 仅非通行装饰台地/看台/屋顶造型可用 allow_solid_wedges=[(x0,x1,y0,y1,z0,z1), ...] 显式豁免。
 
+audit.attachment_audit(g, allow_floating_boxes=(), min_floating_size=32, allow_ungrounded_large=False) -> {
+  "components", "grounded", "ungrounded_large", "allowed_floating", "problems", "samples", "ok" }
+# B5 悬空/游离装饰审计：按 6 邻域连通分量检查所有非空气方块；未接地（未连到 y=0）且 <32 块的小分量
+# 报 floating_component（如悬浮在桌面上方的方块/地毯/蜡烛）；未接地的 ≥32 块大分量报
+# floating_structure_undeclared，用户同意的浮空岛用 allow_floating_boxes=[(x0,x1,y0,y1,z0,z1), ...] 或
+# allow_ungrounded_large=True 显式声明。problems 必须为 0。
+
 audit.entrance_audit(g, allow=()) -> {
   "doors_checked", "clusters", "problems", "samples", "entrances": [
     {"door","width","height","opening":[w,h],"corridor_width","visibility","hidden","marked"}, ... ] }
-# C8 入口比例/连续性/显眼度：small_door_in_large_opening（大拱门塞小门）、narrow_entrance（宽走廊窄入口）、
+# C8 入口比例/对齐/连续性/显眼度：small_door_in_large_opening（大拱门/大开口/大拱窗含玻璃填充下塞小门）、
+# door_misaligned_with_opening（门中心与拱门/开口/拱窗中心偏移 >0.75 格）、narrow_entrance（宽走廊窄入口）、
 # hidden_entrance_unmarked（暗角入口且 3 格内无灯/旗帜/招牌）、entrance_blocked、door_floating。
 # problems 必须为 0；纯装饰门用 allow=[(x,y,z)...] 跳过。
 
@@ -177,6 +185,12 @@ shapes.staircase(g, x, y, z, "east", steps=6, width=3, base="oak",
 shapes.archway(g, x0, y0, z0, width=5, height=6, axis="x", depth=2, style="pointed", fill=None)
 # 同宽多扇门（默认 2 扇双开门；count=拱门宽度可做 5 格宽大门）；axis='x' 沿 x 并排
 shapes.double_door(g, x0, y0, z0, "dark_oak", facing="south", axis="x", count=5)
+# 推荐：一步生成居中、比例协调的大门（拱门 + 同宽门/铁栅门/敞开拱门 + 可选门框）
+# center 为沿墙轴线的几何中心（偶数宽传整数中心，奇数宽传半整数）；axis='x' 时 wall_coord 是 z；axis='z' 时 wall_coord 是 x
+shapes.grand_entrance(g, center=15.0, y0=5, wall_coord=9, width=5, height=7,
+                      axis="x", facing="south", style="pointed",
+                      gate="doors", door_base="dark_oak", frame_base="stone_bricks")
+# gate: "doors"（同宽多扇门，宽 2-4 最自然）| "bars"/"portcullis"（下部铁栅/闸门）| "open"（敞开拱门/门廊）| "auto"（<=4 门，否则 open）
 ```
 
 - `staircase` 返回 `{"stairs":[...], "landing":[...], "railings":[...]}`；梯梁只放每级正下方一块（阶梯状，不是实心三角墙），最低级依赖 y-1 的现有地面。
@@ -256,7 +270,7 @@ python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litemati
   --out out/交付审查报告.json [--require C1,C2] [--no-interior]
 ```
 
-闸门 G1–G7：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）。退出码 0 = PASS。
+闸门 G1–G7：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）。退出码 0 = PASS。
 
 ## 轻量风格记忆（`scripts/style_memory.py`）
 

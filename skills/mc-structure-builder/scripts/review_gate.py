@@ -25,8 +25,9 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-DEFAULT_REQUIRED = ("A1", "B1", "B3", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8")
-# format, support, orientation, walkability, stair realism, entrances, polish, originality, density, aesthetic rubric
+DEFAULT_REQUIRED = ("A1", "B1", "B3", "B5", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8")
+# format, support, roof support, no floating decorations, orientation, walkability, stair realism, entrances,
+# polish, originality, density, aesthetic rubric
 
 
 def parse_size(text: str):
