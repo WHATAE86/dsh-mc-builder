@@ -255,3 +255,124 @@ def pillar(g, x: int, z: int, y0: int, y1: int, base: str, *, waterlogged: bool 
     if y1 < y0:
         y0, y1 = y1, y0
     return axis_fill(g, x, x, y0, y1, z, z, base, "y", waterlogged=waterlogged)
+
+
+# --------------------------------------------------------------------------- architecture helpers
+def staircase(g, x: int, y: int, z: int, toward: str, steps: int, width: int, base: str, *,
+              across: str | None = None, landing_depth: int = 2, landing_base: str | None = None,
+              support: str | None = None, railings: bool = False, railing_base: str = "oak_fence",
+              clear_headroom: bool = True, waterlogged: bool = False) -> dict:
+    """Build a real, walkable, player-scale staircase (C6/C7 compliant).
+
+    (x, y, z) is the lowest stair block cell at the minimum `across` coordinate.
+    `toward` is the ascent direction. `width` cells extend toward +across.
+    - bottom-half stair blocks, every step +1 along `toward` and +1 in y (facing=toward);
+    - `support` (e.g. "stone_bricks"): places one solid support block directly under every
+      step above the first (a stepped stringer, NOT a solid wedge wall under the whole
+      flight); the lowest step relies on the existing floor at y-1;
+    - `landing_depth` (>0): full-block landing at the top stair's y level, extending
+      `landing_depth` cells forward and `width` cells across (so top step -> landing is 0.5);
+    - `railings=True`: fence/wall/glass-pane style railing at y+1 on both open sides;
+    - `clear_headroom=True`: clears the 2 cells above every stair/landing so a 1.8-tall
+      player can actually walk up (use False only when you have already carved the well).
+    Returns {"stairs": [...], "landing": [...], "railings": [...]}.
+    """
+    dx, dz = _check_dir(toward)
+    if across is None:
+        across = "z" if dx != 0 else "x"
+    if across not in ("x", "z"):
+        raise ValueError("across must be 'x' or 'z'")
+    if (across == "x" and dx != 0) or (across == "z" and dz != 0):
+        raise ValueError(f"across={across!r} must be perpendicular to toward={toward!r}")
+    if steps < 1 or width < 1:
+        raise ValueError("steps and width must be >= 1")
+    ax, az = (1, 0) if across == "x" else (0, 1)
+    state = stair_state(base, toward, half="bottom", shape="straight", waterlogged=waterlogged)
+    stairs_cells, landing_cells, rail_cells = [], [], []
+    for i in range(steps):
+        sx, sy, sz = x + dx * i, y + i, z + dz * i
+        for j in range(width):
+            px, py, pz = sx + ax * j, sy, sz + az * j
+            g.put(px, py, pz, state)
+            stairs_cells.append((px, py, pz))
+            if support and i > 0:
+                g.put(px, sy - 1, pz, support)
+            if clear_headroom:
+                for cy in (sy + 1, sy + 2):
+                    g.put(px, cy, pz, "minecraft:air", skip_out_of_bounds=True)
+            if railings:
+                for side in (-1, width):
+                    rx, rz = px + ax * side, pz + az * side
+                    g.put(rx, sy + 1, rz, railing_base, skip_out_of_bounds=True)
+                    rail_cells.append((rx, sy + 1, rz))
+    top_y = y + steps - 1
+    top_x, top_z = x + dx * (steps - 1), z + dz * (steps - 1)
+    if landing_depth and landing_depth > 0:
+        lb = landing_base or support or base
+        for d in range(1, landing_depth + 1):
+            lx, lz = top_x + dx * d, top_z + dz * d
+            for j in range(width):
+                px, pz = lx + ax * j, lz + az * j
+                g.put(px, top_y, pz, lb)
+                landing_cells.append((px, top_y, pz))
+                if clear_headroom:
+                    for cy in (top_y + 1, top_y + 2):
+                        g.put(px, cy, pz, "minecraft:air", skip_out_of_bounds=True)
+                if railings:
+                    for side in (-1, width):
+                        rx, rz = px + ax * side, pz + az * side
+                        g.put(rx, top_y + 1, rz, railing_base, skip_out_of_bounds=True)
+                        rail_cells.append((rx, top_y + 1, rz))
+    return {"stairs": stairs_cells, "landing": landing_cells, "railings": rail_cells}
+
+
+def double_door(g, x: int, y: int, z: int, base: str, facing: str, *, axis: str = "x",
+                count: int = 2, open: bool = False, powered: bool = False) -> list[str]:
+    """Place a row of `count` doors (default 2 = grand double door) side by side.
+
+    axis='x': doors at (x+i, y..y+1, z); axis='z': doors at (x, y..y+1, z+i).
+    The wall opening must already be cleared to at least count x 2 cells.
+    Hinges alternate left/right so a 2-wide pair reads as a proper double door.
+    Returns the lower states.
+    """
+    if count < 1:
+        raise ValueError("count must be >= 1")
+    if axis not in ("x", "z"):
+        raise ValueError("axis must be x or z")
+    states = []
+    for i in range(count):
+        hinge = "left" if i % 2 == 0 else "right"
+        dx, dz = (i, 0) if axis == "x" else (0, i)
+        states.append(door(g, x + dx, y, z + dz, base, facing, hinge=hinge, open=open, powered=powered))
+    return states
+
+
+def archway(g, x0: int, y0: int, z0: int, width: int, height: int, *, axis: str = "x",
+            depth: int = 1, style: str = "round", fill: str | None = None,
+            waterlogged: bool = False) -> list[tuple[int, int, int]]:
+    """Carve (or fill) an arched opening through a wall.
+
+    axis='x': opening spans x0..x0+width-1, wall thickness runs along z0..z0+depth-1;
+    axis='z': opening spans z0..z0+width-1, wall thickness runs along x0..x0+depth-1.
+    `fill=None` clears to air; pass a block state (e.g. "glass") to fill with glazing.
+    Use this for grand entrance arches / arcades / window openings; combine with
+    `double_door` of matching width for a proportional entrance.
+    Returns the placed cells.
+    """
+    from .curves import arch_offsets
+    if axis not in ("x", "z"):
+        raise ValueError("axis must be x or z")
+    if depth < 1:
+        raise ValueError("depth must be >= 1")
+    mask = arch_offsets(width, height, style)
+    state = fill if fill is not None else "minecraft:air"
+    cells = []
+    for du, dy in mask:
+        for d in range(depth):
+            if axis == "x":
+                px, py, pz = x0 + du, y0 + dy, z0 + d
+            else:
+                px, py, pz = x0 + d, y0 + dy, z0 + du
+            g.put(px, py, pz, state)
+            cells.append((px, py, pz))
+    return cells

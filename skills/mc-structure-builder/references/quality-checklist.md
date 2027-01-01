@@ -42,6 +42,9 @@ B1 判定：体量 mask 某列最低非空气格为 y0；若 y0=0 或 `solid[y0-
 | C3 | 室内可达 | 有室内时**必须项**。可通行格（默认空气）6 邻域 BFS：从入口外侧/入口出发，每个带楼板的室内层都能到达；堵点必须打通或改布局。目标数=可达数。 |
 | C4 | 无越界 | 所有非空气格在 `[0,X)×[0,Y)×[0,Z)` 内（`Grid` 写入即越界报错；报告中记录 bbox）。 |
 | C5 | 朝向与配对一致性 | **必须项**。`audit.orientation_audit(g)`：`problems == 0`。检查每块楼梯的状态完整且 `facing` 与几何一致（bottom：facing 同层或上一层有实体/楼梯/平台；top：镜像判据）；门 lower/upper 在 y/y+1 成对且 facing/hinge/open/powered/waterlogged 一致；床 foot/head 沿 facing 相邻同朝向；两格高花 lower/upper 上下成对。阈值：`problems = 0`；故意装饰朝向用 `allow=[...]` 列明并在 detail 说明。 |
+| C6 | 玩家尺度可达性 | **必须项**。`audit.walkability_audit(g, seeds=[室外主入口脚部坐标...], targets=[各层/各主要房间脚部坐标...])`：按 Minecraft 玩家 1×1.8 建模（支撑上方需 2 格可通行；0.5 台阶可直接上，可跳 1 格、下 3 格；门视为可开启；栅栏/墙/玻璃板/熔岩阻挡）。阈值：`unreached == 0` 且 `seeds_used > 0`。种子与目标要覆盖：主入口→门厅→各层楼梯顶→二层/上层主要房间（有多层时必须验证能经楼梯上楼）。可加 `region=` 限定主通行区域以控耗时。 |
+| C7 | 楼梯真实性 | **必须项**。`audit.stair_audit(g)`：检查每块楼梯下方有支撑（梯梁/楼板，`stair_unsupported`）、上方 2 格净空（`stair_headroom`）、顶层同层平台（`stair_no_landing`）、底层可站立地面（`stair_no_approach`）、净宽（1 格 `stair_too_narrow` 为问题，2 格为警告；主楼梯建议 ≥3）；并检测顶盖下的**实心阶梯状楔形假楼梯**（`solid_wedge_stair`）。阈值：`problems == 0`；仅非通行装饰台地/看台/屋顶造型可用 `allow_solid_wedges=[(x0,x1,y0,y1,z0,z1), ...]` 显式登记并在 detail 说明理由。 |
+| C8 | 入口比例、连续性与显眼度 | **必须项**。`audit.entrance_audit(g)`：对每组门检查——大拱门/大开口里只塞小门（`small_door_in_large_opening`，开口宽 ≥ 门宽+2 或明显更高）；宽走廊配窄入口（`narrow_entrance`，门宽 < 走廊宽-1，走廊宽 2..8 时）；暗角入口无任何灯/旗帜/招牌标识（`hidden_entrance_unmarked`，两侧最小直线可视 <3 格且 3 格内无标识）；入口被堵（`entrance_blocked`）；门悬空（`door_floating`）。阈值：`problems == 0`；纯装饰门用 `allow=[(x,y,z)...]` 跳过。 |
 
 ### D. 流体类（`fluid_containment_audit` / `water_containment_audit`）
 
@@ -57,11 +60,12 @@ B1 判定：体量 mask 某列最低非空气格为 y0；若 y0=0 或 `solid[y0-
 |---|---|---|
 | E1 | 体量清单落地 | 设计确认单里列出的每个体量都在数据中非空且位置正确。 |
 | E2 | 室内陈设 | 要求的每个室内层有楼板与功能陈设（床/桌/椅/灯/画/织物等位置合理）。 |
-| E3 | 预览自查 | 生成并亲自查看 `预览/正面立面.png`、`右侧立面.png`、`俯视平面.png`、关键剖面；无悬空/断层/明显比例失衡/机械窗格；预览文件存在。 |
+| E3 | 预览自查 | 生成并亲自查看 `预览/正面立面.png`、`右侧立面.png`、`俯视平面.png`、关键剖面，以及至少 3 张 `render.render_perspective` 玩家视角近似透视图（入口/楼梯/大厅或走廊）；无悬空/断层/明显比例失衡/机械窗格/假楼梯/小门大拱/暗角入口；预览文件存在。 |
 | E4 | 交付声明 | 原创/复刻标注正确；未游戏内实测须声明；旧版不再推荐加载须注明。 |
 | E5 | 精美度打磨、去方盒化、艺术与场地融合 | **必须项**。按 `design-guide.md` 第 9、13、14 节逐项自查并记录：至少完成一轮“看预览→找粗糙处→改进→重跑全链”的打磨；detail 写明打磨前后改了什么（轮廓层次/体量主次/立面进深/材质配色/装饰母题/灯光/室内/园林），**必须列出去方盒化措施**（平面变化/屋顶形式 ≥2 种/立面线脚/曲线造型用的 `curves` 函数与体量/每个主要建筑 ≥2–3 个非方盒特征），**明确确认无整面等距复制同款方窗、无大面积高对比棋盘格铺地、无克隆建筑**；并写明**艺术发挥与场地融合**（地标焦点/非对称或分区叙事/色彩节奏；环形或坡地建筑如何顺应弧线与地形用 `annulus_offsets`/`arc_offsets`/台地/挡土墙/台阶/坡道/露台/花坛/绿化衔接；明确确认没有孤立方盒平台直接摆在草地/草坪上），列出实际使用的形状方块、流体、灯具、植被等语汇统计。 |
 | E6 | 原创声明与参考来源 | **必须项**。detail 写明：原创设计声明；若做过网络调研，列出参考来源（标题/链接）并说明只提炼语汇未照搬；若未调研写“未做网络调研，基于内置风格目录原创”；若用户提供底稿照做，注明底稿来源。 |
 | E7 | 场地饱满度（不改用户设想） | **必须项**。`audit.coverage_audit(g, ground_y=...)` 并写入 detail：`ground_coverage`（参考目标 ≥ 0.90）、`above_ground_coverage`（参考目标 ≥ 0.65，推荐 ≥ 0.75）、`blank_ground_columns`（应尽量少），并写明用户原始设想的结构硬约束（如圆环）及是否得到保持。**覆盖率目标只能在用户设想的结构之内追求**：不达标先在不改结构的前提下补建配楼/塔楼/连廊/院墙/庭院/园林/广场小品等真实体量后重跑；若结构本身受限（如仅环形/大面积留白），以用户设想为准并在 detail 写“受用户结构设想约束，覆盖率 X%”，不得为凑数字修改结构；水域/广场等有意留空须说明用途并有池岸、灯柱、花坛、码头、雕塑等细节。示例演示项目可在 detail 中说明为固定演示尺寸。 |
+| E8 | 审美评分表（10 维） | **必须项**。`audit.aesthetic_rubric(g, scores, evidence)`：对 `silhouette / massing / facade_depth / roof_artistry / material_color / window_rhythm / interior_richness / site_integration / circulation_clarity / originality_detail` 十个维度各打 1–5 分，并为每一项写**具体证据**（方块/函数/位置/数量/改进前后对比）。阈值：十维齐全、每项有证据、**单项 ≥3、均分 ≥4.0**；闸门 G7 会独立核对分数与证据。执行两轮迭代：第一轮把 C6/C7/C8 修到 0，第二轮挑 E8 最低的 2 项做具体改造并重跑，E5 写明两轮改进。 |
 
 ## 交付审查闸门（`scripts/review_gate.py`）
 
@@ -76,7 +80,8 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
 
 - 结构文件格式校验通过（`validate_litematic`），DataVersion 与 `--size` 匹配；
 - `审计报告.json` 存在、`ok=true`、所有检查 `ok=true`，其 `sha256` 等于**最终文件** SHA-256；
-- 必备检查编号均已 PASS：`A1`、`B1`、`B3`、`C5`、`E5`、`E6`、`E7`；有水/熔岩自动加 `D1`；无 `--no-interior` 时加 `C3`（可用 `--require` 追加，如 `C1,C2`）；
+- 必备检查编号均已 PASS：`A1`、`B1`、`B3`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8`；有水/熔岩自动加 `D1`；无 `--no-interior` 时加 `C3`（可用 `--require` 追加，如 `C1,C2`）；
+- G7 审美评分表：E8 的 `data` 必须含全部 10 维 `scores`（1–5 整数）与 `evidence`（非空），单项 ≥3、均分 ≥4.0；
 - `--preview` 目录存在且至少含 2 个 PNG（应包含正面立面与剖面/俯视）。
 
 闸门失败时逐条看 `交付审查报告.json` 的 `failures`，修复后重跑整条链，直到 PASS。
@@ -98,9 +103,13 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
     {"id": "C5", "name": "朝向与配对一致性", "ok": true, "detail": "楼梯 120 块 facing 全部与几何一致；门 8/8 成对；床 6/6；高花 10/10；problems=0"},
     {"id": "E5", "name": "精美度打磨", "ok": true, "detail": "第一轮打磨：补檐口线脚/窗框/灯串/花箱……"},
     {"id": "E6", "name": "原创声明与参考来源", "ok": true, "detail": "原创设计；网络调研参考：<标题/链接>（只提炼语汇）"},
-    {"id": "E7", "name": "场地饱满度", "ok": true, "detail": "ground_coverage=0.94, above_ground_coverage=0.72, blank_ground_columns=3（水池区域，有驳岸与灯柱）"}
+    {"id": "E7", "name": "场地饱满度", "ok": true, "detail": "ground_coverage=0.94, above_ground_coverage=0.72, blank_ground_columns=3（水池区域，有驳岸与灯柱）"},
+    {"id": "C6", "name": "玩家尺度可达性", "ok": true, "detail": "从入口到二层 4/4 目标点可达", "data": {"unreached": 0}},
+    {"id": "C7", "name": "楼梯真实性", "ok": true, "detail": "18 块楼梯，宽 3，净空/平台/梯梁全过，problems=0，实心假楼梯=0", "data": {"problems": 0}},
+    {"id": "C8", "name": "入口比例、连续性与显眼度", "ok": true, "detail": "2 扇门 1 组入口，门洞 2x2 开口 2x3，problems=0", "data": {"problems": 0}},
+    {"id": "E8", "name": "审美评分表", "ok": true, "detail": "均分 4.1 最低 4", "data": {"scores": {"silhouette": 4}, "evidence": {"silhouette": "..."}, "average": 4.1}}
   ],
-  "passed": 10, "total": 10, "ok": true
+  "passed": 14, "total": 14, "ok": true
 }
 ```
 
@@ -126,3 +135,7 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
 16. **曲线/拱窗造型后审计异常**：圆塔/穹顶加了却没进 B1/B3 审计范围、洋葱顶向上变宽悬空、弧形楼梯 facing 错 → 把新增曲线体量纳入对应审计 mask；`layered_dome` 向上变宽用 `check_monotonic=False` 并补支承/专项审计；圆环屋檐楼梯用 `shapes.stairs_toward_point` 并跑 C5。
 17. **方盒平台直接摆在草坪/环形草地上、与地形不协调**：草地上一块白色方台基+方盒屋顶，与环带弧线无关 → 按 design-guide 第 14 节让建筑顺应场地：用 `curves.annulus_offsets`/`arc_offsets`/`disc_offsets` 做弧形/扇形/环形平面与回廊台地，沿切线/放射方向布置；高差用梯田台地、挡土墙、台阶、坡道、拱桥、露台衔接；底部用勒脚/基座/铺装/花坛/绿化融入地形；大胆设计地标焦点、分区叙事与非对称构图。E5 必须写明艺术与场地融合做法。
 18. **大型结构单文件过大/不好摆放却没分区，或分区后丢了完整版**：任一轴 > 512 格、非空气 > 约 150 万、用户要求分块或加载卡顿 → 主文件过闸门后运行 `scripts/split_litematic.py`（`--out out/分区 --tile-size 256 --name <建筑名>`），交付时**必须同时保留并交付**：完整未分区主文件（原样留在 `out/`，未被删除/移动/改写，sha256 不变）+ `分区/` 内各独立 `.litematic`（文件名自带分区序号/网格坐标/坐标范围）+ `分区清单.json`（含 `full_file`）+ `分区说明.md`，并在正文先列完整版文件名、再列每块编号/范围/放置 offset 与拼法。只交分区不交完整版、或用分区覆盖完整版都算不合格，必须补回完整版。
+19. **实心阶梯墙/假楼梯（图三式违和）**：用完整方块逐列加高堆成楼梯剪影，玩家走不上去，或者楼梯被楼板/天花板压住进不去 → C7 `solid_wedge_stair` / `stair_headroom`；删除实心楔形，改用 `shapes.staircase`（真楼梯方块、≥3 宽、阶梯状梯梁、净空、顶层平台），上层楼板在楼梯投影处开楼梯井；仅室外装饰台地可用 `allow_solid_wedges` 显式登记。C6 必须验证能走到上层。
+20. **大拱门底下塞两扇小门**：门洞 2×2 却嵌在 5×6 大拱门里（图二式比例失调）→ C8 `small_door_in_large_opening`；用 `shapes.double_door(count=开口宽度)` 做同宽大门，或留空做敞开拱门/门廊，或拱上部填窗棂/拱心石/彩绘玻璃。
+21. **宽走廊配窄入口 / 入口藏在无标识暗角**：走廊 4 宽却 1 宽门（C8 `narrow_entrance`）；入口在凹角且无灯/旗帜/招牌（C8 `hidden_entrance_unmarked`）→ 入口加宽到 ≥走廊宽-1（公共入口 ≥3 或做大门）；角落入口可保留，但加灯/旗帜/招牌/门廊台阶；主入口尽量居中显眼。
+22. **火柴盒房子、审美差、不同 AI 水平不一**：只用 E5 一句“精美”没有量化 → 按 `architecture-rationality.md` 填 E8 10 维评分表（每项证据），用 `render_perspective` 生成入口/楼梯/大厅透视并亲自看图；执行两轮迭代（先 C6/C7/C8，再挑 E8 最低 2 项改造），直到单项 ≥3、均分 ≥4.0。

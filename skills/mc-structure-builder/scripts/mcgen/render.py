@@ -64,6 +64,7 @@ def _extend_hex() -> None:
         setdefault(f"{name}_carpet", hx)
         setdefault(f"{name}_terracotta", hx)
         setdefault(f"{name}_glazed_terracotta", hx)
+        setdefault(f"{name}_bed", hx)
     # extra families not in the base table
     extra = {
         "terracotta": "#9C6348", "glass_pane": "#BFE1E8", "tinted_glass": "#2B2B2B",
@@ -360,3 +361,112 @@ def render_all(grid, outdir: str, prefix: str = "", *, colors: dict | None = Non
         "section_z": render_section(grid, p(f"剖面_z{zc}"), axis="z", index=zc, colors=colors),
     }
     return out
+
+
+def render_perspective(grid, out, *, eye, target, fov: float = 70.0, width: int = 720,
+                       height: int = 460, colors: dict | None = None, max_dist: float = 70.0,
+                       step: float = 0.18) -> str:
+    """First-person-like perspective preview by voxel ray marching (approximate colours).
+
+    eye / target are world coordinates in block units: block (x,y,z) spans
+    [x,x+1) x [y,y+1) x [z,z+1); e.g. eye=(16.5, 6.5, 2.5) stands on the ground
+    (feet at y=5) at x=16.5,z=2.5 looking at target=(16.5, 6.5, 16.5).
+    Helps authors spot blocked staircases, awkward doors, dark corners and empty
+    halls that flat elevations/sections cannot show. Glass/water are semi-transparent.
+    This is an offline approximate render, NOT an in-game screenshot.
+    """
+    import math
+    rgb = palette_colors(grid.palette, colors)
+    blocks = grid.blocks
+    Y, X, Z = blocks.shape
+    eye = np.asarray(eye, dtype=np.float64)
+    target = np.asarray(target, dtype=np.float64)
+    fwd = target - eye
+    n = np.linalg.norm(fwd)
+    if n < 1e-9:
+        raise ValueError("eye and target must differ")
+    fwd = fwd / n
+    up = np.array([0.0, 1.0, 0.0])
+    right = np.cross(up, fwd)
+    rn = np.linalg.norm(right)
+    if rn < 1e-9:  # looking straight up/down
+        right = np.array([1.0, 0.0, 0.0])
+    else:
+        right = right / rn
+    up2 = np.cross(fwd, right)
+    aspect = width / float(height)
+    th = math.tan(math.radians(fov) / 2.0)
+    ys, xs = np.mgrid[0:height, 0:width]
+    u = (xs + 0.5) / width * 2.0 - 1.0
+    v = 1.0 - (ys + 0.5) / height * 2.0
+    dirs = (fwd[None, None, :] + right[None, None, :] * (u * aspect * th)[..., None]
+            + up2[None, None, :] * (v * th)[..., None])
+    dirs /= np.linalg.norm(dirs, axis=-1, keepdims=True)
+    dirs = dirs.reshape(-1, 3)
+    npx = width * height
+    # sky gradient background
+    tgrad = np.linspace(0.0, 1.0, height, dtype=np.float64)[:, None]
+    top = np.array([0.55, 0.72, 0.95])
+    bottom = np.array([0.93, 0.94, 0.96])
+    bg = top[None, :] * (1 - tgrad) + bottom[None, :] * tgrad
+    bg = np.repeat(bg[:, None, :], width, axis=1).reshape(-1, 3)
+    img = bg.copy()
+    trans = np.ones(npx, dtype=np.float64)
+    # per-palette transparency
+    alpha_pal = np.ones(len(grid.palette), dtype=np.float64)
+    for i, st in enumerate(grid.palette):
+        nm = _base_name(st)
+        if nm in ("air", "cave_air", "void_air"):
+            alpha_pal[i] = 0.0
+        elif nm in ("glass", "glass_pane") or nm.endswith("_stained_glass") or nm.endswith("_stained_glass_pane"):
+            alpha_pal[i] = 0.45
+        elif nm == "tinted_glass":
+            alpha_pal[i] = 0.8
+        elif nm in ("water", "bubble_column"):
+            alpha_pal[i] = 0.5
+        elif nm in ("ice", "packed_ice"):
+            alpha_pal[i] = 0.65
+        elif nm in ("lantern", "torch", "wall_torch", "sea_lantern", "glowstone", "shroomlight"):
+            alpha_pal[i] = 0.9
+    active = np.arange(npx)
+    t = 0.05
+    while t < max_dist and active.size:
+        pos = eye[None, :] + dirs[active] * t
+        ix = np.floor(pos[:, 0]).astype(np.int64)
+        iy = np.floor(pos[:, 1]).astype(np.int64)
+        iz = np.floor(pos[:, 2]).astype(np.int64)
+        inside = (ix >= 0) & (ix < X) & (iy >= 0) & (iy < Y) & (iz >= 0) & (iz < Z)
+        keep_mask = np.ones(active.size, dtype=bool)
+        if inside.any():
+            loc = np.flatnonzero(inside)
+            gi = active[loc]
+            idx = blocks[iy[loc], ix[loc], iz[loc]]
+            hit = idx != 0
+            if hit.any():
+                hloc = loc[hit]
+                hg = gi[hit]
+                hidx = idx[hit]
+                col = rgb[hidx]
+                d = dirs[hg]
+                # face shading: which cell face did the ray enter through?
+                hp = pos[loc][hit]
+                fx = np.where(d[:, 0] > 0, hp[:, 0] - ix[loc][hit], ix[loc][hit] + 1.0 - hp[:, 0])
+                fy = np.where(d[:, 1] > 0, hp[:, 1] - iy[loc][hit], iy[loc][hit] + 1.0 - hp[:, 1])
+                fz = np.where(d[:, 2] > 0, hp[:, 2] - iz[loc][hit], iz[loc][hit] + 1.0 - hp[:, 2])
+                face_ax = np.argmin(np.stack([fx, fy, fz], axis=1), axis=1)
+                shade = np.where(face_ax == 1, np.where(d[:, 1] < 0, 1.0, 0.62),
+                                 np.where(face_ax == 0, 0.80, 0.88))
+                col = col * shade[:, None]
+                a = alpha_pal[hidx] * trans[hg]
+                img[hg] = img[hg] * (1.0 - a[:, None]) + col * a[:, None]
+                trans[hg] *= (1.0 - alpha_pal[hidx])
+                # deactivate fully opaque or almost transparent
+                dead = trans[hg] < 0.06
+                if dead.any():
+                    # remove from keep_mask by mapping back to active positions
+                    drop_positions = hloc[dead]
+                    keep_mask[drop_positions] = False
+        if not keep_mask.all():
+            active = active[keep_mask]
+        t += step
+    return _save(img.reshape(height, width, 3), out, width, height)

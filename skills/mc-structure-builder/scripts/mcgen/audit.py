@@ -491,3 +491,644 @@ def reach_summary(reached, targets) -> dict:
         "unreached": int(missed.sum()),
         "samples": [{"x": int(x), "y": int(y), "z": int(z)} for y, x, z in coords[:20]],
     }
+
+
+# ---------------------------------------------------------------------------
+# Player-scale circulation, stair realism, entrance quality and aesthetic rubric
+# ---------------------------------------------------------------------------
+
+# Blocks with no collision box (player body can occupy the cell). Torches, plants,
+# carpets, signs, open trapdoors/doors etc. are non-blocking.
+_NON_COLLIDING = {
+    "air", "cave_air", "void_air", "water", "bubble_column",
+    "torch", "wall_torch", "soul_torch", "soul_wall_torch", "redstone_torch", "redstone_wall_torch",
+    "lantern", "soul_lantern", "chain", "end_rod", "lightning_rod", "lever", "tripwire_hook",
+    "tripwire", "string", "redstone_wire", "lily_pad", "short_grass", "tall_grass", "fern",
+    "large_fern", "dead_bush", "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet",
+    "red_tulip", "orange_tulip", "white_tulip", "pink_tulip", "oxeye_daisy", "cornflower",
+    "lily_of_the_valley", "wither_rose", "torchflower", "sunflower", "lilac", "rose_bush", "peony",
+    "pitcher_plant", "brown_mushroom", "red_mushroom", "crimson_fungus", "warped_fungus",
+    "crimson_roots", "warped_roots", "nether_sprouts", "sugar_cane", "kelp", "seagrass",
+    "tall_seagrass", "sweet_berry_bush", "hanging_roots", "small_dripleaf", "glow_lichen",
+    "moss_carpet", "pink_petals", "wildflowers", "leaf_litter", "cactus_flower", "candle_cake",
+    "snow", "ladder", "vine", "scaffolding", "bell", "flower_pot", "player_head", "skeleton_skull",
+    "wither_skeleton_skull", "zombie_head", "creeper_head", "dragon_head", "piglin_head",
+}
+_NON_COLLIDING_SUFFIXES = (
+    "_torch", "_sign", "_banner", "_button", "_pressure_plate", "_carpet", "_sapling", "_candle",
+    "_tulip", "_petals", "_mushroom", "_coral", "_coral_fan", "_vines", "_vine", "_lichen",
+    "_roots", "_sprouts", "_grass", "_fern", "_flower", "_fungus",
+)
+_BLOCKER_NAMES = {"iron_bars", "cactus", "bamboo", "cobweb", "powder_snow"}
+_LIGHT_NAMES = {
+    "sea_lantern", "glowstone", "shroomlight", "lantern", "soul_lantern", "torch", "wall_torch",
+    "soul_torch", "soul_wall_torch", "redstone_lamp", "copper_bulb", "campfire", "soul_campfire",
+    "end_rod", "beacon", "conduit", "glow_berries", "jack_o_lantern", "crying_obsidian",
+}
+
+
+def _classify_state(state: str):
+    """Return (passable_for_body, support_height, is_full_solid, is_door, is_stair)."""
+    base, props = parse_state(state)
+    name = base.rsplit(":", 1)[-1]
+    if name in ("air", "cave_air", "void_air", "water", "bubble_column"):
+        return True, 0.0, False, False, False
+    if name == "lava":
+        return False, 0.0, False, False, False
+    if name.endswith("_door"):
+        return True, 0.0, False, True, False
+    if name.endswith("_trapdoor"):
+        return True, 0.0, False, False, False
+    if name.endswith("_fence_gate"):
+        return str(props.get("open", "false")).lower() == "true", 0.0, False, False, False
+    if name.endswith("_stairs"):
+        h = 0.5 if props.get("half", "bottom") == "bottom" else 1.0
+        return False, h, False, False, True
+    if name.endswith("_slab"):
+        typ = props.get("type", "bottom")
+        if typ == "double":
+            return False, 1.0, True, False, False
+        return False, 0.5 if typ == "bottom" else 1.0, False, False, False
+    if name.endswith("_bed"):
+        return False, 0.5625, False, False, False
+    if name in _NON_COLLIDING or name.endswith(_NON_COLLIDING_SUFFIXES):
+        return True, 0.0, False, False, False
+    if name.endswith("_fence") or name.endswith("_wall") or name.endswith("_pane") or name.endswith("_bars") \
+            or name in _BLOCKER_NAMES:
+        return False, 0.0, False, False, False
+    return False, 1.0, True, False, False
+
+
+def _grid_profiles(grid) -> dict:
+    classified = [_classify_state(s) for s in grid.palette]
+    pass_pal = np.array([c[0] for c in classified], dtype=bool)
+    sup_pal = np.array([c[1] for c in classified], dtype=np.float32)
+    full_pal = np.array([c[2] for c in classified], dtype=bool)
+    door_pal = np.array([c[3] for c in classified], dtype=bool)
+    stair_pal = np.array([c[4] for c in classified], dtype=bool)
+    b = grid.blocks
+    return {
+        "passable": pass_pal[b],
+        "support_h": sup_pal[b],
+        "full_solid": full_pal[b],
+        "door": door_pal[b],
+        "stair": stair_pal[b],
+    }
+
+
+def passable_mask(grid) -> np.ndarray:
+    """Boolean mask of cells a player body can occupy (air, doors, open gates, plants...)."""
+    return _grid_profiles(grid)["passable"]
+
+
+def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float = 3.0,
+                      max_step: float = 1.0) -> dict:
+    """Player-scale walkability BFS (C6).
+
+    Models a Minecraft player (1 block wide, 1.8 tall -> needs two passable cells above
+    the support block), step-up up to 0.5 without jumping, jump up to 1.0 block, and
+    safe drop up to 3 blocks. Bottom stairs/slabs are 0.5 support; full blocks are 1.0.
+    Doors are treated as openable; open trapdoors/plants/carpets are non-blocking;
+    closed fence gates, fences, walls, panes and fluids other than water block movement.
+
+    seeds / targets: (x, y, z) feet coordinates (the cell the player's feet occupy).
+    region: optional (x0, x1, y0, y1, z0, z1) inclusive box to restrict the graph.
+    Returns pure-python summary: nodes_total, reachable_nodes, seeds_used, targets,
+    reached_targets, unreached, samples.
+    """
+    from collections import deque
+
+    prof = _grid_profiles(grid)
+    passable = prof["passable"]
+    sup_h = prof["support_h"]
+    support = sup_h > 0
+    Y, X, Z = grid.blocks.shape
+    clear1 = np.ones_like(passable)
+    clear1[:-1] = passable[1:]
+    clear2 = np.ones_like(passable)
+    clear2[:-2] = passable[2:]
+    node = support & clear1 & clear2
+    if region is not None:
+        x0, x1, y0, y1, z0, z1 = (int(v) for v in region)
+        m = np.zeros_like(node)
+        m[max(0, y0):min(Y, y1 + 1), max(0, x0):min(X, x1 + 1), max(0, z0):min(Z, z1 + 1)] = True
+        node &= m
+    visited = np.zeros((Y, X, Z), dtype=bool)
+    dq = deque()
+
+    def feet_to_node(x, y, z):
+        x, y, z = int(x), int(y), int(z)
+        for sy in (y, y - 1):
+            if 0 <= sy < Y and 0 <= x < X and 0 <= z < Z and node[sy, x, z]:
+                return (x, sy, z)
+        return None
+
+    seeds_used = 0
+    for seed in seeds or ():
+        nd = feet_to_node(*seed)
+        if nd is not None and not visited[nd[1], nd[0], nd[2]]:
+            visited[nd[1], nd[0], nd[2]] = True
+            dq.append(nd)
+            seeds_used += 1
+    dirs = ((1, 0), (-1, 0), (0, 1), (0, -1))
+    while dq:
+        x, sy, z = dq.popleft()
+        s0 = sy + float(sup_h[sy, x, z])
+        lo = max(0, sy - 3)
+        hi = min(Y - 1, sy + 1)
+        for dx, dz in dirs:
+            nx, nz = x + dx, z + dz
+            if not (0 <= nx < X and 0 <= nz < Z):
+                continue
+            for ny in range(lo, hi + 1):
+                if not node[ny, nx, nz] or visited[ny, nx, nz]:
+                    continue
+                diff = (ny + float(sup_h[ny, nx, nz])) - s0
+                if -max_drop - 1e-6 <= diff <= max_step + 1e-6:
+                    visited[ny, nx, nz] = True
+                    dq.append((nx, ny, nz))
+    nodes_total = int(node.sum())
+    reachable = int(visited.sum())
+    targets = list(targets or ())
+    reached_targets = 0
+    samples = []
+    for t in targets:
+        nd = feet_to_node(*t)
+        ok = nd is not None and bool(visited[nd[1], nd[0], nd[2]])
+        if ok:
+            reached_targets += 1
+        elif len(samples) < 20:
+            samples.append({"target": [int(v) for v in t], "reason": "not a standable node" if nd is None else "unreachable"})
+    return {
+        "nodes_total": nodes_total,
+        "reachable_nodes": reachable,
+        "seeds_used": seeds_used,
+        "targets": len(targets),
+        "reached_targets": reached_targets,
+        "unreached": len(targets) - reached_targets,
+        "samples": samples,
+        "model": "player 1x1.8; step<=0.5; jump<=1.0; drop<=3; doors openable; stairs/slabs 0.5 support",
+    }
+
+
+def _stair_key(state: str):
+    base, props = parse_state(state)
+    return (base, props.get("facing"), props.get("half", "bottom"))
+
+
+def _in_boxes(x, y, z, boxes) -> bool:
+    for box in boxes or ():
+        if len(box) != 6:
+            continue
+        x0, x1, y0, y1, z0, z1 = box
+        if min(x0, x1) <= x <= max(x0, x1) and min(y0, y1) <= y <= max(y0, y1) and min(z0, z1) <= z <= max(z0, z1):
+            return True
+    return False
+
+
+def stair_audit(grid, allow_solid_wedges=()) -> dict:
+    """Stair realism audit (C7).
+
+    Checks every stair block: supported from below, >=2 passable cells headroom above
+    (bottom stairs), top landing in facing direction, bottom approach floor, flight width
+    (1-wide flagged, 2-wide advisory). Also detects "solid wedge" pseudo-stairs: a thick
+    stepped mass of full blocks under a ceiling (like a staircase-shaped wall) which a
+    player cannot use as a staircase; such decorative terraces must be explicitly listed
+    in allow_solid_wedges=[(x0,x1,y0,y1,z0,z1), ...] and justified in the audit detail.
+    """
+    prof = _grid_profiles(grid)
+    passable = prof["passable"]
+    sup_h = prof["support_h"]
+    full_solid = prof["full_solid"]
+    stair_mask = prof["stair"]
+    blocks = grid.blocks
+    Y, X, Z = blocks.shape
+    problems = []
+    warnings = []
+    counts = {"problems": 0, "warnings": 0}
+    stairs_checked = 0
+    width_hist: dict[int, int] = {}
+    flights_top = 0
+
+    def add(kind, x, y, z, detail, *, warning=False):
+        entry = {"kind": kind, "pos": [int(x), int(y), int(z)], "detail": detail}
+        if warning:
+            counts["warnings"] += 1
+            if len(warnings) < 40:
+                warnings.append(entry)
+        else:
+            counts["problems"] += 1
+            if len(problems) < 60:
+                problems.append(entry)
+
+    for y, x, z in np.argwhere(stair_mask):
+        y, x, z = int(y), int(x), int(z)
+        stairs_checked += 1
+        state = grid.palette[int(blocks[y, x, z])]
+        base, props = parse_state(state)
+        facing = props.get("facing")
+        half = props.get("half", "bottom")
+        if facing not in _DIRS:
+            continue
+        dx, dz = _DIRS[facing]
+        # support below
+        if y == 0 or not (float(sup_h[y - 1, x, z]) > 0):
+            add("stair_unsupported", x, y, z, f"{state} 下方 ({x},{y - 1},{z}) 没有实体支撑（楼梯悬空/缺少梯梁）")
+        # headroom
+        ok1 = (y + 1 >= Y) or bool(passable[y + 1, x, z])
+        ok2 = (y + 2 >= Y) or bool(passable[y + 2, x, z])
+        if not (ok1 and ok2):
+            add("stair_headroom", x, y, z,
+                f"楼梯上方净空不足：({x},{y + 1},{z}) 或 ({x},{y + 2},{z}) 被阻挡；玩家 1.8 格高无法通过，必须留出至少 2 格可通行净空")
+        # width (perpendicular to facing)
+        perp = (0, 1) if dx != 0 else (1, 0)
+        key = _stair_key(state)
+        width = 1
+        for sgn in (1, -1):
+            px, pz = x + perp[0] * sgn, z + perp[1] * sgn
+            while 0 <= px < X and 0 <= pz < Z and stair_mask[y, px, pz] \
+                    and _stair_key(grid.palette[int(blocks[y, px, pz])]) == key:
+                width += 1
+                px += perp[0] * sgn
+                pz += perp[1] * sgn
+        width_hist[width] = width_hist.get(width, 0) + 1
+        if width < 2:
+            add("stair_too_narrow", x, y, z,
+                f"楼梯净宽只有 {width} 格；主要/公共楼梯建议 ≥3 格宽，塔内服务梯至少 2 格宽，1 格宽极易卡人且观感差")
+        elif width == 2:
+            add("stair_narrow_2", x, y, z, "楼梯净宽 2 格，可用但偏窄；主要楼梯建议 ≥3 格", warning=True)
+        # top landing
+        fx, fz = x + dx, z + dz
+        next_is_stair = 0 <= y + 1 < Y and 0 <= fx < X and 0 <= fz < Z and bool(stair_mask[y + 1, fx, fz])
+        if not next_is_stair:
+            flights_top += 1
+            landing_ok = (0 <= fx < X and 0 <= fz < Z and float(sup_h[y, fx, fz]) > 0
+                          and (y + 1 >= Y or bool(passable[y + 1, fx, fz]))
+                          and (y + 2 >= Y or bool(passable[y + 2, fx, fz])))
+            if not landing_ok:
+                add("stair_no_landing", x, y, z,
+                    f"顶层踏步 facing={facing} 前方 ({fx},{y},{fz}) 没有同层平台/落脚面（或平台上方净空不足），楼梯无法走上楼层")
+        # bottom approach
+        bx, bz = x - dx, z - dz
+        prev_is_stair = 0 <= y - 1 < Y and 0 <= bx < X and 0 <= bz < Z and bool(stair_mask[y - 1, bx, bz])
+        if not prev_is_stair:
+            approach_ok = (0 <= bx < X and 0 <= bz < Z and y - 1 >= 0 and float(sup_h[y - 1, bx, bz]) > 0
+                           and bool(passable[y, bx, bz]) and (y + 1 >= Y or bool(passable[y + 1, bx, bz])))
+            if not approach_ok:
+                add("stair_no_approach", x, y, z,
+                    f"底层踏步后方 ({bx},{y - 1},{bz}) 没有可站立的地面/通道，玩家无法走到楼梯起点")
+
+    # ---- solid wedge pseudo-stair detection ----
+    air_above = np.ones_like(full_solid)
+    air_above[:-1] = passable[1:]
+    depth2 = np.zeros_like(full_solid)
+    depth2[2:] = full_solid[:-2] & full_solid[1:-1]
+    exposed_mask = full_solid & air_above & depth2
+    has = exposed_mask.any(axis=0)
+    top_idx = (Y - 1) - np.argmax(exposed_mask[::-1], axis=0)
+    exposed = np.where(has, top_idx, -1).astype(int)
+    wedges = []
+    wedge_problem_count = 0
+    for dx, dz in ((1, 0), (0, 1)):
+        seen = np.zeros((X, Z), dtype=bool)
+        for x in range(X):
+            for z in range(Z):
+                if seen[x, z] or exposed[x, z] < 0:
+                    continue
+                run = [(x, z)]
+                cx, cz = x, z
+                while True:
+                    nx, nz = cx + dx, cz + dz
+                    if 0 <= nx < X and 0 <= nz < Z and exposed[nx, nz] == exposed[cx, cz] + 1:
+                        run.append((nx, nz))
+                        cx, cz = nx, nz
+                    else:
+                        break
+                for rx, rz in run:
+                    seen[rx, rz] = True
+                if len(run) < 5:
+                    continue
+                hx, hz = run[-1]
+                hy = int(exposed[hx, hz])
+                ceiling_above = bool(full_solid[hy + 1:min(Y, hy + 13), hx, hz].any())
+                if not ceiling_above:
+                    continue
+                if all(_in_boxes(rx, int(exposed[rx, rz]), rz, allow_solid_wedges) for rx, rz in run):
+                    continue
+                wedge_problem_count += 1
+                counts["problems"] += 1
+                if len(problems) < 60:
+                    problems.append({
+                        "kind": "solid_wedge_stair",
+                        "pos": [int(run[0][0]), int(exposed[run[0]]), int(run[0][1])],
+                        "detail": (f"检测到实心阶梯状斜坡/假楼梯：沿 ({dx},{dz}) 方向连续 {len(run)} 列，实心方块顶面每列升高 1 格"
+                                   f"（高度 {exposed[run[0]]}→{hy}），位于顶盖之下。玩家不能把它当楼梯使用；"
+                                   "室内通行楼梯请改用 shapes.staircase 重建为带净空的真楼梯；若确为装饰台地/看台/屋顶造型，"
+                                   "请将其坐标范围加入 allow_solid_wedges 并在 C7 detail 说明理由"),
+                        "run": [[int(rx), int(exposed[rx, rz]), int(rz)] for rx, rz in run],
+                    })
+    return {
+        "stairs_checked": stairs_checked,
+        "flights_top": flights_top,
+        "width_histogram": {str(k): v for k, v in sorted(width_hist.items())},
+        "problems": counts["problems"],
+        "warnings": counts["warnings"],
+        "samples": problems,
+        "warning_samples": warnings,
+        "solid_wedges": wedge_problem_count,
+    }
+
+
+def _door_name(state: str) -> str:
+    return parse_state(state)[0].rsplit(":", 1)[-1]
+
+
+def entrance_audit(grid, allow=()) -> dict:
+    """Entrance scale / prominence / continuity audit (C8).
+
+    For every lower door cluster:
+      * small_door_in_large_opening: tiny door(s) placed inside a much larger arch/opening
+        (e.g. two small doors under a grand arch) -> make the portal proportional (wide
+        double/triple doors or an open archway / portcullis), or fill the arch tympanum.
+      * narrow_entrance: door narrower than the corridor behind it (corridor 2..8 wide).
+      * hidden_entrance_unmarked: entrance has almost no clear sightline (<3 blocks) and no
+        nearby light/banner/sign to make it discoverable.
+      * entrance_blocked: no passable cell directly outside the door.
+      * door_floating: no solid floor below the door.
+    allow: list of (x,y,z) lower door cells to skip.
+    """
+    prof = _grid_profiles(grid)
+    passable = prof["passable"]
+    sup_h = prof["support_h"]
+    door_mask = prof["door"]
+    blocks = grid.blocks
+    Y, X, Z = blocks.shape
+    allow_set = {(int(a), int(b), int(c)) for a, b, c in (allow or ())}
+    problems = []
+    problem_count = 0
+    entrances = []
+    seen = np.zeros((Y, X, Z), dtype=bool)
+    doors_checked = 0
+
+    def add(kind, pos, detail):
+        nonlocal problem_count
+        problem_count += 1
+        if len(problems) < 50:
+            problems.append({"kind": kind, "pos": [int(v) for v in pos], "detail": detail})
+
+    for y0, x0, z0 in np.argwhere(door_mask):
+        y0, x0, z0 = int(y0), int(x0), int(z0)
+        state0 = grid.palette[int(blocks[y0, x0, z0])]
+        _, props0 = parse_state(state0)
+        if props0.get("half") != "lower" or (x0, y0, z0) in allow_set:
+            continue
+        if seen[y0, x0, z0]:
+            continue
+        # horizontal cluster of lower door cells
+        cluster = []
+        stack = [(x0, z0)]
+        seen[y0, x0, z0] = True
+        while stack:
+            cx, cz = stack.pop()
+            cluster.append((cx, cz))
+            for nx, nz in ((cx + 1, cz), (cx - 1, cz), (cx, cz + 1), (cx, cz - 1)):
+                if 0 <= nx < X and 0 <= nz < Z and not seen[y0, nx, nz] and door_mask[y0, nx, nz] \
+                        and parse_state(grid.palette[int(blocks[y0, nx, nz])])[1].get("half") == "lower":
+                    seen[y0, nx, nz] = True
+                    stack.append((nx, nz))
+        doors_checked += len(cluster)
+        xs = [c[0] for c in cluster]
+        zs = [c[1] for c in cluster]
+        facing = props0.get("facing")
+        if facing in ("north", "south"):
+            wall_axis = "x"   # opening runs along x; wall plane is z = z0
+            along = "x"
+        else:
+            wall_axis = "z"
+            along = "z"
+        door_w = (max(xs) - min(xs) + 1) if wall_axis == "x" else (max(zs) - min(zs) + 1)
+        door_h = 2
+        cx = sum(xs) / len(xs)
+        cz = sum(zs) / len(zs)
+        # ---- opening component in the wall plane ----
+        open_cells = set()
+        start = (int(round(cx)), y0)
+        plane_cells = set()
+        if wall_axis == "x":
+            # 2D (u=x, y) at z=z0; ignore open sky rows above the wall top (rows with no solid wall)
+            for yy in range(Y):
+                if not (~passable[yy, :, z0]).any():
+                    continue
+                for xx in range(X):
+                    if passable[yy, xx, z0]:
+                        plane_cells.add((xx, yy))
+            start = (x0, y0)
+            def to_world(u, v): return (u, v, z0)
+        else:
+            for yy in range(Y):
+                if not (~passable[yy, x0, :]).any():
+                    continue
+                for zz in range(Z):
+                    if passable[yy, x0, zz]:
+                        plane_cells.add((zz, yy))
+            start = (z0, y0)
+            def to_world(u, v): return (x0, v, u)
+        # flood fill in plane
+        if start in plane_cells:
+            st = [start]
+            open_cells.add(start)
+            while st:
+                u, v = st.pop()
+                for nu, nv in ((u + 1, v), (u - 1, v), (u, v + 1), (u, v - 1)):
+                    if (nu, nv) in plane_cells and (nu, nv) not in open_cells:
+                        open_cells.add((nu, nv))
+                        st.append((nu, nv))
+        if open_cells:
+            us = [c[0] for c in open_cells]
+            vs = [c[1] for c in open_cells]
+            open_w = max(us) - min(us) + 1
+            open_h = max(vs) - min(vs) + 1
+        else:
+            open_w, open_h = door_w, door_h
+        if open_w >= door_w + 2 or (open_h >= 4 and door_w < open_w) or open_h >= 5:
+            add("small_door_in_large_opening", (x0, y0, z0),
+                f"门洞 {door_w}x{door_h} 却嵌在 {open_w}x{open_h} 的大拱门/大开口里（两扇小门塞大拱门）："
+                "大门应使用与开口同宽的大门（多扇门/栅栏门/闸门）或直接做成敞开的拱门通道，或在拱上部用窗棂/拱心石/雕饰填充；"
+                "不要让小门显得比例失调")
+        # ---- corridor width on both sides ----
+        corridor_widths = []
+        for n in (1, -1):
+            for dist in (2, 3):
+                if wall_axis == "x":
+                    zz = z0 + n * dist
+                    if not (0 <= zz < Z):
+                        continue
+                    cxs = int(round(cx))
+                    def pass_at(u):
+                        return (0 <= u < X and bool(passable[y0, u, zz]) and (y0 + 1 >= Y or bool(passable[y0 + 1, u, zz])))
+                    if not pass_at(cxs):
+                        continue
+                    l = cxs
+                    while pass_at(l - 1): l -= 1
+                    r = cxs
+                    while pass_at(r + 1): r += 1
+                else:
+                    xx = x0 + n * dist
+                    if not (0 <= xx < X):
+                        continue
+                    czs = int(round(cz))
+                    def pass_at(u):
+                        return (0 <= u < Z and bool(passable[y0, xx, u]) and (y0 + 1 >= Y or bool(passable[y0 + 1, xx, u])))
+                    if not pass_at(czs):
+                        continue
+                    l = czs
+                    while pass_at(l - 1): l -= 1
+                    r = czs
+                    while pass_at(r + 1): r += 1
+                w = r - l + 1
+                if 1 <= w <= 8:
+                    corridor_widths.append(w)
+        corridor_w = max(corridor_widths) if corridor_widths else door_w
+        if corridor_widths and door_w < corridor_w - 1:
+            add("narrow_entrance", (x0, y0, z0),
+                f"走廊/通道宽约 {corridor_w} 格，入口却只有 {door_w} 格宽（瓶颈入口）：入口净宽应与走廊匹配（建议 ≥ 走廊宽度-1，公共入口 ≥3 格宽或做大门/敞开门廊）")
+        # ---- door floor ----
+        floor_ok = True
+        for cx_, cz_ in cluster:
+            if y0 == 0 or not (float(sup_h[y0 - 1, cx_, cz_]) > 0):
+                floor_ok = False
+        if not floor_ok:
+            add("door_floating", (x0, y0, z0), "门下方没有实体地板支撑（门悬空或门槛缺失）")
+        # ---- visibility / prominence ----
+        vis_sides = []
+        for n in (1, -1):
+            steps = 0
+            for dist in range(1, 9):
+                if wall_axis == "x":
+                    zz = z0 + n * dist
+                    ok = (0 <= zz < Z and bool(passable[y0, int(round(cx)), zz])
+                          and (y0 + 1 >= Y or bool(passable[y0 + 1, int(round(cx)), zz])))
+                else:
+                    xx = x0 + n * dist
+                    ok = (0 <= xx < X and bool(passable[y0, xx, int(round(cz))])
+                          and (y0 + 1 >= Y or bool(passable[y0 + 1, xx, int(round(cz))])))
+                if not ok:
+                    break
+                steps += 1
+            vis_sides.append(steps)
+        vis = min(vis_sides) if vis_sides else 0
+        if vis == 0:
+            add("entrance_blocked", (x0, y0, z0), "门前/门后紧贴处没有可通行空间（入口被堵）")
+        hidden = vis < 3
+        marker_found = False
+        if hidden:
+            for yy in range(max(0, y0 - 1), min(Y, y0 + 3)):
+                for xx in range(max(0, min(xs) - 3), min(X, max(xs) + 4)):
+                    for zz in range(max(0, min(zs) - 3), min(Z, max(zs) + 4)):
+                        st = grid.palette[int(blocks[yy, xx, zz])]
+                        nm = parse_state(st)[0].rsplit(":", 1)[-1]
+                        if nm in _LIGHT_NAMES or nm.endswith(("_lantern", "_torch", "_candle", "_banner", "_sign", "_bulb")):
+                            marker_found = True
+                            break
+                    if marker_found: break
+                if marker_found: break
+            if not marker_found:
+                add("hidden_entrance_unmarked", (x0, y0, z0),
+                    f"入口藏在拐角/凹处（正前方直线可视距离仅 {vis} 格）且附近没有灯/灯笼/火把/旗帜/告示牌等标识："
+                    "角落入口可以保留，但请加宽入口、做门廊/台阶、并在门两侧加灯、旗帜或招牌，让主入口显眼易找")
+        entrances.append({
+            "door": [x0, y0, z0], "width": door_w, "height": door_h,
+            "opening": [open_w, open_h], "corridor_width": corridor_w,
+            "visibility": vis, "hidden": hidden, "marked": marker_found or not hidden,
+        })
+    return {
+        "doors_checked": doors_checked,
+        "clusters": len(entrances),
+        "problems": problem_count,
+        "samples": problems,
+        "entrances": entrances,
+    }
+
+
+def design_metrics(grid) -> dict:
+    """Objective variety/detail metrics supporting the E8 aesthetic rubric."""
+    counts = base_counts(grid)
+    def total(pred):
+        return sum(v for k, v in counts.items() if pred(k.rsplit(":", 1)[-1]))
+    lights = sum(v for k, v in counts.items() if k.rsplit(":", 1)[-1] in _LIGHT_NAMES
+                 or k.rsplit(":", 1)[-1].endswith(("_lantern", "_torch", "_candle", "_bulb")))
+    return {
+        "non_air": int((grid.blocks != 0).sum()),
+        "palette_states": len(grid.palette),
+        "distinct_base_blocks": len(counts),
+        "stairs_blocks": total(lambda n: n.endswith("_stairs")),
+        "slabs": total(lambda n: n.endswith("_slab")),
+        "walls": total(lambda n: n.endswith("_wall")),
+        "fences_panes_bars": total(lambda n: n.endswith(("_fence", "_fence_gate", "_pane", "_bars")) or n == "iron_bars"),
+        "doors": total(lambda n: n.endswith("_door")),
+        "trapdoors": total(lambda n: n.endswith("_trapdoor")),
+        "glass": total(lambda n: n.endswith(("glass", "_pane"))),
+        "light_blocks": lights,
+        "plants": total(lambda n: n in _NON_COLLIDING and n not in ("air", "cave_air", "void_air", "water", "bubble_column")
+                        or n.endswith(("_leaves", "_sapling", "_tulip", "_flower", "_grass", "_fern", "_mushroom", "_coral"))),
+        "fluids": total(lambda n: n in ("water", "lava", "bubble_column")),
+    }
+
+
+AESTHETIC_DIMENSIONS = {
+    "silhouette": "轮廓与天际线：主次高点、收分、起伏，不是平顶方盒",
+    "massing": "体量组合：翼楼/退台/角楼/门廊/庭院，主次分明，不是单一方盒",
+    "facade_depth": "立面进深与线脚：勒脚、壁柱、腰线、檐口、窗框窗台，至少 2-3 格凹凸层次",
+    "roof_artistry": "屋顶艺术：弧线坡顶/穹顶/锥顶/老虎窗/尖塔/重檐等 ≥2 种形式且比例协调",
+    "material_color": "材质与配色：基调+点缀，深浅冷暖有层次且不杂乱",
+    "window_rhythm": "窗与装饰母题：拱窗/玫瑰窗/圆窗/窗花/壁龛等有节奏，不整面复制粘贴同款方窗",
+    "interior_richness": "室内陈设：按功能布置家具/灯具/织物/植物/器物，有生活感与主题",
+    "site_integration": "场地融合：顺应环带/地形，台地/挡土墙/台阶/坡道/露台/花坛/绿化衔接，无孤立方盒平台",
+    "circulation_clarity": "通行合理性：真楼梯可走且有净空/平台，门与拱门比例协调，入口显眼、走廊连续（由 C6/C7/C8 支撑）",
+    "originality_detail": "原创与细节密度：统一母题、重点部位细节丰富、有独特设计记忆点、不照搬",
+}
+
+
+def aesthetic_rubric(grid, scores: dict, evidence: dict, *, min_score: int = 3,
+                     min_average: float = 4.0) -> dict:
+    """E8 aesthetic rubric: 10 dimensions scored 1..5 with concrete evidence.
+
+    Pass: every dimension scored and evidenced, min score >= min_score, average >= min_average.
+    The scores are self-assessed, but the evidence must cite concrete blocks/locations/curves
+    used, and C6/C7/C8 provide deterministic checks for circulation rationality.
+    """
+    scores_out = {}
+    invalid = []
+    missing = []
+    for dim in AESTHETIC_DIMENSIONS:
+        sc = scores.get(dim) if isinstance(scores, dict) else None
+        ev = evidence.get(dim) if isinstance(evidence, dict) else None
+        if sc is None or ev is None or not str(ev).strip():
+            missing.append(dim)
+            continue
+        try:
+            sc_int = int(sc)
+            if sc_int < 1 or sc_int > 5:
+                raise ValueError
+        except (TypeError, ValueError):
+            invalid.append(dim)
+            continue
+        scores_out[dim] = sc_int
+    vals = list(scores_out.values())
+    average = round(sum(vals) / len(vals), 2) if vals else 0.0
+    minimum = min(vals) if vals else 0
+    ok = (not missing) and (not invalid) and len(vals) == len(AESTHETIC_DIMENSIONS) \
+        and minimum >= min_score and average >= min_average
+    return {
+        "ok": ok,
+        "scores": scores_out,
+        "evidence": {k: str(v) for k, v in (evidence or {}).items() if k in AESTHETIC_DIMENSIONS},
+        "average": average,
+        "min_score": minimum,
+        "min_score_required": min_score,
+        "min_average": min_average,
+        "missing": missing,
+        "invalid": invalid,
+        "dimensions": AESTHETIC_DIMENSIONS,
+        "design_metrics": design_metrics(grid),
+    }

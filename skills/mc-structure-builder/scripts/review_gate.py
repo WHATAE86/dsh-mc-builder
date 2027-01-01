@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcgen import validate_litematic  # noqa: E402
+from mcgen import validate_litematic, audit  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -25,7 +25,8 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-DEFAULT_REQUIRED = ("A1", "B1", "B3", "C5", "E5", "E6", "E7")  # format, support, orientation, polish, originality, site density
+DEFAULT_REQUIRED = ("A1", "B1", "B3", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8")
+# format, support, orientation, walkability, stair realism, entrances, polish, originality, density, aesthetic rubric
 
 
 def parse_size(text: str):
@@ -119,6 +120,33 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
     gate("G6_previews_present", len(previews) >= 2,
          f"{len(previews)} PNG in {preview_p}" if preview_p.is_dir() else f"missing preview dir {preview_p}")
 
+    # G7 aesthetic rubric E8 must be scored honestly: all 10 dimensions, each 1..5, min>=3, avg>=4
+    rubric_fail = []
+    e8_entry = next((c for c in checks_list if isinstance(c, dict) and str(c.get("id")) == "E8"), None)
+    e8_data = e8_entry.get("data") if isinstance(e8_entry, dict) else None
+    if not isinstance(e8_data, dict):
+        rubric_fail.append("E8 data missing")
+    else:
+        sc = e8_data.get("scores") if isinstance(e8_data.get("scores"), dict) else {}
+        ev = e8_data.get("evidence") if isinstance(e8_data.get("evidence"), dict) else {}
+        for dim in audit.AESTHETIC_DIMENSIONS:
+            if dim not in sc:
+                rubric_fail.append(f"missing score {dim}")
+            elif not isinstance(sc[dim], int) or not 1 <= sc[dim] <= 5:
+                rubric_fail.append(f"score {dim} not int 1..5")
+            if not str(ev.get(dim, "")).strip():
+                rubric_fail.append(f"missing evidence {dim}")
+        vals = [sc[d] for d in audit.AESTHETIC_DIMENSIONS if isinstance(sc.get(d), int) and 1 <= sc[d] <= 5]
+        if vals:
+            avg = sum(vals) / len(vals)
+            if min(vals) < 3:
+                rubric_fail.append(f"min score {min(vals)} < 3")
+            if avg < 4.0:
+                rubric_fail.append(f"average {avg:.2f} < 4.0")
+    gate("G7_aesthetic_rubric", not rubric_fail,
+         "E8: 10 dimensions scored with evidence, min>=3, average>=4.0" if not rubric_fail
+         else "; ".join(rubric_fail[:8]))
+
     report = {
         "title": "交付审查报告",
         "file": str(lite),
@@ -129,6 +157,7 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
         "required_check_ids": sorted(required),
         "water_present": water_present,
         "fluid_present": fluid_present,
+        "aesthetic_rubric_ok": not rubric_fail,
         "interior_required": not no_interior,
         "preview_files": previews,
         "audit_report": str(audit_p),

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""可运行示例：生成示例小屋 → 独立格式校验 → 严格结构审计 → 离线预览 → 交付审查闸门。
+"""可运行示例：生成两层示例小屋 → 独立格式校验 → 严格结构审计 → 离线预览 → 交付审查闸门。
 
-Usage: python example_house.py [--out 示例输出]
-输出全部使用中文文件名；应打印 DEMO OK 且审查闸门 PASS。
+示例重点演示「合理性」：
+  * 真楼梯（shapes.staircase）：3 格宽、6 级、梯梁支承、上方 2 格净空、顶层平台；
+  * 比例协调的入口（shapes.archway + shapes.double_door）：2 格宽 3 格高拱门洞 + 2 格宽双开门；
+  * 玩家尺度可达性（C6）、楼梯真实性（C7）、入口合理性（C8）、审美评分表（E8）。
+应打印 DEMO OK 且审查闸门 PASS。
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcgen import Grid, validate_litematic, audit, render  # noqa: E402
+from mcgen import Grid, validate_litematic, audit, render, shapes  # noqa: E402
 from review_gate import run_gate  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -29,39 +32,50 @@ FILE_STEM = "示例小屋_33x24x33"
 
 def build() -> Grid:
     g = Grid(*SIZE)
-    # terrain: y=3 is the walkable ground surface
+    # terrain: y=3 is the ground surface (top y=4); house floor y=4 (top y=5)
     g.fill(0, 32, 0, 1, 0, 32, "stone")
     g.fill(0, 32, 2, 2, 0, 32, "dirt")
     g.fill(0, 32, 3, 3, 0, 32, "grass_block")
     # house footprint x 7..25, z 9..23
-    g.fill(7, 25, 3, 3, 9, 23, "stone_bricks")      # foundation (replaces grass)
-    g.fill(7, 25, 4, 4, 9, 23, "oak_planks")        # floor
-    for y in range(5, 11):                          # walls y=5..10
+    g.fill(7, 25, 3, 3, 9, 23, "stone_bricks")      # foundation
+    g.fill(7, 25, 4, 4, 9, 23, "oak_planks")        # ground floor (top y=5)
+    for y in range(5, 15):                          # walls y=5..14 (two storeys)
         g.fill(7, 25, y, y, 9, 9, "oak_planks")
         g.fill(7, 25, y, y, 23, 23, "oak_planks")
         g.fill(7, 7, y, y, 9, 23, "oak_planks")
         g.fill(25, 25, y, y, 9, 23, "oak_planks")
     for x, z in ((7, 9), (25, 9), (7, 23), (25, 23)):
-        g.fill(x, x, 5, 10, z, z, "oak_log")        # corner posts
-    g.fill(7, 25, 11, 11, 9, 23, "oak_planks")      # ceiling / roof support deck
-    # windows
-    for x in (10, 13, 19, 22):
-        g.put(x, 7, 9, "glass")
-        g.put(x, 7, 23, "glass")
-    for z in (12, 16, 20):
-        g.put(7, 7, z, "glass")
-        g.put(25, 7, z, "glass")
-    # door: 2-high opening through the front wall (z=9) at x=16
-    g.clear(16, 16, 5, 6, 9, 9)
-    # gable roof: ridge along x at z=16, every layer rests on the one below
+        g.fill(x, x, 5, 14, z, z, "oak_log")        # corner posts
+    # upper floor platform at y=10 (top y=11) with a stairwell opening
+    g.fill(8, 24, 10, 10, 10, 22, "oak_planks")
+    g.clear(11, 16, 10, 10, 13, 15)                 # stairwell void above the flight
+    # ceiling y=15
+    g.fill(7, 25, 15, 15, 9, 23, "oak_planks")
+    # gable roof y=16..22, ridge along x at z=16
     for k in range(7):
         half = 7 - k
-        y = 12 + k
+        y = 16 + k
         mat = "dark_oak_planks" if k in (0, 6) else "oak_planks"
         g.fill(7, 25, y, y, 16 - half, 16 + half, mat)
-    # chimney (2x2), standing on the ceiling through the roof
-    g.fill(21, 22, 12, 19, 12, 13, "stone_bricks")
-    # garden path (3 wide) from the door to the front edge, on top of the grass
+    # chimney (2x2) through roof/upper floor
+    g.fill(21, 22, 11, 23, 12, 13, "stone_bricks")
+    # windows: lower row y=7, upper row y=12
+    for x in (10, 12, 20, 22):
+        g.put(x, 7, 9, "glass"); g.put(x, 12, 9, "glass")
+        g.put(x, 7, 23, "glass"); g.put(x, 12, 23, "glass")
+    for z in (12, 16, 20):
+        g.put(7, 7, z, "glass"); g.put(7, 12, z, "glass")
+        g.put(25, 7, z, "glass"); g.put(25, 12, z, "glass")
+    # front entrance: proportional 2-wide 3-high arched opening with 2-wide double doors
+    shapes.archway(g, 15, 5, 9, width=2, height=3, axis="x", depth=1, style="round", fill=None)
+    shapes.double_door(g, 15, 5, 9, "spruce", facing="south", axis="x", count=2)
+    # lanterns flanking the entrance on the grass (discoverable entrance)
+    g.put(14, 4, 8, "lantern[hanging=false,waterlogged=false]")
+    g.put(17, 4, 8, "lantern[hanging=false,waterlogged=false]")
+    # real interior staircase: 6 steps east, 3 wide, solid stringer, landing at upper floor
+    shapes.staircase(g, 11, 5, 13, "east", steps=6, width=3, base="spruce", support="stone_bricks",
+                     landing_depth=1, landing_base="oak_planks", railings=False, clear_headroom=True)
+    # garden path (3 wide) from the door to the front edge
     g.fill(15, 17, 4, 4, 1, 8, "gravel")
     # pond: stone rim + 3x3 water at y=4
     g.fill(4, 8, 4, 4, 4, 8, "stone_bricks")
@@ -71,11 +85,14 @@ def build() -> Grid:
     g.fill(27, 29, 8, 8, 5, 7, "oak_leaves")
     g.fill(26, 30, 9, 9, 4, 8, "oak_leaves")
     g.fill(27, 29, 10, 10, 5, 7, "oak_leaves")
-    # interior: table, bookshelf, ceiling light
-    g.fill(11, 13, 5, 5, 12, 13, "oak_planks")
-    g.put(16, 10, 16, "shroomlight")
-    g.put(23, 5, 21, "bookshelf")
-    g.put(23, 6, 21, "bookshelf")
+    # interior ground floor: table, bookshelf, hanging lantern
+    g.fill(19, 21, 5, 5, 18, 19, "oak_planks")
+    g.put(23, 5, 21, "bookshelf"); g.put(23, 6, 21, "bookshelf")
+    g.put(20, 9, 16, "lantern[hanging=true,waterlogged=false]")
+    # upper room: bed, bookshelf, hanging lantern
+    shapes.bed(g, 19, 11, 20, "red", "east")
+    g.put(23, 11, 21, "bookshelf"); g.put(23, 12, 21, "bookshelf")
+    g.put(20, 14, 16, "lantern[hanging=true,waterlogged=false]")
     return g
 
 
@@ -92,7 +109,7 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     ar.check("格式校验", rep["ok"], f"errors={rep['errors']}", check_id="A1")
     ar.check("解码计数与生成器一致", rep["ok"] and same_counts(), "解码计数 == Grid.stats()", check_id="A6")
 
-    house_mask = audit.box_mask(g, 7, 25, 4, 10, 9, 23) & (g.blocks != 0)
+    house_mask = audit.box_mask(g, 7, 25, 4, 14, 9, 23) & (g.blocks != 0)
     fnd = audit.foundation_audit(g, house_mask)
     ar.check("基础落地（无悬空列）", fnd["unsupported"] == 0,
              f"{fnd['columns']} 列，悬空={fnd['unsupported']}，最大空隙={fnd['max_gap']}",
@@ -101,7 +118,7 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
              check_id="B1")
 
     roof_states = audit.mask_for_states(g, ["oak_planks", "dark_oak_planks"])
-    roof_mask = roof_states & audit.box_mask(g, 7, 25, 12, 18, 9, 23)
+    roof_mask = roof_states & audit.box_mask(g, 7, 25, 16, 22, 9, 23)
     sup = audit.support_audit(g, roof_mask)
     ar.check("屋顶支承（缺口为零）", sup["unsupported"] == 0,
              f"屋顶 {sup['cells']} 格，支承缺口={sup['unsupported']}", data=sup, check_id="B3")
@@ -110,13 +127,14 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     ar.check("水体围护（无泄漏）", wat["leaks"] == 0,
              f"流体格 {wat['fluid_cells']}，泄漏={wat['leaks']}", data=wat, check_id="D1")
 
+    passable = audit.passable_mask(g)
+    outside = [(16, 5, 8), (16, 6, 8)]  # feet cells on the path in front of the door
     air = audit.mask_for_states(g, ["minecraft:air"])
-    outside = [(16, 5, 8), (16, 6, 8)]  # air cells above the path in front of the door
-    targets = audit.box_mask(g, 8, 24, 5, 6, 10, 22) & air
-    reached = audit.flood_from_seeds(g, outside, passable=air)
+    targets = audit.box_mask(g, 8, 24, 5, 8, 10, 22) & air
+    reached = audit.flood_from_seeds(g, outside, passable=passable)
     rs = audit.reach_summary(reached, targets)
     ar.check("门洞贯通、室内可达", rs["unreached"] == 0,
-             f"从门前小路出发，可达 {rs['reached']}/{rs['targets']} 个室内通行格",
+             f"从门前小路出发（门视为可开启），可达 {rs['reached']}/{rs['targets']} 个室内通行格",
              data=rs, check_id="C3")
 
     bbox = g.bbox()
@@ -129,22 +147,67 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
              f"床 {orient['beds_checked']} 张、高花 {orient['plants_checked']} 株；problems={orient['problems']}",
              data=orient, check_id="C5")
 
+    # C6: player-scale walkability from outside path through the doors, up the stairs, to upper floor
+    upper_targets = [(18, 11, 14), (22, 11, 18), (23, 11, 12), (18, 11, 21)]
+    upper_targets = [t for t in upper_targets if g.get(t[0], t[1], t[2]) == "minecraft:air"]
+    walk = audit.walkability_audit(g, [(16, 5, 8)], upper_targets)
+    ar.check("玩家尺度可达性（门→室内→楼梯→二层）", walk["unreached"] == 0 and walk["seeds_used"] > 0,
+             f"从门前小径出发，可达 {walk['reached_targets']}/{walk['targets']} 个二层目标点（{walk['model']}）",
+             data=walk, check_id="C6")
+
+    # C7: real stairs (support, headroom, landing, approach, width) + no solid wedge pseudo-stairs
+    stairs = audit.stair_audit(g)
+    ar.check("楼梯真实性（净空/平台/梯梁/宽度/无实心假楼梯）", stairs["problems"] == 0,
+             f"检查楼梯 {stairs['stairs_checked']} 块、顶层平台 {stairs['flights_top']} 处，宽度分布 {stairs['width_histogram']}，"
+             f"问题={stairs['problems']}，实心假楼梯={stairs['solid_wedges']}",
+             data=stairs, check_id="C7")
+
+    # C8: entrance proportions / corridor continuity / prominence
+    ent = audit.entrance_audit(g)
+    ar.check("入口比例、连续性与显眼度", ent["problems"] == 0,
+             f"检查门 {ent['doors_checked']} 扇 / {ent['clusters']} 组入口，问题={ent['problems']}；"
+             f"入口指标={ent['entrances']}",
+             data=ent, check_id="C8")
+
     cov = audit.coverage_audit(g, ground_y=3)
     cov_ok = cov["ground_coverage"] >= 0.90 and cov["blank_ground_columns"] == 0
     ar.check("场地饱满度（E7 指标记录）", cov_ok,
              f"示例小屋固定演示尺寸：ground_y=3 地面覆盖率={cov['ground_coverage']:.0%}，"
-             f"地上列覆盖率={cov['above_ground_coverage']:.0%}，空白列={cov['blank_ground_columns']}。"
-             "真实项目目标：地面层 ≥90%、地上列 ≥65%（推荐 ≥75%），不达标须补建配楼/院墙/园林/小品后重跑",
+             f"地上列覆盖率={cov['above_ground_coverage']:.0%}，空白列={cov['blank_ground_columns']}；"
+             "未修改用户设想结构。真实项目目标：在用户结构之内地面层 ≥90%、地上列 ≥65%（推荐 ≥75%）",
              data=cov, check_id="E7")
 
     families = audit.base_counts(g)
-    ar.check("精美度自查（示例：灯、书柜、树、花与水景层次）", True,
-             "示例内置起点：山墙坡顶+烟囱+门廊小径+水池+树+室内灯/书柜；真实项目须按 "
-             "design-guide 第 9 节完成看预览→找粗糙处→改进→重跑至少一轮打磨，并在 detail 写明改了什么",
+    ar.check("精美度自查与去方盒化/场地融合", True,
+             "示例起点：双坡屋顶+烟囱+原木角柱+石基+拱形入口+双层窗+花园小径/水池/树；"
+             "楼梯为真楼梯、入口比例协调。真实项目须按 design-guide 第 9/13/14 节完成看预览→找粗糙处→改进→重跑，"
+             "并记录去方盒化、艺术构图与场地融合做法",
              data={"base_counts": families}, check_id="E5")
     ar.check("原创声明与参考来源", True,
              "原创示例小屋（mcgen 演示），未做网络调研、未参考任何现成作品；布局与配色由 build() 原创编写",
              check_id="E6")
+
+    scores = {
+        "silhouette": 4, "massing": 4, "facade_depth": 4, "roof_artistry": 4, "material_color": 4,
+        "window_rhythm": 4, "interior_richness": 4, "site_integration": 4, "circulation_clarity": 5,
+        "originality_detail": 4,
+    }
+    evidence = {
+        "silhouette": "双坡屋顶 + 烟囱 + 原木角柱 + 前门廊灯，轮廓有起伏而非平顶方盒",
+        "massing": "主体两层 + 烟囱 + 门前小径 + 水池 + 树，主次分明",
+        "facade_depth": "石基、原木角柱、楼板腰线、窗框玻璃、拱形门洞与双开门",
+        "roof_artistry": "双坡屋顶深色屋脊压边 + 烟囱；示例为小型起点，真实项目应混合穹顶/圆锥/弧线坡顶等 ≥2 种",
+        "material_color": "橡木/深色橡木/石砖/玻璃为基调，红床与绿植点缀",
+        "window_rhythm": "上下两排窗，入口居中双开门，侧窗错落",
+        "interior_richness": "一层餐桌/书架/吊灯，二层床/书架/吊灯，功能分区清晰",
+        "site_integration": "石基+小径+水池+树+草地衔接；真实项目需顺应环带/地形做台地与绿化",
+        "circulation_clarity": "3 格宽 6 级真楼梯带梯梁与平台，2×3 拱门洞+2 格宽双开门居中显眼（C6/C7/C8 全过）",
+        "originality_detail": "原创小屋；示例尺寸小，真实项目需更丰富的母题与细节",
+    }
+    rubric = audit.aesthetic_rubric(g, scores, evidence)
+    ar.check("审美评分表（10 维 ≥3，均分 ≥4.0）", rubric["ok"],
+             f"均分 {rubric['average']}，最低 {rubric['min_score']}；缺失={rubric['missing']} 非法={rubric['invalid']}",
+             data=rubric, check_id="E8")
     return ar
 
 
@@ -161,7 +224,7 @@ def main(argv=None) -> int:
     stats = g.stats()
     lite = outdir / f"{FILE_STEM}.litematic"
     save = g.save(lite, name="示例小屋", author="mcgen demo",
-                  description="原创示例小屋（mcgen 工具库演示）。X33 Y24 Z33，Minecraft 26.3 / Litematica v7.1。",
+                  description="原创两层示例小屋（mcgen 演示：真楼梯+比例协调入口）。X33 Y24 Z33，Minecraft 26.3 / Litematica v7.1。",
                   data_version=DATA_VERSION)
     print(f"已写出结构：{lite}（{save['size_bytes']:,} 字节，非空气 {stats['non_air']:,}，调色板 {stats['palette_states']}）")
 
@@ -170,9 +233,15 @@ def main(argv=None) -> int:
 
     ar = build_audit(g, lite, rep)
     renders = render.render_all(g, outdir / "预览", section_z=16)
+    renders["perspective_entry"] = render.render_perspective(
+        g, outdir / "预览" / "透视_入口.png", eye=(16.5, 6.7, 1.5), target=(16.5, 7.6, 16.0),
+        width=640, height=400)
+    renders["perspective_stairs"] = render.render_perspective(
+        g, outdir / "预览" / "透视_室内楼梯.png", eye=(9.5, 6.7, 14.5), target=(15.5, 7.3, 14.5),
+        width=640, height=400)
     for name, p in renders.items():
         print("已生成预览：", name, "->", p)
-    ar.check("预览自查", len(renders) >= 4 and all(Path(p).is_file() for p in renders.values()),
+    ar.check("预览自查", len(renders) >= 6 and all(Path(p).is_file() for p in renders.values()),
              "已生成 " + "、".join(Path(p).name for p in renders.values()), check_id="E3")
     ar.save(outdir / "审计报告.json")
     ar.print_summary()

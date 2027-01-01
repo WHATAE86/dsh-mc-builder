@@ -81,6 +81,40 @@ audit.coverage_audit(g, ground_y=None) -> {
   "blank_ground_columns", "blank_ground_coverage", "non_air" }
 # E7 场地饱满度：ground_y 缺省取非空气最多的层；above 为该层之上任意非空气的列。
 
+audit.passable_mask(g) -> bool mask
+# 玩家身体可占用的格（空气/门/开启的栅栏门/花草/地毯/火把等无碰撞方块；水可游过）。
+
+audit.walkability_audit(g, seeds, targets=None, region=None, max_drop=3.0, max_step=1.0) -> {
+  "nodes_total", "reachable_nodes", "seeds_used", "targets", "reached_targets", "unreached", "samples", "model" }
+# C6 玩家尺度可达：1×1.8 玩家，站立需支撑上方 2 格可通行；0.5 台阶/楼梯可直接上，可跳 1 格、下 3 格；
+# 门视为可开启；栅栏/墙/玻璃板/熔岩阻挡。seeds/targets 为脚部坐标 (x,y,z)（脚所在格）。
+# region=(x0,x1,y0,y1,z0,z1) 可限定主通行区域以控耗时。unreached 必须为 0。
+
+audit.stair_audit(g, allow_solid_wedges=()) -> {
+  "stairs_checked", "flights_top", "width_histogram", "problems", "warnings",
+  "samples", "warning_samples", "solid_wedges" }
+# C7 楼梯真实性：每块楼梯下方支撑、上方 2 格净空、顶层同层平台、底层可站立地面、宽度（1 格问题/2 格警告）；
+# 并检测顶盖下实心方块逐列 +1 的“实心阶梯状假楼梯”（solid_wedge_stair）。problems 必须为 0；
+# 仅非通行装饰台地/看台/屋顶造型可用 allow_solid_wedges=[(x0,x1,y0,y1,z0,z1), ...] 显式豁免。
+
+audit.entrance_audit(g, allow=()) -> {
+  "doors_checked", "clusters", "problems", "samples", "entrances": [
+    {"door","width","height","opening":[w,h],"corridor_width","visibility","hidden","marked"}, ... ] }
+# C8 入口比例/连续性/显眼度：small_door_in_large_opening（大拱门塞小门）、narrow_entrance（宽走廊窄入口）、
+# hidden_entrance_unmarked（暗角入口且 3 格内无灯/旗帜/招牌）、entrance_blocked、door_floating。
+# problems 必须为 0；纯装饰门用 allow=[(x,y,z)...] 跳过。
+
+audit.design_metrics(g) -> {"non_air","palette_states","distinct_base_blocks","stairs_blocks","slabs","walls",
+  "fences_panes_bars","doors","trapdoors","glass","light_blocks","plants","fluids"}
+# E8 客观语汇统计（形状方块/灯具/植被/流体数量），供审美评分证据引用。
+
+audit.aesthetic_rubric(g, scores, evidence, min_score=3, min_average=4.0) -> {
+  "ok", "scores", "evidence", "average", "min_score", "min_score_required", "min_average",
+  "missing", "invalid", "dimensions", "design_metrics" }
+# E8 审美评分表：10 维 silhouette/massing/facade_depth/roof_artistry/material_color/window_rhythm/
+# interior_richness/site_integration/circulation_clarity/originality_detail，各 1-5 分且必须写具体证据；
+# 通过条件：十维齐全、每项有证据、单项 >= min_score(3)、均分 >= min_average(4.0)。
+
 reached = audit.flood_from_seeds(g, seeds, passable=None)   # bool mask，可通行格
 #   seeds: [(x,y,z), ...] 或 bool mask（需在 passable 内）
 #   passable: bool mask 或状态列表；None = 所有非 solid 格（空气+流体）
@@ -131,6 +165,24 @@ shapes.axis_fill(g, x0, x1, y0, y1, z0, z1, "chain", "z")  # 南北向吊索 axi
 - 圆环/弧形屋檐楼梯：`shapes.stairs_toward_point(g, x, y, z, base, px, pz, half="bottom", shape="straight")` 让 facing 自动指向点 (px,pz)（传圆心即朝内/上坡）；`shapes.toward_vector(dx,dz)` 返回最近基本方向。
 - 其他朝向类（告示牌 rotation、铁轨 shape、铁砧/避雷针/末地烛 facing 等）按 `block-palette.md` 写全属性，并跑 `orientation_audit`（C5）。
 
+### 建筑合理性助手（`mcgen.shapes`）
+
+```python
+# 真楼梯（C6/C7 合规）：steps 级、width 宽、朝 toward 上升；support=阶梯状梯梁；landing_depth>0 顶部平台；
+# clear_headroom=True 自动清出每级上方 2 格净空（上层楼板需预先在楼梯投影处开洞）；railings=True 两侧扶手
+shapes.staircase(g, x, y, z, "east", steps=6, width=3, base="oak",
+                 support="stone_bricks", landing_depth=1, landing_base="oak_planks",
+                 railings=False, clear_headroom=True)
+# 拱门洞（axis='x' 沿 x 展开、厚度沿 z；axis='z' 反之）；fill=None 清成空气，可传玻璃等填充
+shapes.archway(g, x0, y0, z0, width=5, height=6, axis="x", depth=2, style="pointed", fill=None)
+# 同宽多扇门（默认 2 扇双开门；count=拱门宽度可做 5 格宽大门）；axis='x' 沿 x 并排
+shapes.double_door(g, x0, y0, z0, "dark_oak", facing="south", axis="x", count=5)
+```
+
+- `staircase` 返回 `{"stairs":[...], "landing":[...], "railings":[...]}`；梯梁只放每级正下方一块（阶梯状，不是实心三角墙），最低级依赖 y-1 的现有地面。
+- 楼梯方向规则不变：bottom 楼梯 facing = 上坡方向；`staircase` 自动给每级正确 facing。U 形双跑分别调用。
+- 大拱门必须配同宽大门/敞开拱门/门廊/上部窗棂雕饰，禁止小门塞大拱门；详见 `references/architecture-rationality.md`。
+
 ## 曲线造型助手（`mcgen.curves`）——去方盒化、拱窗、圆塔、穹顶
 
 ```python
@@ -174,11 +226,14 @@ render.render_elevation(g, "front"|"back"|"left"|"right", "preview/front.png", c
 render.render_top(g, "preview/top.png")
 render.render_section(g, "preview/section_z16.png", axis="z", index=16)   # 或 axis="x"
 render.render_all(g, "preview", prefix="", section_z=None) -> {"front":..., "right":..., "top":..., "section_z":...}
+render.render_perspective(g, "预览/透视_入口.png", eye=(16.5, 6.7, 1.5), target=(16.5, 7.6, 16.0),
+                          fov=70, width=640, height=400, max_dist=70, step=0.18)
 ```
 
 - 近似配色（`render.HEX` 已扩充全 16 色家族与常见石材/木材/铜/灯具/植物，并对楼梯/台阶/墙/栅栏/门/玻璃板等形状方块自动回退到基材颜色；仍可按 base 名补充：`colors={"my_block": "#RRGGBB"}`）；未知方块渲染为品红 `#ff00ff`，用 `render.missing_colors(g.palette)` 查缺色（未知方块不计入 missing_colors 的已解析别名）。
 - 输出 PNG，宽默认 ≤1800、高 ≤1600，NEAREST 放大。`render_all(g, "预览", section_z=...)` 生成中文文件名：`正面立面.png`、`右侧立面.png`、`俯视平面.png`、`剖面_z{n}.png`，返回 `{"front":..., "right":..., "top":..., "section_z":...}`。
 - **这是离线近似渲染，不是游戏内截图**；交付时必须如实说明。
+- `render_perspective`：体素光线步进的第一人称近似透视预览（玻璃/水半透明、简单面向明暗、天空渐变），用来看清楼梯是否真台阶、净空、门/拱比例、入口是否显眼、走廊与室内空旷感；`eye`/`target` 为方块世界坐标（方块 `(x,y,z)` 占 `[x,x+1)×[y,y+1)×[z,z+1)`）。建议至少渲染入口、楼梯、大厅/走廊 3 张并用 `read_image` 查看。
 
 ## 交付审查闸门（`scripts/review_gate.py`）
 
@@ -201,7 +256,7 @@ python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litemati
   --out out/交付审查报告.json [--require C1,C2] [--no-interior]
 ```
 
-闸门 G1–G6：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`C5`、`E5`、`E6`、`E7` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG。退出码 0 = PASS。
+闸门 G1–G7：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）。退出码 0 = PASS。
 
 ## 轻量风格记忆（`scripts/style_memory.py`）
 
