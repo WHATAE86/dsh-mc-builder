@@ -63,10 +63,11 @@
 - **玩家尺度可达**：新增 `C6 玩家尺度可达性`（`audit.walkability_audit`），按 Minecraft 玩家 1×1.8 建模（支撑上方 2 格净空；0.5 台阶可上、可跳 1 格、可下 3 格；门视为可开启；栅栏/墙/玻璃板阻挡），验证从室外入口经门、室内、真楼梯到各层主要房间全部可达（`unreached=0`）。
 - **审美量化**：新增 `E8 审美评分表`（`audit.aesthetic_rubric`），10 维（轮廓/体量/立面进深/屋顶艺术/材质配色/窗与母题/室内陈设/场地融合/通行合理性/原创细节）各打 1–5 分并写具体证据，单项 ≥3、均分 ≥4.0；闸门新增 G7 独立核对分数与证据。预设与技能要求两轮迭代：先修合理性（C6/C7/C8）再挑 E8 最低 2 项提升。
 - **透视预览**：新增 `render.render_perspective`（体素光线步进，近似配色），生成入口/楼梯/大厅的玩家视角图，用 `read_image` 亲自查看楼梯是否真台阶、净空、门/拱比例、入口显眼度、走廊连续性与室内空旷感。详见 `references/architecture-rationality.md`。
-- **E9 确定性去方盒化审计**：新增 `audit.building_audit(g, buildings)`——项目登记每栋主建筑 bbox（紧贴建筑自身，y0 为建筑地基/地板层，不含地形/广场；必要时 `footprint_y`），自动计算 footprint 矩形度（rect_ratio）与四角占用（corners），`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.95` 判 `boxy_footprint`；20%–80% 高度带四面外墙最外缘坐标变化 <2 格判 `flat_facade`；两栋主建筑归一化 footprint（12×12）IoU≥0.90 判 `repetitive_building_shape` 克隆模板。阈值：main_buildings≥1、boxy/flat/repetitive 全为 0。E8 必须传入 `building_report=geo` 做客观交叉核对：objective 不通过或自评与客观矛盾（如 boxy>0 却给 massing≥4）则 E8 不通过；闸门 G7 校验 E8 分数/证据/objective，G8 校验 E9 数据。
+- **E9 确定性去方盒化审计（v3，含核心体量与长平墙）**：`audit.building_audit(g, buildings)`——项目登记每栋主建筑 bbox（紧贴建筑自身，y0 为建筑地基/地板层，不含地形/广场；必要时 `footprint_y`），footprint 取 bbox 内非空气柱**最大 4-连通分量**（排除周边树/路灯）并填洞。逐栋检查：①`boxy_footprint`（`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.97` → 纯矩形方盒）；②`boxy_core`（形态学开运算 r=min(12,max(3,round(0.18×外接矩形短边))) 剥离角塔/凸窗/小门廊后，核心 footprint 仍满足 `(core_rect_ratio≥0.95 且 core_corners≥3)` 或 `core_rect_ratio≥0.985` → **长方体主体+四角圆塔/凸窗不算去方盒化**，主体核心本身必须改成 L/U/T/十字/八角/切角/圆弧或带真实翼楼/半圆后殿）；③`flat_facade`（20%–80% 高度带内四面墙中段 60% 外缘坐标变化 <2 格）；④`flat_wall`（每面墙最长连续同一外缘坐标 ≥40 格 `flat_wall_run` → 超长平直大墙面，正常 L/U 翼墙 18–26 格不误伤；必须沿墙每隔 4–6 格做 2–3 格进深的壁柱/扶壁/凸窗/门廊/阳台/窗框/退台打破）；⑤`repetitive_building_shape`（两栋归一化 footprint IoU≥0.90 克隆模板）。阈值：main_buildings≥1、boxy/flat（含 flat_wall）/repetitive 全为 0。E8 必须传入 `building_report=geo` 做客观交叉核对（objective 不通过或自评与客观矛盾则 E8 FAIL）。闸门 G7 校验 E8 分数/证据/objective，G8 校验 E9 数据。
+- **E10 建筑密度与数量审计（在允许范围内尽量做建筑）**：新增 `audit.building_density_audit(g, buildings, allowed_mask=None)`——可建陆地默认取所有有非空气方块的列（浮岛/山地按实际占用列，不依赖单一 ground_y；可用 `allowed_mask` (X,Z) 布尔掩码限定用户允许的可建区域，如只允许圆环带）。建筑 footprint 并集 / 可建陆地面积 `built_ratio` 目标 **≥0.30（推荐 ≥0.40）**；主建筑数量 `building_count ≥ min_buildings`（陆地 <4000 格最少 1 栋，否则 `max(3, round(land_area/12000))`）。不达标报 `buildings_too_sparse` / `too_few_buildings`：在用户设想允许范围内继续增加配楼/殿堂/学院/工坊/仓房/民居/塔楼/亭阁/天文台/商店/码头仓等真实建筑（每栋通过 E9），不要只用草坪/广场/树林占满土地；不得修改用户结构设想。闸门 G9 校验 E10（ok、problems=0、built_ratio≥target、building_count≥min_buildings、land/built area>0）。
 - **非矩形建筑助手**：`curves.l_shape_offsets / u_shape_offsets / t_shape_offsets / cross_offsets / octagon_offsets / rect_offsets`；`shapes.footprint_floor / footprint_walls`（按平面生成地板/墙）、`gable_roof / hip_roof`（双坡/四坡屋顶）、`bay_window`（凸窗）、`stepped_terrace`（退台）；配合已有 `curves.cylinder/cone_roof/dome/layered_dome`。
 - **门完全可选**：`shapes.grand_entrance` 的 `gate="auto"` 对宽门（width>2）默认 **open（敞开拱门/门廊，不放门）**，窄门(width≤2)默认双开门；也可显式 `"doors"`（建议宽 2–4）/`"bars"`（铁栅/闸门）/`"open"`。C8 新增 `door_row_overuse`：同一门洞并排 ≥5 扇单格门像栅栏/柜门，判不合格；C8 不要求必须有门，门由 AI 按用途与风格判断“怎么好看怎么来”。
-- **闸门默认必备编号更新为**：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8 E9`（有室内加 `C3`，有水/熔岩加 `D1`）；G1–G8（新增 G8 校验 E9，G7 增加 E8 objective 交叉核对）。
+- **闸门默认必备编号更新为**：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8 E9 E10`（有室内加 `C3`，有水/熔岩加 `D1`）；G1–G9（G7 校验 E8 与 objective，G8 校验 E9，G9 校验 E10）。
 
 ## 大型结构分区（多个投影文件）
 
@@ -92,7 +93,7 @@
 1. **独立格式校验**（`validate_litematic.py`）：重新解析磁盘字节流，核对 DataVersion、Litematica v7.1、尺寸、调色板、位流与方块计数。
 2. **结构审计**（`mcgen.audit`，项目 `审计报告.json`）：必带编号 `A1` 格式、`B1` 基础落地（悬空列=0）、`B3` 屋顶/主要水平体量支承（缺口=0）、`B5` 悬空/游离装饰与连通性（`attachment_audit` problems=0）、`C5` 朝向与配对一致性（`orientation_audit` problems=0）、`C6` 玩家尺度可达性（`walkability_audit` unreached=0）、`C7` 楼梯真实性（`stair_audit` problems=0，禁止实心假楼梯）、`C8` 入口比例/连续性/显眼度（`entrance_audit` problems=0）、`E5` 精美度打磨、`E6` 原创声明与参考来源、`E7` 场地饱满度（`coverage_audit`）、`E8` 审美评分表（`aesthetic_rubric`，10 维 1–5 分 + 证据，单项 ≥3 均分 ≥4.0）；有室内必须 `C3` 可达；有门 `C1` 贯通、有楼梯 `C2` 净空；有水/熔岩 `D1` 泄漏=0（`fluid_containment_audit`）；预览 `E3`。每项都要有量化证据。
 3. **预览自查**：生成并亲自查看 `预览/` 下的中文命名 PNG（立面/剖面/俯视 + 至少 3 张 `render.render_perspective` 玩家视角透视：入口/楼梯/大厅或走廊；近似配色，不是游戏截图）；未知方块渲染为品红时需补色；重点看楼梯是否真台阶可走、净空、门/拱比例、入口显眼度与走廊连续性。
-4. **交付审查闸门**（`review_gate.py`）：自动核对格式、审计全部通过、审计 `sha256` 等于最终文件、必备编号已 PASS（默认 `A1/B1/B3/B5/C5/C6/C7/C8/E5/E6/E7/E8/E9`，有室内加 `C3`，有水/熔岩加 `D1`）、G7 核对 E8 评分表（十维齐全、各 1–5 分、证据非空、单项 ≥3、均分 ≥4.0）与 objective 交叉核对；G8 核对 E9（ok、problems=0、main_buildings≥1、boxy/flat/repetitive=0、buildings 非空）、预览存在；输出 `交付审查报告.json` 且 PASS 才允许交付。
+4. **交付审查闸门**（`review_gate.py`）：自动核对格式、审计全部通过、审计 `sha256` 等于最终文件、必备编号已 PASS（默认 `A1/B1/B3/B5/C5/C6/C7/C8/E5/E6/E7/E8/E9/E10`，有室内加 `C3`，有水/熔岩加 `D1`）、G7 核对 E8 评分表（十维齐全、各 1–5 分、证据非空、单项 ≥3、均分 ≥4.0）与 objective 交叉核对；G8 核对 E9（ok、problems=0、main_buildings≥1、boxy/flat/repetitive=0、buildings 非空）；G9 核对 E10 建筑占地率与主建筑数量、预览存在；输出 `交付审查报告.json` 且 PASS 才允许交付。
 
 ## 内置技能 `mc-structure-builder`
 
@@ -104,7 +105,7 @@
 - `references/litematic-format.md`：`.litematic` v7.1 的 NBT 字段、位打包、调色板与版本规则。
 - `references/quality-checklist.md`：严格验收清单、检查编号与交付闸门要求。
 - `references/mcgen-api.md`：工具库 API（含流体围护、base 计数、扩充配色、风格记忆）。
-- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含悬空/连通性 B5、朝向 C5、玩家尺度可达 C6、楼梯真实性 C7、入口比例/对齐 C8、体量造型/重复度 E9、覆盖率 E7、审美评分表 E8 与 objective 交叉核对、语汇统计 design_metrics）、朝向/建筑助手 `shapes`（含 staircase/archway/double_door/grand_entrance/footprint_floor/footprint_walls/gable_roof/hip_roof/bay_window/stepped_terrace）、曲线造型助手 `curves`、分区助手 `split`、透视渲染 `render_perspective`。
+- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含悬空/连通性 B5、朝向 C5、玩家尺度可达 C6、楼梯真实性 C7、入口比例/对齐 C8、体量造型/核心方盒/长平墙 E9、建筑密度与数量 E10、覆盖率 E7、审美评分表 E8 与 objective 交叉核对、语汇统计 design_metrics）、朝向/建筑助手 `shapes`（含 staircase/archway/double_door/grand_entrance/footprint_floor/footprint_walls/gable_roof/hip_roof/bay_window/stepped_terrace）、曲线造型助手 `curves`、分区助手 `split`、透视渲染 `render_perspective`。
 - `scripts/style_memory.py`、`scripts/split_litematic.py`、`scripts/review_gate.py`、`scripts/validate_litematic.py`、`scripts/example_house.py`、`scripts/scaffold.py`。
 
 ## 中文命名

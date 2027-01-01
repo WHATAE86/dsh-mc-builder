@@ -25,9 +25,9 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-DEFAULT_REQUIRED = ("A1", "B1", "B3", "B5", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8", "E9")
+DEFAULT_REQUIRED = ("A1", "B1", "B3", "B5", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8", "E9", "E10")
 # format, support, roof support, no floating decorations, orientation, walkability, stair realism, entrances,
-# polish, originality, density, aesthetic rubric, deterministic massing/shape audit
+# polish, originality, site coverage, aesthetic rubric, deterministic massing/shape audit, building density/count
 
 
 def parse_size(text: str):
@@ -190,6 +190,27 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
          "E9: registered main buildings are non-boxy, facades have >=2 depth, no clone shapes" if not geo_fail
          else "; ".join(geo_fail[:8]))
 
+    # G9 building density/count audit (E10): enough buildings within the allowed buildable area
+    dens_fail = []
+    e10_entry = next((c for c in checks_list if isinstance(c, dict) and str(c.get("id")) == "E10"), None)
+    e10_data = e10_entry.get("data") if isinstance(e10_entry, dict) else None
+    if not isinstance(e10_data, dict):
+        dens_fail.append("E10 data missing")
+    else:
+        if e10_data.get("ok") is not True or int(e10_data.get("problems", 1)) != 0:
+            dens_fail.append(f"E10 problems={e10_data.get('problems')} (must be 0)")
+        if int(e10_data.get("land_area", 0)) <= 0 or int(e10_data.get("built_area", 0)) <= 0:
+            dens_fail.append("E10 land_area/built_area missing or zero")
+        tr = float(e10_data.get("target_built_ratio", 0.30) or 0.30)
+        br = float(e10_data.get("built_ratio", 0.0) or 0.0)
+        if br < tr:
+            dens_fail.append(f"E10 built_ratio={br:.3f} < {tr:.2f}")
+        if int(e10_data.get("building_count", 0)) < int(e10_data.get("min_buildings", 1)):
+            dens_fail.append(f"E10 building_count={e10_data.get('building_count')} < min_buildings={e10_data.get('min_buildings')}")
+    gate("G9_building_density", not dens_fail,
+         "E10: building footprint ratio and building count meet density targets within allowed land" if not dens_fail
+         else "; ".join(dens_fail[:8]))
+
     report = {
         "title": "交付审查报告",
         "file": str(lite),
@@ -202,6 +223,7 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
         "fluid_present": fluid_present,
         "aesthetic_rubric_ok": not rubric_fail,
         "geometry_audit_ok": not geo_fail,
+        "building_density_ok": not dens_fail,
         "interior_required": not no_interior,
         "preview_files": previews,
         "audit_report": str(audit_p),

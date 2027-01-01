@@ -233,9 +233,17 @@ for dx, dz in curves.disc_offsets(5):
 
 自评容易“自我感觉良好”，所以每栋主要建筑必须登记并跑 `audit.building_audit(g, buildings)`：
 - `buildings = {"主殿": (x0,x1,y0,y1,z0,z1), ...}`，bbox 紧贴该建筑自身；`y0` 取建筑自己的地基/地板层，**不要把周围地形/广场/草坪包进 bbox**（否则 footprint 会变成整块矩形）；必要时传 `footprint_y=(lo,hi)` 指定只统计某个高度区间的平面。
-- 逐栋计算：`rect_ratio`（footprint 面积 / 外接矩形面积，footprint 会填内部空洞）、`corners`（占外接矩形 4 角数量）、`boxy`（`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.95`）、`facade_depth`（20%–80% 高度带四面外墙最外缘坐标变化范围，`<2` 判 `flat_facade`）、与其他主建筑的归一化 footprint IoU（`≥0.90` 判 `repetitive_building_shape` 克隆模板）。
+- 逐栋计算：footprint 取 bbox 内非空气柱最大连通分量再填洞（排除周边树木装饰）；`rect_ratio`、`corners`、`boxy`（`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.97`）；**核心体量 `boxy_core`**（形态学开运算剥离角塔/凸窗/小门廊后，核心仍为纯矩形 `(core_rect_ratio≥0.95 且 core_corners≥3)` 或 `core_rect_ratio≥0.985` → FAIL，所以“长方体主体+四角圆塔/凸窗”不算去方盒化，主体本身必须改成 L/U/T/十字/八角/切角/圆弧或带真实翼楼/半圆后殿）；`facade_depth`（20%–80% 高度带内四面墙**中段 60%** 的外缘坐标变化范围，`<2` 判 `flat_facade`）；**`flat_wall`**（每面墙在该高度带内最长连续同一外缘坐标 ≥40 格（`flat_wall_run`）→ 超长平直大墙面，正常 L/U 翼墙 18–26 格不误伤；必须沿墙每隔 4–6 格做 2–3 格进深的壁柱/扶壁/凸窗/门廊/阳台/窗框/退台打破平墙）；以及与其他主建筑的归一化 footprint IoU（`≥0.90` 判 `repetitive_building_shape` 克隆模板）。
 - 硬阈值：`main_buildings≥1`、`boxy_buildings=0`、`flat_facade_buildings=0`、`repetitive_pairs=0`。纯长方体/几乎占满外接矩形的建筑直接 FAIL；L/U/T/十字/八角/切角/圆弧/带真实凸出体量（凸窗、角塔、门廊、半圆后殿、翼楼）可通过。
 - 工具：`curves.l_shape_offsets / u_shape_offsets / t_shape_offsets / cross_offsets / octagon_offsets / rect_offsets` 生成平面偏移；`shapes.footprint_floor / footprint_walls` 生成地板与外墙；`shapes.gable_roof / hip_roof`、`curves.cylinder/cone_roof/dome/layered_dome` 生成多样屋顶；`shapes.bay_window` 凸窗、`shapes.stepped_terrace` 退台增加立面进深。
+
+### 15.3.2 建筑密度与数量（E10）：在允许范围内尽量做建筑
+
+只靠草坪、广场、树木和几栋大房子不算“场地饱满”。交付前必须跑 `audit.building_density_audit(g, buildings, allowed_mask=None)`：
+- 可建陆地默认取**有非空气方块的列**（浮岛/山地按实际占用列，不依赖单一 ground_y 高度；也可传 `allowed_mask` (X,Z) 只统计用户允许的可建范围，如圆环带）。
+- **建筑占地率** `built_ratio` = 登记建筑 footprint 并集 / 可建陆地面积，**目标 ≥0.30（推荐 ≥0.40）**。
+- **主建筑数量** `building_count ≥ min_buildings`：陆地 <4000 格最少 1 栋，否则 `max(3, round(land_area / 12000))`（约每 1.2 万格陆地至少 1 栋主建筑）。
+- 不达标就**在用户设想允许范围内继续增加真实建筑体量**——配楼、殿堂、学院、工坊、仓房、民居、塔楼、门楼、亭阁、天文台、图书馆、商店、码头仓等，并让每栋形态不同（同时通过 E9）；不要只用空草坪/大广场/树林占满剩余土地；不得修改用户结构设想。
 
 ### 15.4 审美量化（E8）与透视自查
 

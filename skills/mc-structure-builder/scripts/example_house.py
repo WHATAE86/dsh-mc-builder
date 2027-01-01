@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcgen import Grid, validate_litematic, audit, render, shapes  # noqa: E402
+from mcgen import Grid, validate_litematic, audit, render, shapes, curves  # noqa: E402
 from review_gate import run_gate  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -72,9 +72,38 @@ def build() -> Grid:
     # lanterns flanking the entrance on the grass (discoverable entrance)
     g.put(14, 4, 8, "lantern[hanging=false,waterlogged=false]")
     g.put(17, 4, 8, "lantern[hanging=false,waterlogged=false]")
-    # projecting bay window on the east wall (non-rectangular footprint + 2-block facade relief)
-    shapes.bay_window(g, 25, 5, 16, "east", width=5, depth=2, height=5,
-                      wall_material="oak_planks", glass_material="glass")
+    # east semicircular apse (rounded projection attaches outside the east wall): makes the CORE
+    # footprint genuinely non-boxy and the east facade curved (no long flat wall plane).
+    apse = [(dx, dz) for dx, dz in curves.disc_offsets(6.8, center=(0.0, 0.0)) if dx >= 1]
+    apse_set = set(apse)
+    acx, acz = 25, 16
+    for dx, dz in apse:
+        ax, az = acx + dx, acz + dz
+        g.put(ax, 4, az, "oak_planks")       # apse floor (same level), supported by grass at y=3
+        g.put(ax, 9, az, "oak_planks")       # apse ceiling
+        boundary = any((dx + ex, dz + ez) not in apse_set for ex, ez in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        if dx == 1:
+            continue                         # attached to the main east wall (opening carved below)
+        if boundary:
+            for yy in range(5, 10):
+                if 6 <= yy <= 8 and (dx + dz) % 3 != 0:
+                    g.put(ax, yy, az, "glass")    # alternating piers and glazing around the curve
+                else:
+                    g.put(ax, yy, az, "oak_planks")
+    g.clear(25, 25, 5, 7, 14, 18)            # wide opening from main room into the apse
+    for k, rad in enumerate((6.8, 5.4, 3.9, 2.4)):
+        for dx, dz in curves.disc_offsets(rad, center=(0.0, 0.0)):
+            if dx >= 1:
+                g.put(acx + dx, 10 + k, acz + dz, "stone_bricks" if k == 0 else "dark_oak_planks")
+    # interior of apse: a small reading table + lantern (kept clear of the opening)
+    g.fill(28, 30, 5, 5, 15, 16, "oak_planks")
+    g.put(29, 8, 18, "lantern[hanging=true,waterlogged=false]")
+    # 1-block protruding pilasters/buttresses on the main walls break the long flat wall planes
+    for x in (9, 13, 19, 23):
+        g.fill(x, x, 4, 13, 8, 8, "stone_bricks")     # front (z=8)
+        g.fill(x, x, 4, 13, 24, 24, "stone_bricks")   # back (z=24)
+    for z in (11, 14, 17, 20):
+        g.fill(6, 6, 4, 13, z, z, "stone_bricks")     # west (x=6)
     # real interior staircase: 6 steps east, 3 wide, solid stringer, landing at upper floor
     shapes.staircase(g, 11, 5, 13, "east", steps=6, width=3, base="spruce", support="stone_bricks",
                      landing_depth=1, landing_base="oak_planks", railings=False, clear_headroom=True)
@@ -112,7 +141,7 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     ar.check("格式校验", rep["ok"], f"errors={rep['errors']}", check_id="A1")
     ar.check("解码计数与生成器一致", rep["ok"] and same_counts(), "解码计数 == Grid.stats()", check_id="A6")
 
-    house_mask = audit.box_mask(g, 7, 25, 4, 14, 9, 23) & (g.blocks != 0)
+    house_mask = (audit.box_mask(g, 7, 25, 4, 14, 9, 23) | audit.box_mask(g, 26, 32, 4, 13, 9, 23)) & (g.blocks != 0)
     fnd = audit.foundation_audit(g, house_mask)
     ar.check("基础落地（无悬空列）", fnd["unsupported"] == 0,
              f"{fnd['columns']} 列，悬空={fnd['unsupported']}，最大空隙={fnd['max_gap']}",
@@ -121,7 +150,7 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
              check_id="B1")
 
     roof_states = audit.mask_for_states(g, ["oak_planks", "dark_oak_planks"])
-    roof_mask = roof_states & audit.box_mask(g, 7, 25, 16, 22, 9, 23)
+    roof_mask = (roof_states & audit.box_mask(g, 7, 25, 16, 22, 9, 23)) | (roof_states & audit.box_mask(g, 26, 32, 10, 13, 9, 23))
     sup = audit.support_audit(g, roof_mask)
     ar.check("屋顶支承（缺口为零）", sup["unsupported"] == 0,
              f"屋顶 {sup['cells']} 格，支承缺口={sup['unsupported']}", data=sup, check_id="B3")
@@ -196,7 +225,13 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
              "原创示例小屋（mcgen 演示），未做网络调研、未参考任何现成作品；布局与配色由 build() 原创编写",
              check_id="E6")
 
-    geo = audit.building_audit(g, {"示例小屋": (7, 27, 4, 22, 9, 23)})
+    building_box = (6, 32, 4, 22, 8, 24)
+    geo = audit.building_audit(g, {"示例小屋": building_box})
+    dens = audit.building_density_audit(g, {"示例小屋": building_box}, ground_y=3)
+    ar.check("建筑密度与数量（允许范围内尽量做建筑）", dens["ok"],
+             f"可建陆地 {dens['land_area']} 格，建筑 footprint {dens['built_area']} 格，占地率 {dens['built_ratio']:.1%}（目标 ≥{dens['target_built_ratio']:.0%}），"
+             f"主建筑 {dens['building_count']} 栋（至少 {dens['min_buildings']} 栋）；示例为极小地块单栋演示，真实大项目须按 E10 增加建筑数量与占地率",
+             data=dens, check_id="E10")
     ar.check("体量造型与重复度（去方盒化硬指标）", geo["ok"],
              f"主建筑 {geo['main_buildings']} 栋，非方盒 {geo['non_rect_buildings']}，方盒 {geo['boxy_buildings']}，"
              f"平立面 {geo['flat_facade_buildings']}，重复对 {geo['repetitive_pairs']}；"
@@ -210,8 +245,8 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     }
     evidence = {
         "silhouette": "双坡屋顶 + 烟囱 + 原木角柱 + 前门廊灯，轮廓有起伏而非平顶方盒",
-        "massing": "主体两层 + 东侧凸窗 + 烟囱 + 门前小径 + 水池 + 树，非纯矩形体量，主次分明",
-        "facade_depth": "石基、原木角柱、楼板腰线、窗框玻璃、拱形门洞与双开门、东侧 2 格进深凸窗（E9 facade_depth=2）",
+        "massing": "主体两层 + 东侧半圆形后殿/圆厅（核心平面为矩形+圆弧凸出，非方盒）+ 烟囱 + 门前小径 + 水池 + 树，主次分明",
+        "facade_depth": "石基、原木角柱、楼板腰线、窗框玻璃、拱形门洞与双开门、东侧 7 格进深半圆后殿与逐层收分屋顶、前后/西侧凸出壁柱（E9 核心体量非方盒、立面中段无长平墙）",
         "roof_artistry": "双坡屋顶深色屋脊压边 + 烟囱；示例为小型起点，真实项目应混合穹顶/圆锥/弧线坡顶等 ≥2 种",
         "material_color": "橡木/深色橡木/石砖/玻璃为基调，红床与绿植点缀",
         "window_rhythm": "上下两排窗，入口居中双开门，侧窗错落",

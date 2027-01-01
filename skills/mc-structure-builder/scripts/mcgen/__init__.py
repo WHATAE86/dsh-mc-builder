@@ -12,4 +12,4 @@ __all__ = [
     "Grid", "canonical_state", "write_litematic", "read_litematic",
     "validate_litematic", "audit", "render", "shapes", "curves", "split",
 ]
-__version__ = "0.7.0"
+__version__ = "0.7.2"

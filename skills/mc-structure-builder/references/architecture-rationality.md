@@ -134,8 +134,10 @@ rubric = audit.aesthetic_rubric(g, scores, evidence, building_report=geo)
 每栋主建筑计算：
 - `rect_ratio` = footprint 面积 / 轴对齐外接矩形面积（footprint 为 bbox 内非空气柱的并集并填充内部空洞，所以十字/L/U/圆塔的墙圈能读成对应形状）；
 - `corners` = footprint 占据外接矩形 4 个角点的数量（0–4）；
-- **`boxy` 判定**：`(rect_ratio ≥ 0.90 且 corners ≥ 3)` 或 `rect_ratio ≥ 0.95` → `boxy_footprint`。纯长方体/几乎占满外接矩形的建筑直接 FAIL；L/U/T/十字/八角/切角/圆弧/带真实凸出体量的建筑可通过。
-- **`facade_depth`**：在 20%–80% 高度带内，量四个方向外墙最外缘坐标的变化范围；`< 2` → `flat_facade`（墙面没有 2–3 格凹凸）。
+- **footprint 提取**：bbox 内非空气柱先取**最大 4-连通分量**（自动排除 bbox 里混入的树、路灯、道路等周边装饰），再填内部空洞。
+- **`boxy` 判定**：`(rect_ratio ≥ 0.90 且 corners ≥ 3)` 或 `rect_ratio ≥ 0.97` → `boxy_footprint`。纯长方体/几乎占满外接矩形的建筑直接 FAIL；L/U/T/十字/八角/切角/圆弧/带真实凸出体量的建筑可通过。
+- **`boxy_core` 核心体量判定（防角塔/凸窗作弊）**：对 footprint 做形态学开运算（腐蚀+膨胀，方形结构半径 `r = min(12, max(3, round(0.18×外接矩形短边)))`，若结果太小则自动减小 r），把角塔、凸窗、小门廊等**窄小附属体量剥离**；若剩下的核心 footprint 仍近似纯矩形（`(core_rect_ratio≥0.95 且 core_corners≥3)` 或 `core_rect_ratio≥0.985`）→ `boxy_core` FAIL。也就是说：**长方形主体 + 四角圆塔/凸窗/小门廊不算去方盒化**，主体本身必须改成 L/U/T/十字/八角/切角/圆弧或带真实翼楼/半圆后殿的平面，屋顶/体量随之变化；正常 L/U/T/十字/八角/圆厅等核心形状经开运算后仍保持非矩形（实测核心矩形度 0.62–0.89），可以通过。
+- **`facade_depth` / `flat_wall`**：在 20%–80% 高度带内，对四个方向只量**墙面中段 60%（20%–80%）** 的外墙最外缘坐标变化范围（避免角塔/端部凸出把平墙的进深“刷高”）；`< 2` → `flat_facade`。另外量每面墙在该高度带内**最长连续同一外缘坐标的格数** `flat_wall_run`：**任一侧面连续 ≥ 40 格完全无进退** → `flat_wall` FAIL（正常 L/U 翼楼侧墙通常只有 18–26 格，不会误伤；47/70 格级的大白墙会被直接拦住）。超平墙面必须用壁柱/扶壁/凸窗/门廊/阳台/窗框/退台每隔 4–6 格做 2–3 格进深打破。
 - **`repetitive_building_shape`**：两栋主建筑的归一化 footprint（12×12）IoU ≥ 0.90 → 判定为同一方盒模板克隆，FAIL。
 - `main_buildings == 0`（没登记主建筑）也 FAIL；小棚屋/附属小构筑物可不登记，但每栋主要建筑必须登记。
 
@@ -147,6 +149,19 @@ rubric = audit.aesthetic_rubric(g, scores, evidence, building_report=geo)
 - 每栋主建筑至少换一种平面形态/屋顶形式，不要多栋共用同一矩形模板换色。
 
 **E8 交叉核对**：`aesthetic_rubric(..., building_report=geo)` 要求 `objective_ok`（主建筑 ≥1、boxy=0、flat_facade=0、repetitive_pairs=0）且自评不得与客观矛盾（如 boxy>0 却给 massing/silhouette ≥4，flat_facade>0 却给 facade_depth ≥4，repetitive>0 却给 originality_detail ≥4）；否则 E8 `ok=False`、`inconsistencies` 列出矛盾。闸门 G7 校验 E8 的 `objective` 数据，G8 校验 E9 数据（problems=0、boxy/flat/repetitive=0、buildings 非空）。
+
+## 4.6 建筑密度与数量审计（E10）：在允许范围内尽量做建筑
+
+场地饱满不能只靠草坪、广场、树木和几栋大房子。新增 `audit.building_density_audit(g, buildings, allowed_mask=None)`：
+- **可建陆地**：默认取所有“有非空气方块的列”（浮岛/山地自然形成陆地轮廓，不依赖单一 ground_y；也可传 `allowed_mask` (X,Z) 布尔掩码限定用户设想的可建范围，例如只允许环带）。用户结构硬约束优先。
+- **建筑占地率** `built_ratio` = 登记建筑的 footprint 并集 / 可建陆地面积，**目标 ≥ 0.30（推荐 ≥0.40）**；**主建筑数量** `building_count ≥ min_buildings`，`land_area<4000` 时最少 1 栋，否则 `max(3, round(land_area / 12000))`（约每 1.2 万格陆地至少 1 栋主建筑）。
+- 不达标报 `buildings_too_sparse` / `too_few_buildings`：在用户设想允许范围内继续增加**真实建筑体量**——配楼、殿堂、学院、工坊、仓房、民居、塔楼、门楼、亭阁、天文台、图书馆、商店、码头仓等，并让每栋形态不同（同时满足 E9）；不要只用空草坪/大广场/树林占满剩余土地。
+- 返回 `{ok, problems, land_area, built_area, built_ratio, target_built_ratio, shortfall_area, building_count, min_buildings, missing_buildings, density_per_10k, samples}`。闸门 G9 校验 E10 数据（ok、problems=0、built_ratio≥target、building_count≥min_buildings）。
+
+```python
+dens = audit.building_density_audit(g, buildings, allowed_mask=None)  # allowed_mask 可选
+ar.check("建筑密度与数量（允许范围内尽量做建筑）", dens["ok"], f"建筑占地率 {dens['built_ratio']:.1%}，主建筑 {dens['building_count']} 栋（至少 {dens['min_buildings']}）", data=dens, check_id="E10")
+```
 
 ## 5. 透视预览：像玩家一样看自己的建筑
 
@@ -173,8 +188,9 @@ render.render_perspective(g, "预览/透视_大厅.png", eye=(22.5, 6.7, 11.5), 
 | 大拱门底下两扇小门 | C8 `small_door_in_large_opening` | `shapes.double_door(count=开口宽度)` 或留空做敞开拱门/门廊，或上部填窗棂雕饰 |
 | 宽走廊配窄入口 | C8 `narrow_entrance` | 入口加宽到 ≥走廊宽-1，或改双开门/宽大拱门/敞开门廊（不要排一排小门） |
 | 入口藏在犄角旮旯没人看得见 | C8 `hidden_entrance_unmarked` | 角落入口保留也行：加灯/灯笼/旗帜/招牌/门廊台阶；最好主入口居中显眼 |
-| 火柴盒/长方形方盒房子反复出现 | E9 `boxy_footprint` / `flat_facade` / `repetitive_building_shape` | 每栋主建筑登记 bbox 跑 `building_audit`；改用 L/U/T/十字/八角/圆弧平面或加凸窗/角塔/门廊/半圆后殿/翼楼；立面加 2 格以上进深；多栋不要共用同一矩形模板 |
+| 火柴盒/长方形方盒房子反复出现、加角塔后仍显方正、大片平墙 | E9 `boxy_footprint` / `boxy_core` / `flat_facade` / `flat_wall` / `repetitive_building_shape` | 每栋主建筑登记 bbox 跑 `building_audit`；**主体核心**改用 L/U/T/十字/八角/圆弧平面或真实翼楼（不要只靠四角圆塔/凸窗给方盒贴装饰）；立面中段做 ≥2 格进深（壁柱/扶壁/窗框/门廊/阳台/退台）；多栋不要共用同一矩形模板 |
 | 5 扇以上单格门并排像栅栏 | C8 `door_row_overuse` | 宽大拱门/门廊改敞开（`gate="open"`）或铁栅/闸门（`gate="bars"`）或自定义宽大双开大门；门是可选的，由设计判断 |
+| 建筑太少、空地多只做草坪广场 | E10 `buildings_too_sparse` / `too_few_buildings` | 在用户设想允许范围内增加配楼/殿堂/学院/工坊/仓房/民居/塔楼/亭阁/天文台/图书馆/商店/码头仓等真实建筑，提高建筑占地率到 ≥30%（推荐 ≥40%）、主建筑数达 min_buildings；`allowed_mask` 可限定允许范围 |
 | 火柴盒房子、审美差 | E8/E9 | 按 design-guide 第 9/13/14 节与本文第 4.5 节：先过 E9 硬指标，再填 E8 并传 building_report；曲线体量、多样屋顶、立面线脚、材质配色、室内外陈设、场地融合 |
 | 门/床/高花/柱轴朝向错 | C5 | 用 `mcgen.shapes` 助手生成 |
 | 桌子/地面上方飘着方块、地毯、蜡烛 | B5 `floating_component` | 摆件放到桌面/地面/台面上；吊灯用灯笼或链条连到天花板；删除无支撑的漂浮装饰 |
@@ -201,9 +217,12 @@ ar.check("入口合理性", ent["problems"] == 0, f"...", data=ent, check_id="C8
 # E9 体量造型与重复度（确定性硬指标：主建筑非方盒、立面进深>=2、无克隆平面）
 geo = audit.building_audit(g, {"主殿": (20, 70, 5, 55, 30, 100), "图书馆": (80, 120, 5, 40, 30, 80)})
 ar.check("体量造型与重复度", geo["ok"], f"方盒={geo['boxy_buildings']} 平立面={geo['flat_facade_buildings']} 重复对={geo['repetitive_pairs']}", data=geo, check_id="E9")
+# E10 建筑密度与数量（允许范围内尽量做建筑）
+dens = audit.building_density_audit(g, buildings)  # 可传 allowed_mask 限定用户允许区域
+ar.check("建筑密度与数量", dens["ok"], f"占地率 {dens['built_ratio']:.1%} 主建筑 {dens['building_count']} 栋", data=dens, check_id="E10")
 # E8 审美评分表（10 维，每项 1-5 分 + 具体证据，均分>=4.0 单项>=3；必须传 building_report 交叉核对）
 rubric = audit.aesthetic_rubric(g, scores, evidence, building_report=geo)
 ar.check("审美评分表", rubric["ok"], f"均分 {rubric['average']} 最低 {rubric['min_score']} objective={rubric['objective_ok']}", data=rubric, check_id="E8")
 ```
 
-闸门默认必备编号：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8 E9`（有室内加 `C3`，有水/熔岩加 `D1`）；G7 校验 E8 分数/证据/objective 交叉核对，G8 校验 E9 几何指标。
+闸门默认必备编号：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8 E9 E10`（有室内加 `C3`，有水/熔岩加 `D1`）；G7 校验 E8 分数/证据/objective 交叉核对，G8 校验 E9 几何指标，G9 校验 E10 建筑占地率与数量。

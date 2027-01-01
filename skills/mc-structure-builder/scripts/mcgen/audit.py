@@ -1279,6 +1279,71 @@ def _resample_mask(mask: np.ndarray, n: int = 12) -> np.ndarray:
     return out
 
 
+def _binary_opening(mask: np.ndarray, r: int) -> np.ndarray:
+    """2-D morphological opening with a (2r+1) square structuring element (erode then dilate).
+
+    Strips narrow protrusions / corner towers / bay windows from a footprint mask while
+    keeping the main body shape (a rectangle stays a smaller rectangle, L/U/T/cross shapes
+    keep their shape class).
+    """
+    if r <= 0:
+        return mask.copy()
+    try:
+        from scipy import ndimage
+        st = np.ones((2 * r + 1, 2 * r + 1), dtype=bool)
+        return ndimage.binary_opening(mask, structure=st)
+    except Exception:  # noqa: BLE001 - numpy fallback
+        h, w = mask.shape
+
+        def shift(a: np.ndarray, dy: int, dx: int, fill: bool) -> np.ndarray:
+            out = np.full_like(a, fill)
+            ys0, ys1 = max(0, dy), min(h, h + dy)
+            xs0, xs1 = max(0, dx), min(w, w + dx)
+            if ys0 < ys1 and xs0 < xs1:
+                out[ys0:ys1, xs0:xs1] = a[ys0 - dy:ys1 - dy, xs0 - dx:xs1 - dx]
+            return out
+
+        er = mask.copy()
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                er &= shift(mask, dy, dx, False)
+        if not er.any():
+            return np.zeros_like(mask)
+        di = np.zeros_like(mask)
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                di |= shift(er, dy, dx, False)
+        return di
+
+
+def _largest_component_2d(mask: np.ndarray) -> np.ndarray:
+    """Largest 4-connected component of a 2-D boolean mask (pure python BFS)."""
+    from collections import deque
+    h, w = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    best = []
+    for z in range(h):
+        for x in range(w):
+            if not mask[z, x] or seen[z, x]:
+                continue
+            dq = deque([(z, x)])
+            seen[z, x] = True
+            comp = []
+            while dq:
+                cz, cx = dq.popleft()
+                comp.append((cz, cx))
+                for nz, nx in ((cz + 1, cx), (cz - 1, cx), (cz, cx + 1), (cz, cx - 1)):
+                    if 0 <= nz < h and 0 <= nx < w and mask[nz, nx] and not seen[nz, nx]:
+                        seen[nz, nx] = True
+                        dq.append((nz, nx))
+            if len(comp) > len(best):
+                best = comp
+    out = np.zeros_like(mask, dtype=bool)
+    for cz, cx in best:
+        out[cz, cx] = True
+    return out
+
+
 def building_audit(grid, buildings) -> dict:
     """E9 deterministic massing/shape audit: boxy footprints, flat facades, clone shapes.
 
@@ -1291,10 +1356,15 @@ def building_audit(grid, buildings) -> dict:
     reads as that shape. Metrics per building:
       * rect_ratio = footprint_area / axis_aligned_bbox_area
       * corners = how many of the 4 bbox corners the footprint occupies (0..4)
-      * boxy = (rect_ratio >= 0.90 and corners >= 3) or rect_ratio >= 0.95
+      * boxy_footprint = (rect_ratio >= 0.90 and corners >= 3) or rect_ratio >= 0.95
         (pure rectangle / nearly full rectangle -> "方盒子")
-      * facade_depth = max over N/S/E/W sides of (outermost wall coordinate range) within the
-        middle 20%-80% height band; flat_facade if < 2 (no 2-3 block facade relief)
+      * boxy_core: morphological opening (erode+dilate with square radius r ~= 18% of the
+        shorter bbox side, capped 2..12) strips narrow appendages (corner towers, bay windows,
+        small porches). If the remaining core mass is still a near-rectangle -> boxy_core.
+        This catches "rectangular main block + decorative corner towers" gaming.
+      * facade_depth = max over N/S/E/W sides of the middle-60% (20%..80%) outer-wall
+        coordinate range within the 20%-80% height band; corner towers/end caps cannot
+        inflate a flat wall. flat_facade if facade_depth < 2.
       * pairwise normalized-footprint IoU (12x12) -> repetitive_building_shape if >= 0.90
     Thresholds: boxy_buildings == 0, flat_facade_buildings == 0, repetitive_pairs == 0,
     and at least one registered building. ok == (problems == 0).
@@ -1349,7 +1419,9 @@ def building_audit(grid, buildings) -> dict:
             f_lo = f_hi = max(y0, min(y1, int(fy)))
         sub = grid.blocks[y0:y1 + 1, x0:x1 + 1, z0:z1 + 1] != 0
         fsub = grid.blocks[f_lo:f_hi + 1, x0:x1 + 1, z0:z1 + 1] != 0
-        cols = fsub.any(axis=0)                     # (X, Z)
+        cols_all = fsub.any(axis=0)                 # (X, Z)
+        # Isolate the building itself: ignore surrounding trees/lamps/paths captured by the bbox.
+        cols = _largest_component_2d(cols_all)
         if not cols.any():
             add("empty_building", f"{name}: 登记范围内没有方块", building=name)
             continue
@@ -1363,7 +1435,30 @@ def building_audit(grid, buildings) -> dict:
         rect_ratio = round(area / float(bbox_area), 4) if bbox_area else 0.0
         corners_set = {(fx0, fz0), (fx1, fz0), (fx0, fz1), (fx1, fz1)}
         corners = sum(1 for cx, cz in corners_set if filled[cx, cz])
-        boxy = area >= 16 and ((rect_ratio >= 0.90 and corners >= 3) or rect_ratio >= 0.95)
+        boxy_raw = area >= 16 and ((rect_ratio >= 0.90 and corners >= 3) or rect_ratio >= 0.97)
+        # ---- core mass: morphological opening strips narrow appendages (corner towers, bays, porches) ----
+        bw, bd = fx1 - fx0 + 1, fz1 - fz0 + 1
+        r0 = min(12, max(3, int(round(min(bw, bd) * 0.18))))
+        core = filled
+        core_r = 0
+        for r in range(r0, 1, -1):
+            cand = _binary_opening(filled, r)
+            if cand.any() and int(cand.sum()) >= 0.25 * area:
+                core = cand
+                core_r = r
+                break
+        cxs = np.flatnonzero(core.any(axis=1))
+        czs = np.flatnonzero(core.any(axis=0))
+        if cxs.size and czs.size:
+            cfx0, cfx1, cfz0, cfz1 = int(cxs[0]), int(cxs[-1]), int(czs[0]), int(czs[-1])
+            core_area = int(core.sum())
+            core_bbox = (cfx1 - cfx0 + 1) * (cfz1 - cfz0 + 1)
+            core_ratio = round(core_area / float(core_bbox), 4) if core_bbox else 0.0
+            core_corners = sum(1 for cx, cz in {(cfx0, cfz0), (cfx1, cfz0), (cfx0, cfz1), (cfx1, cfz1)} if core[cx, cz])
+            core_boxy = core_area >= 16 and ((core_ratio >= 0.95 and core_corners >= 3) or core_ratio >= 0.985)
+        else:
+            core_area = 0; core_ratio = 0.0; core_corners = 0; core_boxy = False
+        boxy = bool(boxy_raw or core_boxy)
         # facade depth: outermost wall coordinate range along each side in the 20%..80% height band
         h = y1 - y0 + 1
         band_lo = y0 + max(1, int(h * 0.2))
@@ -1372,27 +1467,54 @@ def building_audit(grid, buildings) -> dict:
         if band.shape[0] == 0:
             band = sub
         occ2 = band.any(axis=0)                     # (X, Z)
-        depths = []
-        # east / west: outermost x for each z column
-        for direction in (1, -1):
+        # Facade relief: per side, measure the middle 60% of the wall (20%..80% along the side)
+        # so corner towers/end caps cannot inflate the depth of an otherwise flat wall.
+        # Also measure the longest contiguous run of an identical outer-wall coordinate over
+        # the whole side (in blocks): >=40 blocks of uninterrupted flat wall plane reads as a
+        # massive "box wall" (normal L/U wing walls are typically 18-26 blocks).
+        depths = []           # [east, west, south, north] middle-60% outer-coordinate range
+        flat_runs = []        # longest equal-coordinate run length (in blocks) per side
+
+        def side_stats(values):
+            if not values:
+                return 0, 0, 0
+            n = len(values)
+            lo, hi = int(n * 0.2), max(int(n * 0.2) + 1, int(round(n * 0.8)))
+            seg = values[lo:hi]
+            if len(seg) < 2:
+                seg = values
+            best_run = 1
+            cur = 1
+            for a, b in zip(values, values[1:]):
+                if a == b:
+                    cur += 1
+                    best_run = max(best_run, cur)
+                else:
+                    cur = 1
+            return max(seg) - min(seg), best_run, best_run
+        for direction in (1, -1):  # east, west
             outer = []
             for zz in range(fz0, fz1 + 1):
                 col = np.flatnonzero(occ2[:, zz])
                 if col.size:
                     outer.append(int(col[-1]) if direction > 0 else int(col[0]))
-            if outer:
-                depths.append(max(outer) - min(outer))
-        # south / north: outermost z for each x row
-        for direction in (1, -1):
+            d, fr, _ = side_stats(outer)
+            depths.append(d)
+            flat_runs.append(fr)
+        for direction in (1, -1):  # south, north
             outer = []
             for xx in range(fx0, fx1 + 1):
                 row = np.flatnonzero(occ2[xx, :])
                 if row.size:
                     outer.append(int(row[-1]) if direction > 0 else int(row[0]))
-            if outer:
-                depths.append(max(outer) - min(outer))
+            d, fr, _ = side_stats(outer)
+            depths.append(d)
+            flat_runs.append(fr)
         facade_depth = max(depths) if depths else 0
+        facade_sides_deep = sum(1 for d in depths if d >= 2)
+        flat_wall_run = int(max(flat_runs)) if flat_runs else 0
         flat_facade = facade_depth < 2
+        flat_wall = flat_wall_run >= 40
         # roof height range over footprint columns
         top_y = []
         for xx in range(fx0, fx1 + 1):
@@ -1406,23 +1528,40 @@ def building_audit(grid, buildings) -> dict:
             "name": name, "box": [x0, x1, y0, y1, z0, z1],
             "footprint_area": area, "bbox_area": bbox_area,
             "rect_ratio": rect_ratio, "corners": corners, "boxy": bool(boxy),
-            "facade_depth": int(facade_depth), "flat_facade": bool(flat_facade),
+            "core_radius": core_r, "core_area": core_area, "core_rect_ratio": core_ratio,
+            "core_corners": core_corners, "core_boxy": bool(core_boxy),
+            "facade_depth": int(facade_depth), "facade_depths": [int(d) for d in depths],
+            "facade_sides_deep": int(facade_sides_deep), "flat_wall_run": flat_wall_run,
+            "flat_facade": bool(flat_facade), "flat_wall": bool(flat_wall),
             "height": int(h), "roof_height_range": int(roof_range),
         }
         # normalized footprint for similarity
         crop = filled[fx0:fx1 + 1, fz0:fz1 + 1]
         rec["_norm"] = _resample_mask(crop, 12)
         records.append(rec)
-        if boxy:
+        if boxy_raw:
             add("boxy_footprint",
                 f"主建筑「{name}」平面近似纯矩形/方盒（footprint {area} 格，矩形度 {rect_ratio:.2f}，bbox 四角占用 {corners}/4）："
                 "请改为 L/U/T/十字/八角/切角/圆弧平面，或增加真实的角塔、凸窗、门廊、半圆后殿、翼楼等凸出体量，不要只是长方体+坡顶",
                 building=name, rect_ratio=rect_ratio, corners=corners)
+        elif core_boxy:
+            add("boxy_core",
+                f"主建筑「{name}」核心体量仍是长方体：去掉窄小附属后（形态学开运算 r={core_r}），核心 footprint 仍近似纯矩形"
+                f"（core_rect_ratio={core_ratio:.2f}，core 四角占用 {core_corners}/4，核心 {core_area}/{area} 格）。"
+                "只在角上加圆塔/凸窗/门廊并不能改变“方盒主体”——主体本身必须改成 L/U/T/十字/八角/切角/圆弧/翼楼式平面，"
+                "并让屋顶/体量组合随之变化",
+                building=name, core_rect_ratio=core_ratio, core_corners=core_corners, core_radius=core_r)
         if flat_facade:
             add("flat_facade",
-                f"主建筑「{name}」立面进深仅 {facade_depth} 格（<2）：墙面对外几乎没有凹凸；"
+                f"主建筑「{name}」立面进深仅 {facade_depth} 格（<2，四面中段进深 {depths}）：墙面对外几乎没有凹凸；"
                 "请加 2–3 格进深的壁柱/扶壁、腰线檐口、窗框窗台、凸窗、门廊、阳台或退台，用 shapes.bay_window/stepped_terrace 等",
                 building=name, facade_depth=int(facade_depth))
+        if flat_wall:
+            add("flat_wall",
+                f"主建筑「{name}」存在超长连续平墙（四面最长连续同一外缘坐标为 {flat_runs} 格，最大 {flat_wall_run} 格 ≥ 40 格）："
+                "大面积无凹凸白墙是“方盒感”的主要来源；请沿墙做有节奏的 2–3 格进深处理——壁柱/扶壁/半木构架/凸窗/门廊/阳台/壁龛/窗框窗台，"
+                "每隔 4–6 格打破平墙，或把部分墙体退进做外廊/露台/退台",
+                building=name, flat_wall_run=flat_wall_run)
     pairs = []
     for i in range(len(records)):
         for j in range(i + 1, len(records)):
@@ -1439,7 +1578,7 @@ def building_audit(grid, buildings) -> dict:
     for rec in records:
         rec.pop("_norm", None)
     boxy_count = sum(1 for r in records if r["boxy"])
-    flat_count = sum(1 for r in records if r["flat_facade"])
+    flat_count = sum(1 for r in records if r["flat_facade"] or r.get("flat_wall"))
     return {
         "ok": problem_count == 0 and len(records) > 0,
         "main_buildings": len(records),
@@ -1451,6 +1590,120 @@ def building_audit(grid, buildings) -> dict:
         "samples": problems,
         "buildings": records,
         "pairs": pairs,
+    }
+
+
+def building_density_audit(grid, buildings, *, ground_y: int | None = None, allowed_mask=None,
+                           target_built_ratio: float = 0.30, area_per_building: int = 12000) -> dict:
+    """E10 building density/count audit: use the buildable land for BUILDINGS, not just lawns.
+
+    `buildings`: same registry format as building_audit (dict name->box or list of dicts).
+    Land is measured as the set of occupied columns (columns with any non-air block: island
+    footprint / terrain footprint, so hilly or floating islands work without picking a Y layer).
+    `allowed_mask`: optional bool (X,Z) mask restricting to the user-approved buildable area
+      (e.g. ring bands only); default = all occupied columns.
+    `ground_y`: accepted for backward compatibility / reporting only (land uses all columns).
+    Targets (within the allowed/user-approved area only):
+      * built_ratio = union of registered building footprints / allowed land area >= 0.30
+        (recommended >= 0.40) — buildings should occupy a substantial part of the land, not
+        just scattered pavilions among lawns/plazas/trees;
+      * building_count >= min_buildings, where min_buildings = 1 for tiny sites (<4000 land
+        columns) else max(3, round(land_area / area_per_building)) (about one main building
+        per 12,000 land columns).
+    Returns {ok, problems, ground_y, land_area, built_area, built_ratio, building_count,
+             min_buildings, target_built_ratio, shortfall_area, missing_buildings,
+             density_per_10k, samples}.
+    """
+    Y, X, Z = grid.blocks.shape
+    occ = grid.blocks != 0
+    if ground_y is None:
+        ground_y = int(np.argmax(occ.sum(axis=(1, 2))))
+    ground_y = int(ground_y)
+    occupied_cols = occ.any(axis=0)
+    if allowed_mask is not None:
+        allowed = np.asarray(allowed_mask, dtype=bool)
+        if allowed.shape != (X, Z):
+            raise ValueError("allowed_mask must have shape (X, Z)")
+        allowed = allowed & occupied_cols
+    else:
+        allowed = occupied_cols
+    land_area = int(allowed.sum())
+    items = []
+    if isinstance(buildings, dict):
+        for nm, box in buildings.items():
+            items.append({"name": str(nm), "box": box})
+    elif isinstance(buildings, list):
+        for it in buildings:
+            if isinstance(it, dict) and "box" in it:
+                items.append(dict(it))
+    built_mask = np.zeros((X, Z), dtype=bool)
+    for it in items:
+        box = it.get("box")
+        if not box or len(box) != 6:
+            continue
+        bx0, bx1, by0, by1, bz0, bz1 = (int(v) for v in box)
+        x0, x1 = sorted((max(0, bx0), min(X - 1, bx1)))
+        y0, y1 = sorted((max(0, by0), min(Y - 1, by1)))
+        z0, z1 = sorted((max(0, bz0), min(Z - 1, bz1)))
+        if x0 > x1 or y0 > y1 or z0 > z1:
+            continue
+        fy = it.get("footprint_y")
+        if fy is None:
+            f_lo, f_hi = y0, y1
+        elif isinstance(fy, (list, tuple)):
+            f_lo, f_hi = sorted((max(y0, int(fy[0])), min(y1, int(fy[1]))))
+        else:
+            f_lo = f_hi = max(y0, min(y1, int(fy)))
+        cols = (grid.blocks[f_lo:f_hi + 1, x0:x1 + 1, z0:z1 + 1] != 0).any(axis=0)
+        cols = _largest_component_2d(cols)
+        if not cols.any():
+            continue
+        filled = _fill_holes_2d(cols)
+        xs = np.flatnonzero(filled.any(axis=1))
+        zs = np.flatnonzero(filled.any(axis=0))
+        fx0, fx1, fz0, fz1 = int(xs[0]), int(xs[-1]), int(zs[0]), int(zs[-1])
+        sub = filled[fx0:fx1 + 1, fz0:fz1 + 1]
+        target = built_mask[x0 + fx0:x0 + fx1 + 1, z0 + fz0:z0 + fz1 + 1]
+        target |= sub
+    built_area = int((built_mask & allowed).sum())
+    building_count = len(items)
+    if land_area < 4000:
+        min_buildings = 1
+    else:
+        min_buildings = max(3, int(round(land_area / float(area_per_building))))
+    built_ratio = round(built_area / float(land_area), 4) if land_area else 0.0
+    shortfall = max(0, int(np.ceil(target_built_ratio * land_area)) - built_area)
+    missing_buildings = max(0, min_buildings - building_count)
+    density_per_10k = round(building_count / (land_area / 10000.0), 2) if land_area else 0.0
+    ok = land_area > 0 and built_ratio >= target_built_ratio and building_count >= min_buildings
+    samples = []
+    if land_area <= 0:
+        samples.append({"kind": "no_land", "detail": "未找到可建陆地/允许区域：请检查 ground_y 或 allowed_mask"})
+    if built_ratio < target_built_ratio:
+        samples.append({"kind": "buildings_too_sparse",
+                        "detail": (f"建筑占地率仅 {built_ratio:.1%}（建筑 footprint {built_area} 格 / 可建陆地 {land_area} 格），"
+                                   f"低于目标 {target_built_ratio:.0%}：在用户设想允许范围内继续增加建筑体量（至少还需约 {shortfall} 格建筑 footprint）——"
+                                   "配楼、殿堂、学院、工坊、仓房、民居、塔楼、门楼、亭阁、天文台、图书馆、商店、码头仓等，"
+                                   "不要只用草坪/广场/树木填满空地")})
+    if building_count < min_buildings:
+        samples.append({"kind": "too_few_buildings",
+                        "detail": (f"登记主建筑只有 {building_count} 栋，按可建陆地 {land_area} 格应至少 {min_buildings} 栋"
+                                   f"（约每 {area_per_building} 格陆地 1 栋主建筑）：在用户设想允许范围内多布置几栋不同功能/形态的真实建筑，"
+                                   "形成完整聚落/学院/城镇，而不是几栋大房子配大片园林")})
+    return {
+        "ok": bool(ok),
+        "problems": len(samples),
+        "ground_y": ground_y,
+        "land_area": land_area,
+        "built_area": built_area,
+        "built_ratio": built_ratio,
+        "target_built_ratio": target_built_ratio,
+        "shortfall_area": shortfall,
+        "building_count": building_count,
+        "min_buildings": min_buildings,
+        "missing_buildings": missing_buildings,
+        "density_per_10k": density_per_10k,
+        "samples": samples,
     }
 
 

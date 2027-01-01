@@ -125,10 +125,23 @@ audit.building_audit(g, buildings) -> {
 # E9 体量造型与重复度确定性审计：buildings = {名称: (x0,x1,y0,y1,z0,z1)} 或
 # [{"name":..., "box":(...), "footprint_y":(lo,hi)|int}]。bbox 紧贴该建筑自身（y0 取建筑自己的
 # 地基/地板层，不含周围地形/广场/草坪；否则 footprint 会包含地面变矩形）。footprint 为 bbox 内
-# 非空气柱并集并填洞：rect_ratio=面积/外接矩形面积；corners=占外接矩形 4 角数量；
-# boxy_footprint：面积>=16 且 ((rect_ratio>=0.90 且 corners>=3) 或 rect_ratio>=0.95)；
-# flat_facade：20%–80% 高度带四面外墙最外缘坐标变化范围 max<2；
+# footprint：bbox 内非空气柱取最大 4-连通分量（排除周边树/路灯/道路）再填洞；rect_ratio=面积/外接矩形面积；
+# corners=占外接矩形 4 角数量；
+# boxy_footprint：面积>=16 且 ((rect_ratio>=0.90 且 corners>=3) 或 rect_ratio>=0.97)；
+# boxy_core：形态学开运算（r=min(12,max(3,round(0.18*外接矩形短边)))，结果过小则降 r）剥离角塔/凸窗/小门廊后，
+#             核心 footprint 仍满足 (core_rect_ratio>=0.95 且 core_corners>=3) 或 core_rect_ratio>=0.985；
+#             返回 core_radius/core_area/core_rect_ratio/core_corners/core_boxy；boxy = boxy_footprint or boxy_core；
+# flat_facade：20%–80% 高度带内四面墙【中段 60% (20%..80%)】外墙最外缘坐标变化范围 max<2（facade_depths）；
+# flat_wall：每面墙在该高度带内最长连续同一外缘坐标 >=40 格（flat_wall_run）→ 超长平直大墙面，方盒感主要来源；
+#             返回 flat_wall_run/flat_wall；flat_facade_buildings 统计 flat_facade 或 flat_wall；
 # repetitive_building_shape：两栋归一化 footprint(12x12) IoU>=0.90。
+#
+# audit.building_density_audit(g, buildings, allowed_mask=None) -> {
+#   "ok","problems","ground_y","land_area","built_area","built_ratio","target_built_ratio",
+#   "shortfall_area","building_count","min_buildings","missing_buildings","density_per_10k","samples" }
+# E10 建筑密度与数量：可建陆地默认=所有有非空气方块的列（浮岛/山地按实际占用列；allowed_mask (X,Z) 可限定用户允许范围）；
+# 建筑 footprint 并集 / 可建陆地 >= 0.30（推荐 0.40）；主建筑数 >= min_buildings（land<4000 时 1，否则 max(3,round(land/12000))）。
+# 不达标报 buildings_too_sparse / too_few_buildings：在用户允许范围内继续增加真实建筑（不要只用草坪/广场/树占满）。
 # ok 要求 problems==0 且至少登记 1 栋主建筑。
 
 audit.aesthetic_rubric(g, scores, evidence, *, building_report=None, min_score=3, min_average=4.0) -> {
@@ -306,7 +319,7 @@ python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litemati
   --out out/交付审查报告.json [--require C1,C2] [--no-interior]
 ```
 
-闸门 G1–G8：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8`、`E9` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）以及 objective 交叉核对（main_buildings≥1、boxy/flat/repetitive=0、objective_ok=true、inconsistencies 为空）；G8 核对 E9 几何审计数据（ok=true、problems=0、main_buildings≥1、boxy/flat/repetitive=0、buildings 非空）。退出码 0 = PASS。
+闸门 G1–G9：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8`、`E9`、`E10` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）以及 objective 交叉核对（main_buildings≥1、boxy/flat/repetitive=0、objective_ok=true、inconsistencies 为空）；G8 核对 E9 几何审计数据（ok=true、problems=0、main_buildings≥1、boxy/flat/repetitive=0、buildings 非空）；G9 核对 E10 数据（ok=true、problems=0、built_ratio≥target、building_count≥min_buildings、land/built area>0）。退出码 0 = PASS。
 
 ## 轻量风格记忆（`scripts/style_memory.py`）
 
