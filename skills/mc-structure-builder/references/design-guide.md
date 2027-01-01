@@ -215,7 +215,7 @@ for dx, dz in curves.disc_offsets(5):
 
 - **大拱门不能塞小门（含大拱窗/玻璃彩窗）**：拱门/开口/大拱窗宽 ≥ 门宽+2 或门比开口窄却明显更矮时（C8 `small_door_in_large_opening`），应做同宽大门（`shapes.grand_entrance(center=..., width=..., height=..., gate="doors"|"bars"|"open", frame_base=...)` 或 `shapes.double_door(count=开口宽度)`）、敞开拱门/门廊，或在拱上部加窗棂/拱心石/雕饰/彩窗。宽门占满开口宽度时，上方可留高气窗/拱心装饰。
 - **门必须居中**：门洞中心要与所在拱门/大开口/大拱窗中心对齐（偏差 ≤0.75 格，C8 `door_misaligned_with_opening`）；用 `shapes.grand_entrance(g, center=墙面几何中心, ...)` 一步居中生成，或先算好中心再放门。偶数宽门配整数中心、奇数宽配半整数中心。
-- **门要好看大气**：按“怎么好看怎么来”选择大门/高门/双开门/多扇门/铁栅门/拱门/门廊，与建筑风格、立面比例、材质统一；不要机械地到处塞 2 格小门。
+- **门要好看大气、门是可选的**：按“怎么好看怎么来”选择敞开拱门/门廊（无门，宽大入口优先）、铁栅/闸门、双开门、宽大自定义大门；门不是必须的，由你根据建筑用途与风格判断。**不要在同一门洞并排 ≥5 扇单格门**（像栅栏/柜门，C8 `door_row_overuse`）；`shapes.grand_entrance` 宽门默认 `gate="auto"` → open（无门），想要门明确传 `gate="doors"`（建议宽 2–3）或 `"bars"`。不要机械地到处塞 2 格小门，也不要机械排门。
 - **入口与走廊同宽**：门宽 ≥ 走廊宽-1；主走廊净宽 ≥3（推荐 4）、净高 ≥3；主入口 ≥2 格宽，公共建筑建议 ≥3 或做大门。不要 4 格宽走廊配 1 格小门（C8 `narrow_entrance`）。
 - **入口要显眼**：主入口放主立面中轴/主路尽头，门前有 ≥3 格直线可视空间、台阶/门廊/灯/旗帜；角落入口允许，但必须加灯（灯笼/火把/海晶灯等）、旗帜、招牌、台阶或门廊（C8 `hidden_entrance_unmarked`）。
 - 门必须 2 高、上下成对同 facing/hinge/open、下方有实体地板；双开门用 `shapes.double_door`。
@@ -229,8 +229,16 @@ for dx, dz in curves.disc_offsets(5):
 - 玩家 1×1.8：站立需支撑上方 2 格可通行；门洞 ≥2 高；主走廊净高 ≥3、净宽 ≥3（推荐 4）；家具靠墙/成组，不堵门、楼梯口、走廊；楼梯口前后留 ≥2×2 空地。
 - 每层主要房间从室外主入口可达（C3 空气连通 + C6 玩家尺度可达，`unreached=0`）。
 
+### 15.3.1 确定性去方盒化硬指标（E9）
+
+自评容易“自我感觉良好”，所以每栋主要建筑必须登记并跑 `audit.building_audit(g, buildings)`：
+- `buildings = {"主殿": (x0,x1,y0,y1,z0,z1), ...}`，bbox 紧贴该建筑自身；`y0` 取建筑自己的地基/地板层，**不要把周围地形/广场/草坪包进 bbox**（否则 footprint 会变成整块矩形）；必要时传 `footprint_y=(lo,hi)` 指定只统计某个高度区间的平面。
+- 逐栋计算：`rect_ratio`（footprint 面积 / 外接矩形面积，footprint 会填内部空洞）、`corners`（占外接矩形 4 角数量）、`boxy`（`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.95`）、`facade_depth`（20%–80% 高度带四面外墙最外缘坐标变化范围，`<2` 判 `flat_facade`）、与其他主建筑的归一化 footprint IoU（`≥0.90` 判 `repetitive_building_shape` 克隆模板）。
+- 硬阈值：`main_buildings≥1`、`boxy_buildings=0`、`flat_facade_buildings=0`、`repetitive_pairs=0`。纯长方体/几乎占满外接矩形的建筑直接 FAIL；L/U/T/十字/八角/切角/圆弧/带真实凸出体量（凸窗、角塔、门廊、半圆后殿、翼楼）可通过。
+- 工具：`curves.l_shape_offsets / u_shape_offsets / t_shape_offsets / cross_offsets / octagon_offsets / rect_offsets` 生成平面偏移；`shapes.footprint_floor / footprint_walls` 生成地板与外墙；`shapes.gable_roof / hip_roof`、`curves.cylinder/cone_roof/dome/layered_dome` 生成多样屋顶；`shapes.bay_window` 凸窗、`shapes.stepped_terrace` 退台增加立面进深。
+
 ### 15.4 审美量化（E8）与透视自查
 
-- 不同 AI 审美不一，用统一 **10 维评分表**（`audit.aesthetic_rubric`）：`silhouette / massing / facade_depth / roof_artistry / material_color / window_rhythm / interior_richness / site_integration / circulation_clarity / originality_detail`，每项 1–5 分并写**具体证据**（方块/函数/位置/数量/改进前后），**单项 ≥3、均分 ≥4.0**；闸门 G7 独立核对。
-- **两轮迭代法**：第一轮把 C6/C7/C8 合理性修到 0；第二轮看 E8 最低的 2 项做具体改造（曲线体量/屋顶/立面线脚/材质配色/室内陈设/场地融合），重跑全链并更新 E8 证据。
+- 不同 AI 审美不一，用统一 **10 维评分表**（`audit.aesthetic_rubric(g, scores, evidence, building_report=geo)`）：`silhouette / massing / facade_depth / roof_artistry / material_color / window_rhythm / interior_richness / site_integration / circulation_clarity / originality_detail`，每项 1–5 分并写**具体证据**（方块/函数/位置/数量/改进前后），**单项 ≥3、均分 ≥4.0**；必须传入 E9 的 `building_report` 做**客观交叉核对**（boxy/flat/repetitive 不为 0 时 E8 不通过，且自评高分与客观矛盾会被判不一致）；闸门 G7 核对分数/证据/objective，G8 核对 E9 数据。
+- **两轮迭代法**：第一轮把 B5/C6/C7/C8 与 E9 硬指标修到 0；第二轮看 E8 最低的 2 项做具体改造（曲线体量/屋顶/立面线脚/材质配色/室内陈设/场地融合），重跑全链并更新 E8 证据与 building_report。
 - **透视预览**：用 `render.render_perspective(g, out, eye=..., target=..., width=640, height=400)` 渲染至少 3 张入口/楼梯/大厅（或走廊）的玩家视角近似图，用 `read_image` 亲自看：楼梯是不是真台阶、净空够不够、门/拱比例、入口显眼度、走廊连续性、室内空旷/拥挤；发现问题立即返工。

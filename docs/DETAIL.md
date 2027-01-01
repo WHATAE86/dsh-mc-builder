@@ -63,7 +63,10 @@
 - **玩家尺度可达**：新增 `C6 玩家尺度可达性`（`audit.walkability_audit`），按 Minecraft 玩家 1×1.8 建模（支撑上方 2 格净空；0.5 台阶可上、可跳 1 格、可下 3 格；门视为可开启；栅栏/墙/玻璃板阻挡），验证从室外入口经门、室内、真楼梯到各层主要房间全部可达（`unreached=0`）。
 - **审美量化**：新增 `E8 审美评分表`（`audit.aesthetic_rubric`），10 维（轮廓/体量/立面进深/屋顶艺术/材质配色/窗与母题/室内陈设/场地融合/通行合理性/原创细节）各打 1–5 分并写具体证据，单项 ≥3、均分 ≥4.0；闸门新增 G7 独立核对分数与证据。预设与技能要求两轮迭代：先修合理性（C6/C7/C8）再挑 E8 最低 2 项提升。
 - **透视预览**：新增 `render.render_perspective`（体素光线步进，近似配色），生成入口/楼梯/大厅的玩家视角图，用 `read_image` 亲自查看楼梯是否真台阶、净空、门/拱比例、入口显眼度、走廊连续性与室内空旷感。详见 `references/architecture-rationality.md`。
-- **闸门默认必备编号更新为**：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8`（有室内加 `C3`，有水/熔岩加 `D1`）。
+- **E9 确定性去方盒化审计**：新增 `audit.building_audit(g, buildings)`——项目登记每栋主建筑 bbox（紧贴建筑自身，y0 为建筑地基/地板层，不含地形/广场；必要时 `footprint_y`），自动计算 footprint 矩形度（rect_ratio）与四角占用（corners），`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.95` 判 `boxy_footprint`；20%–80% 高度带四面外墙最外缘坐标变化 <2 格判 `flat_facade`；两栋主建筑归一化 footprint（12×12）IoU≥0.90 判 `repetitive_building_shape` 克隆模板。阈值：main_buildings≥1、boxy/flat/repetitive 全为 0。E8 必须传入 `building_report=geo` 做客观交叉核对：objective 不通过或自评与客观矛盾（如 boxy>0 却给 massing≥4）则 E8 不通过；闸门 G7 校验 E8 分数/证据/objective，G8 校验 E9 数据。
+- **非矩形建筑助手**：`curves.l_shape_offsets / u_shape_offsets / t_shape_offsets / cross_offsets / octagon_offsets / rect_offsets`；`shapes.footprint_floor / footprint_walls`（按平面生成地板/墙）、`gable_roof / hip_roof`（双坡/四坡屋顶）、`bay_window`（凸窗）、`stepped_terrace`（退台）；配合已有 `curves.cylinder/cone_roof/dome/layered_dome`。
+- **门完全可选**：`shapes.grand_entrance` 的 `gate="auto"` 对宽门（width>2）默认 **open（敞开拱门/门廊，不放门）**，窄门(width≤2)默认双开门；也可显式 `"doors"`（建议宽 2–4）/`"bars"`（铁栅/闸门）/`"open"`。C8 新增 `door_row_overuse`：同一门洞并排 ≥5 扇单格门像栅栏/柜门，判不合格；C8 不要求必须有门，门由 AI 按用途与风格判断“怎么好看怎么来”。
+- **闸门默认必备编号更新为**：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8 E9`（有室内加 `C3`，有水/熔岩加 `D1`）；G1–G8（新增 G8 校验 E9，G7 增加 E8 objective 交叉核对）。
 
 ## 大型结构分区（多个投影文件）
 
@@ -89,7 +92,7 @@
 1. **独立格式校验**（`validate_litematic.py`）：重新解析磁盘字节流，核对 DataVersion、Litematica v7.1、尺寸、调色板、位流与方块计数。
 2. **结构审计**（`mcgen.audit`，项目 `审计报告.json`）：必带编号 `A1` 格式、`B1` 基础落地（悬空列=0）、`B3` 屋顶/主要水平体量支承（缺口=0）、`B5` 悬空/游离装饰与连通性（`attachment_audit` problems=0）、`C5` 朝向与配对一致性（`orientation_audit` problems=0）、`C6` 玩家尺度可达性（`walkability_audit` unreached=0）、`C7` 楼梯真实性（`stair_audit` problems=0，禁止实心假楼梯）、`C8` 入口比例/连续性/显眼度（`entrance_audit` problems=0）、`E5` 精美度打磨、`E6` 原创声明与参考来源、`E7` 场地饱满度（`coverage_audit`）、`E8` 审美评分表（`aesthetic_rubric`，10 维 1–5 分 + 证据，单项 ≥3 均分 ≥4.0）；有室内必须 `C3` 可达；有门 `C1` 贯通、有楼梯 `C2` 净空；有水/熔岩 `D1` 泄漏=0（`fluid_containment_audit`）；预览 `E3`。每项都要有量化证据。
 3. **预览自查**：生成并亲自查看 `预览/` 下的中文命名 PNG（立面/剖面/俯视 + 至少 3 张 `render.render_perspective` 玩家视角透视：入口/楼梯/大厅或走廊；近似配色，不是游戏截图）；未知方块渲染为品红时需补色；重点看楼梯是否真台阶可走、净空、门/拱比例、入口显眼度与走廊连续性。
-4. **交付审查闸门**（`review_gate.py`）：自动核对格式、审计全部通过、审计 `sha256` 等于最终文件、必备编号已 PASS（默认 `A1/B1/B3/B5/C5/C6/C7/C8/E5/E6/E7/E8`，有室内加 `C3`，有水/熔岩加 `D1`）、G7 核对 E8 评分表（十维齐全、各 1–5 分、证据非空、单项 ≥3、均分 ≥4.0）、预览存在；输出 `交付审查报告.json` 且 PASS 才允许交付。
+4. **交付审查闸门**（`review_gate.py`）：自动核对格式、审计全部通过、审计 `sha256` 等于最终文件、必备编号已 PASS（默认 `A1/B1/B3/B5/C5/C6/C7/C8/E5/E6/E7/E8/E9`，有室内加 `C3`，有水/熔岩加 `D1`）、G7 核对 E8 评分表（十维齐全、各 1–5 分、证据非空、单项 ≥3、均分 ≥4.0）与 objective 交叉核对；G8 核对 E9（ok、problems=0、main_buildings≥1、boxy/flat/repetitive=0、buildings 非空）、预览存在；输出 `交付审查报告.json` 且 PASS 才允许交付。
 
 ## 内置技能 `mc-structure-builder`
 
@@ -101,7 +104,7 @@
 - `references/litematic-format.md`：`.litematic` v7.1 的 NBT 字段、位打包、调色板与版本规则。
 - `references/quality-checklist.md`：严格验收清单、检查编号与交付闸门要求。
 - `references/mcgen-api.md`：工具库 API（含流体围护、base 计数、扩充配色、风格记忆）。
-- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含悬空/连通性 B5、朝向 C5、玩家尺度可达 C6、楼梯真实性 C7、入口比例/对齐 C8、覆盖率 E7、审美评分表 E8、语汇统计 design_metrics）、朝向/建筑助手 `shapes`（含 staircase/archway/double_door/grand_entrance）、曲线造型助手 `curves`、分区助手 `split`、透视渲染 `render_perspective`。
+- `scripts/mcgen/`：体素网格、`.litematic` 写出/读取/独立校验、离线渲染、结构审计原语（含悬空/连通性 B5、朝向 C5、玩家尺度可达 C6、楼梯真实性 C7、入口比例/对齐 C8、体量造型/重复度 E9、覆盖率 E7、审美评分表 E8 与 objective 交叉核对、语汇统计 design_metrics）、朝向/建筑助手 `shapes`（含 staircase/archway/double_door/grand_entrance/footprint_floor/footprint_walls/gable_roof/hip_roof/bay_window/stepped_terrace）、曲线造型助手 `curves`、分区助手 `split`、透视渲染 `render_perspective`。
 - `scripts/style_memory.py`、`scripts/split_litematic.py`、`scripts/review_gate.py`、`scripts/validate_litematic.py`、`scripts/example_house.py`、`scripts/scaffold.py`。
 
 ## 中文命名

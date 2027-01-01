@@ -25,9 +25,9 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 
-DEFAULT_REQUIRED = ("A1", "B1", "B3", "B5", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8")
+DEFAULT_REQUIRED = ("A1", "B1", "B3", "B5", "C5", "C6", "C7", "C8", "E5", "E6", "E7", "E8", "E9")
 # format, support, roof support, no floating decorations, orientation, walkability, stair realism, entrances,
-# polish, originality, density, aesthetic rubric
+# polish, originality, density, aesthetic rubric, deterministic massing/shape audit
 
 
 def parse_size(text: str):
@@ -144,9 +144,51 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
                 rubric_fail.append(f"min score {min(vals)} < 3")
             if avg < 4.0:
                 rubric_fail.append(f"average {avg:.2f} < 4.0")
+        obj = e8_data.get("objective") if isinstance(e8_data.get("objective"), dict) else None
+        if not isinstance(obj, dict) or obj.get("missing"):
+            rubric_fail.append("E8 objective missing (必须传入 building_report 做客观交叉核对)")
+        else:
+            if not obj.get("ok"):
+                rubric_fail.append("E8 objective.ok is not true")
+            if int(obj.get("main_buildings", 0)) < 1:
+                rubric_fail.append("E8 objective.main_buildings < 1")
+            if int(obj.get("boxy_buildings", 0)) != 0:
+                rubric_fail.append(f"E8 objective boxy_buildings={obj.get('boxy_buildings')} != 0")
+            if int(obj.get("flat_facade_buildings", 0)) != 0:
+                rubric_fail.append(f"E8 objective flat_facade_buildings={obj.get('flat_facade_buildings')} != 0")
+            if int(obj.get("repetitive_pairs", 0)) != 0:
+                rubric_fail.append(f"E8 objective repetitive_pairs={obj.get('repetitive_pairs')} != 0")
+        if e8_data.get("objective_ok") is not True:
+            rubric_fail.append("E8 objective_ok is not true")
+        inc = e8_data.get("inconsistencies")
+        if isinstance(inc, list) and inc:
+            rubric_fail.append("E8 inconsistent: " + "; ".join(str(x) for x in inc[:3]))
     gate("G7_aesthetic_rubric", not rubric_fail,
-         "E8: 10 dimensions scored with evidence, min>=3, average>=4.0" if not rubric_fail
+         "E8: 10 dimensions scored with evidence, min>=3, average>=4.0; objective cross-check passed" if not rubric_fail
          else "; ".join(rubric_fail[:8]))
+
+    # G8 deterministic massing/shape audit (E9): must be present with real non-boxy metrics
+    geo_fail = []
+    e9_entry = next((c for c in checks_list if isinstance(c, dict) and str(c.get("id")) == "E9"), None)
+    e9_data = e9_entry.get("data") if isinstance(e9_entry, dict) else None
+    if not isinstance(e9_data, dict):
+        geo_fail.append("E9 data missing")
+    else:
+        if e9_data.get("ok") is not True or int(e9_data.get("problems", 1)) != 0:
+            geo_fail.append(f"E9 problems={e9_data.get('problems')} (must be 0)")
+        if int(e9_data.get("main_buildings", 0)) < 1:
+            geo_fail.append("E9 main_buildings < 1 (no buildings registered)")
+        if int(e9_data.get("boxy_buildings", 0)) != 0:
+            geo_fail.append(f"E9 boxy_buildings={e9_data.get('boxy_buildings')} != 0")
+        if int(e9_data.get("flat_facade_buildings", 0)) != 0:
+            geo_fail.append(f"E9 flat_facade_buildings={e9_data.get('flat_facade_buildings')} != 0")
+        if int(e9_data.get("repetitive_pairs", 0)) != 0:
+            geo_fail.append(f"E9 repetitive_pairs={e9_data.get('repetitive_pairs')} != 0")
+        if not isinstance(e9_data.get("buildings"), list) or not e9_data.get("buildings"):
+            geo_fail.append("E9 buildings list missing")
+    gate("G8_geometry_audit", not geo_fail,
+         "E9: registered main buildings are non-boxy, facades have >=2 depth, no clone shapes" if not geo_fail
+         else "; ".join(geo_fail[:8]))
 
     report = {
         "title": "交付审查报告",
@@ -159,6 +201,7 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
         "water_present": water_present,
         "fluid_present": fluid_present,
         "aesthetic_rubric_ok": not rubric_fail,
+        "geometry_audit_ok": not geo_fail,
         "interior_required": not no_interior,
         "preview_files": previews,
         "audit_report": str(audit_p),

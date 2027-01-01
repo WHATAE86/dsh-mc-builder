@@ -45,7 +45,7 @@ B1 判定：体量 mask 某列最低非空气格为 y0；若 y0=0 或 `solid[y0-
 | C5 | 朝向与配对一致性 | **必须项**。`audit.orientation_audit(g)`：`problems == 0`。检查每块楼梯的状态完整且 `facing` 与几何一致（bottom：facing 同层或上一层有实体/楼梯/平台；top：镜像判据）；门 lower/upper 在 y/y+1 成对且 facing/hinge/open/powered/waterlogged 一致；床 foot/head 沿 facing 相邻同朝向；两格高花 lower/upper 上下成对。阈值：`problems = 0`；故意装饰朝向用 `allow=[...]` 列明并在 detail 说明。 |
 | C6 | 玩家尺度可达性 | **必须项**。`audit.walkability_audit(g, seeds=[室外主入口脚部坐标...], targets=[各层/各主要房间脚部坐标...])`：按 Minecraft 玩家 1×1.8 建模（支撑上方需 2 格可通行；0.5 台阶可直接上，可跳 1 格、下 3 格；门视为可开启；栅栏/墙/玻璃板/熔岩阻挡）。阈值：`unreached == 0` 且 `seeds_used > 0`。种子与目标要覆盖：主入口→门厅→各层楼梯顶→二层/上层主要房间（有多层时必须验证能经楼梯上楼）。可加 `region=` 限定主通行区域以控耗时。 |
 | C7 | 楼梯真实性 | **必须项**。`audit.stair_audit(g)`：检查每块楼梯下方有支撑（梯梁/楼板，`stair_unsupported`）、上方 2 格净空（`stair_headroom`）、顶层同层平台（`stair_no_landing`）、底层可站立地面（`stair_no_approach`）、净宽（1 格 `stair_too_narrow` 为问题，2 格为警告；主楼梯建议 ≥3）；并检测顶盖下的**实心阶梯状楔形假楼梯**（`solid_wedge_stair`）。阈值：`problems == 0`；仅非通行装饰台地/看台/屋顶造型可用 `allow_solid_wedges=[(x0,x1,y0,y1,z0,z1), ...]` 显式登记并在 detail 说明理由。 |
-| C8 | 入口比例、对齐、连续性与显眼度 | **必须项**。`audit.entrance_audit(g)`：对每组门检查——大拱门/大开口/大拱窗（含玻璃填充）下只塞小门（`small_door_in_large_opening`：开口宽 ≥ 门宽+2，或门比开口窄却明显更矮）；门中心与所在拱门/大开口/拱窗中心偏移 >0.75 格（`door_misaligned_with_opening`）；宽走廊配窄入口（`narrow_entrance`，门宽 < 走廊宽-1，走廊宽 2..8 时）；暗角入口无任何灯/旗帜/招牌标识（`hidden_entrance_unmarked`，两侧最小直线可视 <3 格且 3 格内无标识）；入口被堵（`entrance_blocked`）；门悬空（`door_floating`）。阈值：`problems == 0`；纯装饰门用 `allow=[(x,y,z)...]` 跳过。宽门占满开口宽度时允许上方留高气窗/拱心装饰。 |
+| C8 | 入口比例、对齐、连续性、显眼度与门的选择 | **必须项**。`audit.entrance_audit(g)`：大拱门/大开口/大拱窗（含玻璃填充）下只塞小门（`small_door_in_large_opening`：开口宽 ≥ 门宽+2，或门比开口窄却明显更矮）；门中心与所在拱门/大开口/拱窗中心偏移 >0.75 格（`door_misaligned_with_opening`）；同一门洞并排 ≥5 扇单格门像栅栏/柜门（`door_row_overuse`，门是可选的，宽大拱门/门廊优先敞开/铁栅闸门/自定义大门）；宽走廊配窄入口（`narrow_entrance`）；暗角入口无任何灯/旗帜/招牌标识（`hidden_entrance_unmarked`）；入口被堵（`entrance_blocked`）；门悬空（`door_floating`）。阈值：`problems == 0`；纯装饰门用 `allow=[(x,y,z)...]` 跳过。**不要求必须有门**；宽门占满开口宽度时允许上方留高气窗/拱心装饰。 |
 
 ### D. 流体类（`fluid_containment_audit` / `water_containment_audit`）
 
@@ -66,7 +66,8 @@ B1 判定：体量 mask 某列最低非空气格为 y0；若 y0=0 或 `solid[y0-
 | E5 | 精美度打磨、去方盒化、艺术与场地融合 | **必须项**。按 `design-guide.md` 第 9、13、14 节逐项自查并记录：至少完成一轮“看预览→找粗糙处→改进→重跑全链”的打磨；detail 写明打磨前后改了什么（轮廓层次/体量主次/立面进深/材质配色/装饰母题/灯光/室内/园林），**必须列出去方盒化措施**（平面变化/屋顶形式 ≥2 种/立面线脚/曲线造型用的 `curves` 函数与体量/每个主要建筑 ≥2–3 个非方盒特征），**明确确认无整面等距复制同款方窗、无大面积高对比棋盘格铺地、无克隆建筑**；并写明**艺术发挥与场地融合**（地标焦点/非对称或分区叙事/色彩节奏；环形或坡地建筑如何顺应弧线与地形用 `annulus_offsets`/`arc_offsets`/台地/挡土墙/台阶/坡道/露台/花坛/绿化衔接；明确确认没有孤立方盒平台直接摆在草地/草坪上、无悬空装饰 B5 问题），列出实际使用的形状方块、流体、灯具、植被等语汇统计。 |
 | E6 | 原创声明与参考来源 | **必须项**。detail 写明：原创设计声明；若做过网络调研，列出参考来源（标题/链接）并说明只提炼语汇未照搬；若未调研写“未做网络调研，基于内置风格目录原创”；若用户提供底稿照做，注明底稿来源。 |
 | E7 | 场地饱满度（不改用户设想） | **必须项**。`audit.coverage_audit(g, ground_y=...)` 并写入 detail：`ground_coverage`（参考目标 ≥ 0.90）、`above_ground_coverage`（参考目标 ≥ 0.65，推荐 ≥ 0.75）、`blank_ground_columns`（应尽量少），并写明用户原始设想的结构硬约束（如圆环）及是否得到保持。**覆盖率目标只能在用户设想的结构之内追求**：不达标先在不改结构的前提下补建配楼/塔楼/连廊/院墙/庭院/园林/广场小品等真实体量后重跑；若结构本身受限（如仅环形/大面积留白），以用户设想为准并在 detail 写“受用户结构设想约束，覆盖率 X%”，不得为凑数字修改结构；水域/广场等有意留空须说明用途并有池岸、灯柱、花坛、码头、雕塑等细节。示例演示项目可在 detail 中说明为固定演示尺寸。 |
-| E8 | 审美评分表（10 维） | **必须项**。`audit.aesthetic_rubric(g, scores, evidence)`：对 `silhouette / massing / facade_depth / roof_artistry / material_color / window_rhythm / interior_richness / site_integration / circulation_clarity / originality_detail` 十个维度各打 1–5 分，并为每一项写**具体证据**（方块/函数/位置/数量/改进前后对比）。阈值：十维齐全、每项有证据、**单项 ≥3、均分 ≥4.0**；闸门 G7 会独立核对分数与证据。执行两轮迭代：第一轮把 C6/C7/C8 修到 0，第二轮挑 E8 最低的 2 项做具体改造并重跑，E5 写明两轮改进。 |
+| E8 | 审美评分表（10 维，客观交叉核对） | **必须项**。`audit.aesthetic_rubric(g, scores, evidence, building_report=geo)`：对 `silhouette / massing / facade_depth / roof_artistry / material_color / window_rhythm / interior_richness / site_integration / circulation_clarity / originality_detail` 十个维度各打 1–5 分并写**具体证据**（方块/函数/位置/数量/改进前后）。阈值：十维齐全、每项有证据、**单项 ≥3、均分 ≥4.0**；**必须传入 E9 的 `building_report`**，要求 `objective_ok`（main_buildings ≥1、boxy_buildings=0、flat_facade_buildings=0、repetitive_pairs=0）且自评不得与客观指标矛盾（boxy>0 却给 massing/silhouette≥4、flat>0 却给 facade_depth≥4、repetitive>0 却给 originality_detail≥4 均判不一致）；闸门 G7 独立核对分数、证据与 objective。执行两轮迭代：第一轮修 C6/C7/C8 与 E9，第二轮挑 E8 最低 2 项改造并重跑，E5 写明两轮改进。 |
+| E9 | 体量造型与重复度（确定性去方盒化） | **必须项**。`audit.building_audit(g, buildings)`：登记每栋主建筑 `{名称: (x0,x1,y0,y1,z0,z1)}`（bbox 紧贴该建筑，y0 取建筑自身地基/地板层，不含周围地形/广场；必要时 `footprint_y=(lo,hi)`）；footprint 为 bbox 内非空气柱并集填洞。逐栋检查：`boxy_footprint`（(rect_ratio≥0.90 且 corners≥3) 或 rect_ratio≥0.95 → 纯矩形方盒）、`flat_facade`（facade_depth<2，20%–80% 高度带外墙最外缘坐标变化范围不足 2 格）、`repetitive_building_shape`（两栋主建筑归一化 footprint IoU≥0.90 → 克隆模板）。阈值：`problems == 0`、`main_buildings ≥ 1`、`boxy_buildings=0`、`flat_facade_buildings=0`、`repetitive_pairs=0`。小棚屋/附属小构筑物可不登记，主要建筑必须登记。 |
 
 ## 交付审查闸门（`scripts/review_gate.py`）
 
@@ -81,8 +82,9 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
 
 - 结构文件格式校验通过（`validate_litematic`），DataVersion 与 `--size` 匹配；
 - `审计报告.json` 存在、`ok=true`、所有检查 `ok=true`，其 `sha256` 等于**最终文件** SHA-256；
-- 必备检查编号均已 PASS：`A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8`；有水/熔岩自动加 `D1`；无 `--no-interior` 时加 `C3`（可用 `--require` 追加，如 `C1,C2`）；
-- G7 审美评分表：E8 的 `data` 必须含全部 10 维 `scores`（1–5 整数）与 `evidence`（非空），单项 ≥3、均分 ≥4.0；
+- 必备检查编号均已 PASS：`A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8`、`E9`；有水/熔岩自动加 `D1`；无 `--no-interior` 时加 `C3`（可用 `--require` 追加，如 `C1,C2`）；
+- G7 审美评分表：E8 的 `data` 必须含全部 10 维 `scores`（1–5 整数）与 `evidence`（非空），单项 ≥3、均分 ≥4.0，且含 `objective`（E9 客观指标摘要：main_buildings≥1、boxy/flat/repetitive=0、objective_ok=true、inconsistencies 为空）；
+- G8 体量造型审计：E9 的 `data` 必须存在且 `ok=true`、`problems=0`、`main_buildings≥1`、`boxy_buildings=0`、`flat_facade_buildings=0`、`repetitive_pairs=0`、`buildings` 非空；
 - `--preview` 目录存在且至少含 2 个 PNG（应包含正面立面与剖面/俯视）。
 
 闸门失败时逐条看 `交付审查报告.json` 的 `failures`，修复后重跑整条链，直到 PASS。
@@ -142,3 +144,5 @@ python "<基目录>/scripts/review_gate.py" "<结构文件.litematic>" \
 22. **火柴盒房子、审美差、不同 AI 水平不一**：只用 E5 一句“精美”没有量化 → 按 `architecture-rationality.md` 填 E8 10 维评分表（每项证据），用 `render_perspective` 生成入口/楼梯/大厅透视并亲自看图；执行两轮迭代（先 C6/C7/C8，再挑 E8 最低 2 项改造），直到单项 ≥3、均分 ≥4.0。
 23. **装饰/家具悬浮（B5）**：桌面上方漂浮的方块、地毯、蜡烛，或与主体不相连的零散构件 → `audit.attachment_audit(g)` 会报 `floating_component`；摆件放到桌面/地面/台面上，吊灯用灯笼或 `chain` 连到天花板，壁挂物贴墙；浮空岛等用户同意的悬浮结构用 `allow_floating_boxes` 显式登记。
 24. **小门在大拱窗/玻璃拱门下、门与拱不居中（C8）**：大拱门（含玻璃/彩窗填充的拱形大窗）下塞 2 格小门且偏向一边 → `entrance_audit` 报 `small_door_in_large_opening` / `door_misaligned_with_opening`；用 `shapes.grand_entrance(g, center=..., width=..., height=..., gate="doors"|"bars"|"open", frame_base=...)` 一步生成居中、比例协调的大门，或做敞开拱门/门廊，或在上部加窗棂/拱心石/雕饰；宽门占满开口宽度时上方可留高气窗。
+25. **反复出现长方形方盒房子/同模板克隆（E9）**：白墙长方体+条纹坡顶换色复制 → `building_audit(g, buildings)` 报 `boxy_footprint` / `flat_facade` / `repetitive_building_shape`；改用 L/U/T/十字/八角/切角/圆弧平面（`curves.l_shape_offsets/u_shape_offsets/t_shape_offsets/cross_offsets/octagon_offsets` + `shapes.footprint_walls/footprint_floor`），加凸窗（`shapes.bay_window`）、角塔（`curves.cylinder+cone_roof`）、门廊/半圆后殿/翼楼、双坡/四坡/穹顶等不同屋顶（`shapes.gable_roof/hip_roof`），立面做 ≥2 格凹凸（`shapes.stepped_terrace` 等）；每栋主建筑不同形态，不再克隆。
+26. **一个门洞并排 5 扇以上小门像栅栏（C8）**：`door_row_overuse` → 门是可选的；宽大拱门/门廊改敞开（`grand_entrance(..., gate="open")`，也是宽门默认）或铁栅/闸门（`gate="bars"`）或自定义宽大双开大门；不要机械排一排单格门。

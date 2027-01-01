@@ -412,7 +412,10 @@ def grand_entrance(g, center: float, y0: int, wall_coord: int, width: int, heigh
         opening = archway(g, wall_coord, y0, start, width, height, axis="z", depth=depth, style=style, fill=None)
     mode = gate
     if mode == "auto":
-        mode = "doors" if width <= 4 else "open"
+        # Doors are an artistic choice, not a requirement: only small openings default to doors;
+        # wide grand portals default to an open archway/porch (use gate="doors"/"bars" explicitly
+        # if you really want a gate). Avoid a row of 5+ single doors — it reads like a fence.
+        mode = "doors" if width <= 2 else "open"
     doors_cells = []
     if mode == "doors":
         if axis == "x":
@@ -444,3 +447,156 @@ def grand_entrance(g, center: float, y0: int, wall_coord: int, width: int, heigh
                 g.put(wall_coord, y0 + height, i, frame_base, skip_out_of_bounds=True)
             frame_cells.append((i, y0 + height))
     return {"opening": opening, "doors": doors_cells, "frame": frame_cells, "start": start, "mode": mode}
+
+
+# --------------------------------------------------------------------------- non-rectangular massing helpers
+def footprint_floor(g, offsets, ox: int, oz: int, y: int, material: str) -> int:
+    """Fill a horizontal floor layer from footprint offsets (dx, dz) anchored at (ox, oz)."""
+    n = 0
+    for dx, dz in offsets:
+        g.put(ox + dx, y, oz + dz, material)
+        n += 1
+    return n
+
+
+def footprint_walls(g, offsets, ox: int, oz: int, y0: int, y1: int, material: str, *,
+                    thickness: int = 1) -> list[tuple[int, int]]:
+    """Extrude perimeter walls (thickness 1..n) from a footprint offset list.
+
+    `offsets` from curves.l_shape_offsets / u_shape_offsets / t_shape_offsets /
+    cross_offsets / octagon_offsets / disc_offsets. Returns the boundary offsets used.
+    """
+    if thickness < 1:
+        raise ValueError("thickness must be >= 1")
+    cells = set(offsets)
+    boundary = set()
+    for dx, dz in cells:
+        if any((dx + ex, dz + ez) not in cells for ex, ez in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            boundary.add((dx, dz))
+    layer = set(boundary)
+    for _ in range(int(thickness) - 1):
+        nxt = set()
+        for dx, dz in cells - layer:
+            if any((dx + ex, dz + ez) in layer for ex, ez in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                nxt.add((dx, dz))
+        layer |= nxt
+    y0, y1 = sorted((int(y0), int(y1)))
+    for y in range(y0, y1 + 1):
+        for dx, dz in layer:
+            g.put(ox + dx, y, oz + dz, material)
+    return sorted(layer)
+
+
+def gable_roof(g, x0: int, x1: int, z0: int, z1: int, y0: int, material: str, *,
+               ridge: str = "x", trim_material: str | None = None, overhang: int = 0) -> int:
+    """Solid layered gable roof over a rectangular footprint.
+
+    ridge='x': ridge runs along x (slopes toward north/south z); ridge='z': ridge along z.
+    Each layer shrinks 1 block on both slope sides. `overhang` expands the base by that many
+    blocks on all sides (remember to support the overhang). `trim_material` colors layer 0
+    (eave/trim). Returns the number of roof layers.
+    """
+    if ridge not in ("x", "z"):
+        raise ValueError("ridge must be 'x' or 'z'")
+    x0, x1 = sorted((int(x0), int(x1)))
+    z0, z1 = sorted((int(z0), int(z1)))
+    oh = int(overhang)
+    x0 -= oh; x1 += oh; z0 -= oh; z1 += oh
+    layers = 0
+    if ridge == "x":
+        half = (z1 - z0) // 2
+        for k in range(half + 1):
+            zl, zr = z0 + k, z1 - k
+            if zl > zr:
+                break
+            mat = trim_material if (trim_material and k == 0) else material
+            g.fill(x0, x1, int(y0) + k, int(y0) + k, zl, zr, mat)
+            layers += 1
+    else:
+        half = (x1 - x0) // 2
+        for k in range(half + 1):
+            xl, xr = x0 + k, x1 - k
+            if xl > xr:
+                break
+            mat = trim_material if (trim_material and k == 0) else material
+            g.fill(xl, xr, int(y0) + k, int(y0) + k, z0, z1, mat)
+            layers += 1
+    return layers
+
+
+def hip_roof(g, x0: int, x1: int, z0: int, z1: int, y0: int, material: str, *,
+             trim_material: str | None = None) -> int:
+    """Solid layered hip/pyramid roof: each layer shrinks 1 block on all four sides."""
+    x0, x1 = sorted((int(x0), int(x1)))
+    z0, z1 = sorted((int(z0), int(z1)))
+    k = 0
+    while x0 + k <= x1 - k and z0 + k <= z1 - k:
+        mat = trim_material if (trim_material and k == 0) else material
+        g.fill(x0 + k, x1 - k, int(y0) + k, int(y0) + k, z0 + k, z1 - k, mat)
+        k += 1
+    return k
+
+
+def stepped_terrace(g, x0: int, x1: int, z0: int, z1: int, y0: int, levels: int,
+                    material: str, *, inset: int = 1, top_material: str | None = None) -> int:
+    """Stacked/stepped terrace (退台): each level is one block higher and inset blocks smaller."""
+    x0, x1 = sorted((int(x0), int(x1)))
+    z0, z1 = sorted((int(z0), int(z1)))
+    if levels < 1 or inset < 1:
+        raise ValueError("levels and inset must be >= 1")
+    built = 0
+    for k in range(int(levels)):
+        lx0, lx1 = x0 + inset * k, x1 - inset * k
+        lz0, lz1 = z0 + inset * k, z1 - inset * k
+        if lx0 > lx1 or lz0 > lz1:
+            break
+        mat = top_material if (top_material and k == levels - 1) else material
+        g.fill(lx0, lx1, int(y0) + k, int(y0) + k, lz0, lz1, mat)
+        built += 1
+    return built
+
+
+def bay_window(g, x: int, y0: int, z: int, side: str, width: int, depth: int, height: int,
+               wall_material: str, glass_material: str = "glass") -> int:
+    """Projecting bay window (凸窗) attached to a wall, making the facade non-flat.
+
+    (x, z) is the centre cell of the wall opening; `side` is the outward direction
+    ('north'=-Z, 'south'=+Z, 'west'=-X, 'east'=+X). The bay projects `depth` blocks
+    outward, is `width` blocks wide along the wall and `height` blocks tall from y0
+    (floor at y0-1, flat cap at y0+height). The wall cells at the opening are cleared so
+    the bay opens into the room. Returns the number of bay cells written.
+    """
+    if side not in DIRECTIONS:
+        raise ValueError("side must be north/south/east/west")
+    if width < 1 or depth < 1 or height < 1:
+        raise ValueError("width, depth, height must be >= 1")
+    if side in ("east", "west"):
+        ox, oz = (1 if side == "east" else -1), 0
+        ax, az = 0, 1
+    else:
+        ox, oz = 0, (1 if side == "south" else -1)
+        ax, az = 1, 0
+    a0 = -(width // 2)
+    a1 = a0 + width - 1
+    n = 0
+    # clear the wall opening so the bay connects to the interior
+    for a in range(a0, a1 + 1):
+        for yy in range(y0, y0 + height):
+            g.put(x + ax * a, yy, z + az * a, "minecraft:air", skip_out_of_bounds=True)
+    for d in range(1, depth + 1):
+        for a in range(a0, a1 + 1):
+            px, pz = x + ox * d + ax * a, z + oz * d + az * a
+            # floor and cap
+            g.put(px, y0 - 1, pz, wall_material, skip_out_of_bounds=True)
+            g.put(px, y0 + height, pz, wall_material, skip_out_of_bounds=True)
+            for yy in range(y0, y0 + height):
+                if d == depth:
+                    state = glass_material            # glazed front
+                elif a in (a0, a1):
+                    state = wall_material             # solid side cheeks
+                else:
+                    state = "minecraft:air"           # open interior
+                g.put(px, yy, pz, state, skip_out_of_bounds=True)
+                if state != "minecraft:air":
+                    n += 1
+    return n

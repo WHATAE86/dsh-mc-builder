@@ -109,19 +109,37 @@ audit.entrance_audit(g, allow=()) -> {
     {"door","width","height","opening":[w,h],"corridor_width","visibility","hidden","marked"}, ... ] }
 # C8 入口比例/对齐/连续性/显眼度：small_door_in_large_opening（大拱门/大开口/大拱窗含玻璃填充下塞小门）、
 # door_misaligned_with_opening（门中心与拱门/开口/拱窗中心偏移 >0.75 格）、narrow_entrance（宽走廊窄入口）、
-# hidden_entrance_unmarked（暗角入口且 3 格内无灯/旗帜/招牌）、entrance_blocked、door_floating。
-# problems 必须为 0；纯装饰门用 allow=[(x,y,z)...] 跳过。
+# hidden_entrance_unmarked（暗角入口且 3 格内无灯/旗帜/招牌）、door_row_overuse（同一门洞并排 >=5 扇
+# 单格门像栅栏/柜门；门是可选的，宽大拱门/门廊优先 gate="open"/"bars"）、entrance_blocked、door_floating。
+# problems 必须为 0；纯装饰门用 allow=[(x,y,z)...] 跳过；不要求必须有门。
 
 audit.design_metrics(g) -> {"non_air","palette_states","distinct_base_blocks","stairs_blocks","slabs","walls",
   "fences_panes_bars","doors","trapdoors","glass","light_blocks","plants","fluids"}
 # E8 客观语汇统计（形状方块/灯具/植被/流体数量），供审美评分证据引用。
 
-audit.aesthetic_rubric(g, scores, evidence, min_score=3, min_average=4.0) -> {
+audit.building_audit(g, buildings) -> {
+  "ok", "main_buildings", "non_rect_buildings", "boxy_buildings", "flat_facade_buildings",
+  "repetitive_pairs", "problems", "samples", "buildings": [
+    {"name","box","footprint_area","bbox_area","rect_ratio","corners","boxy",
+     "facade_depth","flat_facade","height","roof_height_range"}...], "pairs": [...] }
+# E9 体量造型与重复度确定性审计：buildings = {名称: (x0,x1,y0,y1,z0,z1)} 或
+# [{"name":..., "box":(...), "footprint_y":(lo,hi)|int}]。bbox 紧贴该建筑自身（y0 取建筑自己的
+# 地基/地板层，不含周围地形/广场/草坪；否则 footprint 会包含地面变矩形）。footprint 为 bbox 内
+# 非空气柱并集并填洞：rect_ratio=面积/外接矩形面积；corners=占外接矩形 4 角数量；
+# boxy_footprint：面积>=16 且 ((rect_ratio>=0.90 且 corners>=3) 或 rect_ratio>=0.95)；
+# flat_facade：20%–80% 高度带四面外墙最外缘坐标变化范围 max<2；
+# repetitive_building_shape：两栋归一化 footprint(12x12) IoU>=0.90。
+# ok 要求 problems==0 且至少登记 1 栋主建筑。
+
+audit.aesthetic_rubric(g, scores, evidence, *, building_report=None, min_score=3, min_average=4.0) -> {
   "ok", "scores", "evidence", "average", "min_score", "min_score_required", "min_average",
-  "missing", "invalid", "dimensions", "design_metrics" }
+  "missing", "invalid", "objective", "objective_ok", "inconsistencies", "dimensions", "design_metrics" }
 # E8 审美评分表：10 维 silhouette/massing/facade_depth/roof_artistry/material_color/window_rhythm/
 # interior_richness/site_integration/circulation_clarity/originality_detail，各 1-5 分且必须写具体证据；
-# 通过条件：十维齐全、每项有证据、单项 >= min_score(3)、均分 >= min_average(4.0)。
+# 必须传 building_report=building_audit(...) 结果做客观交叉核对：objective_ok 要求主建筑>=1、
+# boxy=0、flat_facade=0、repetitive=0；且自评不得矛盾（boxy>0 却 massing/silhouette>=4、
+# flat_facade>0 却 facade_depth>=4、repetitive>0 却 originality_detail>=4 → 不通过）。
+# 通过条件：十维齐全、每项有证据、单项 >= min_score(3)、均分 >= min_average(4.0)、objective_ok 且无矛盾。
 
 reached = audit.flood_from_seeds(g, seeds, passable=None)   # bool mask，可通行格
 #   seeds: [(x,y,z), ...] 或 bool mask（需在 passable 内）
@@ -183,19 +201,30 @@ shapes.staircase(g, x, y, z, "east", steps=6, width=3, base="oak",
                  railings=False, clear_headroom=True)
 # 拱门洞（axis='x' 沿 x 展开、厚度沿 z；axis='z' 反之）；fill=None 清成空气，可传玻璃等填充
 shapes.archway(g, x0, y0, z0, width=5, height=6, axis="x", depth=2, style="pointed", fill=None)
-# 同宽多扇门（默认 2 扇双开门；count=拱门宽度可做 5 格宽大门）；axis='x' 沿 x 并排
-shapes.double_door(g, x0, y0, z0, "dark_oak", facing="south", axis="x", count=5)
-# 推荐：一步生成居中、比例协调的大门（拱门 + 同宽门/铁栅门/敞开拱门 + 可选门框）
+# 同宽多扇门（默认 2 扇双开门；axis='x' 沿 x 并排）；注意宽门洞不建议排 5+ 扇单格门（C8 door_row_overuse）
+shapes.double_door(g, x0, y0, z0, "dark_oak", facing="south", axis="x", count=2)
+# 推荐：一步生成居中、比例协调的大门（拱门 + 可选的门/铁栅/敞开 + 可选门框）
 # center 为沿墙轴线的几何中心（偶数宽传整数中心，奇数宽传半整数）；axis='x' 时 wall_coord 是 z；axis='z' 时 wall_coord 是 x
 shapes.grand_entrance(g, center=15.0, y0=5, wall_coord=9, width=5, height=7,
-                      axis="x", facing="south", style="pointed",
-                      gate="doors", door_base="dark_oak", frame_base="stone_bricks")
-# gate: "doors"（同宽多扇门，宽 2-4 最自然）| "bars"/"portcullis"（下部铁栅/闸门）| "open"（敞开拱门/门廊）| "auto"（<=4 门，否则 open）
+                      axis="x", facing="south", style="pointed", frame_base="stone_bricks")
+# gate: "auto"（<=2 门，否则 open——宽大拱门默认不放门）| "doors"（同宽多扇门，建议宽 2-4）|
+#       "bars"/"portcullis"（下部铁栅/闸门）| "open"（敞开拱门/门廊，无门）
+# 门是可选的：由你根据建筑用途与风格判断要不要门、放什么门；怎么好看怎么来。
+
+# 非矩形体量助手（去方盒化 E9）：平面偏移 → 地板/墙 → 双坡/四坡屋顶/凸窗/退台
+offs = curves.l_shape_offsets(20, 16, 8, 7, "ne")   # 也可 u_shape_offsets / t_shape_offsets / cross_offsets / octagon_offsets / rect_offsets
+shapes.footprint_floor(g, offs, ox, oz, y_floor, "stone_bricks")
+shapes.footprint_walls(g, offs, ox, oz, y_floor + 1, y_floor + 6, "oak_planks", thickness=1)
+shapes.gable_roof(g, x0, x1, z0, z1, y_roof, "dark_oak_planks", ridge="x", trim_material="stone_bricks")
+shapes.hip_roof(g, x0, x1, z0, z1, y_roof, "oxidized_copper")
+shapes.bay_window(g, wall_x, y0, z_center, "east", width=5, depth=2, height=5, wall_material="oak_planks", glass_material="glass")
+shapes.stepped_terrace(g, x0, x1, z0, z1, y_base, levels=4, material="stone_bricks", inset=1)
 ```
 
 - `staircase` 返回 `{"stairs":[...], "landing":[...], "railings":[...]}`；梯梁只放每级正下方一块（阶梯状，不是实心三角墙），最低级依赖 y-1 的现有地面。
 - 楼梯方向规则不变：bottom 楼梯 facing = 上坡方向；`staircase` 自动给每级正确 facing。U 形双跑分别调用。
-- 大拱门必须配同宽大门/敞开拱门/门廊/上部窗棂雕饰，禁止小门塞大拱门；详见 `references/architecture-rationality.md`。
+- 门是可选的：宽大拱门/门廊可以做敞开通道（`gate="open"`，也是 `auto` 对宽门的选择），或铁栅/闸门（`gate="bars"`）、自定义宽大双开大门；不要机械并排 5+ 扇单格门（C8 `door_row_overuse`）；C8 只拦小门大拱/偏位/窄门/暗角/排门过多，不要求必须有门。详见 `references/architecture-rationality.md`。
+- `footprint_walls` 返回边界 (dx,dz) 列表；`gable_roof` 每层按坡向收 1 格（可 `overhang=` 加出檐）；`hip_roof` 四面向内收；`bay_window` 会在墙上开洞并把凸窗接入室内（自动清出墙洞）；`stepped_terrace` 每层向内收 `inset` 格。
 
 ## 曲线造型助手（`mcgen.curves`）——去方盒化、拱窗、圆塔、穹顶
 
@@ -209,6 +238,13 @@ curves.layered_dome(g, cx, cz, radii, y_base, material, center=(0,0), check_mono
 curves.arch_offsets(width, height, style="round"|"pointed"|"flat")  # [(dx,dy)]，dy=0 在底部
 curves.annulus_offsets(inner_radius, outer_radius, center=(0, 0))   # 环带偏移
 curves.arc_offsets(inner_radius, outer_radius, start_deg, end_deg, center=(0, 0))  # 环带扇区弧段
+# 非矩形平面偏移（配合 shapes.footprint_floor / footprint_walls）：
+curves.rect_offsets(width, depth)
+curves.l_shape_offsets(width, depth, notch_w, notch_d, corner="ne"|"nw"|"se"|"sw")
+curves.u_shape_offsets(width, depth, courtyard_w, courtyard_d, opening="north"|"south"|"west"|"east")
+curves.t_shape_offsets(width, depth, stem_w, bar_d)
+curves.cross_offsets(width, depth, arm_w, arm_d)
+curves.octagon_offsets(width, depth, cut)
 ```
 
 - `(cx,cz)` 是锚点方块列；`center=(0.5,0.5)` 可让偶数直径居中；半径单位格（格心距 ≤ radius+0.5）。
@@ -270,7 +306,7 @@ python <基目录>/scripts/review_gate.py "out/雪山城堡_200x120x300.litemati
   --out out/交付审查报告.json [--require C1,C2] [--no-interior]
 ```
 
-闸门 G1–G7：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）。退出码 0 = PASS。
+闸门 G1–G8：格式有效；审计报告存在且 `ok=true` 全部检查通过；审计 `sha256` == 最终文件；必备编号 `A1`、`B1`、`B3`、`B5`、`C5`、`C6`、`C7`、`C8`、`E5`、`E6`、`E7`、`E8`、`E9` 已 PASS（有水/熔岩自动要求 `D1`；默认要求 `C3`，`--no-interior` 可免；`--require` 追加 `C1`/`C2` 等）；预览目录至少 2 张 PNG；G7 独立核对 E8 评分表数据（10 维 scores 为 1–5 整数、evidence 非空、单项 ≥3、均分 ≥4.0）以及 objective 交叉核对（main_buildings≥1、boxy/flat/repetitive=0、objective_ok=true、inconsistencies 为空）；G8 核对 E9 几何审计数据（ok=true、problems=0、main_buildings≥1、boxy/flat/repetitive=0、buildings 非空）。退出码 0 = PASS。
 
 ## 轻量风格记忆（`scripts/style_memory.py`）
 

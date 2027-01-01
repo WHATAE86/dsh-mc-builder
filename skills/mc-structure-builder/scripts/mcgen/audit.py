@@ -1046,6 +1046,11 @@ def entrance_audit(grid, allow=()) -> dict:
             along = "z"
         door_w = (max(xs) - min(xs) + 1) if wall_axis == "x" else (max(zs) - min(zs) + 1)
         door_h = 2
+        if door_w >= 5:
+            add("door_row_overuse", (x0, y0, z0),
+                f"同一个门洞并排塞了 {door_w} 扇单格门：看起来像栅栏/柜门排，观感差。门是可选的——"
+                "这种宽大拱门/门廊建议做成敞开的拱门通道（gate=\"open\"）、铁栅/闸门（gate=\"bars\"）"
+                "或自定义宽大双开大门；由你根据建筑用途与风格判断要不要门，不要机械地排一排小门")
         cx = sum(xs) / len(xs)
         cz = sum(zs) / len(zs)
         # ---- opening / arch / window feature in the wall plane (air + doors + glazing + bars) ----
@@ -1241,6 +1246,214 @@ def design_metrics(grid) -> dict:
     }
 
 
+def _fill_holes_2d(mask: np.ndarray) -> np.ndarray:
+    """Fill enclosed holes in a 2-D boolean mask (4-connectivity)."""
+    try:
+        from scipy import ndimage
+        return ndimage.binary_fill_holes(mask)
+    except Exception:  # noqa: BLE001
+        from collections import deque
+        h, w = mask.shape
+        pad = np.zeros((h + 2, w + 2), dtype=bool)
+        pad[1:-1, 1:-1] = mask
+        outside = np.zeros_like(pad)
+        dq = deque([(0, 0)])
+        outside[0, 0] = True
+        while dq:
+            y, x = dq.popleft()
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < h + 2 and 0 <= nx < w + 2 and not pad[ny, nx] and not outside[ny, nx]:
+                    outside[ny, nx] = True
+                    dq.append((ny, nx))
+        return ~outside[1:-1, 1:-1]
+
+
+def _resample_mask(mask: np.ndarray, n: int = 12) -> np.ndarray:
+    h, w = mask.shape
+    out = np.zeros((n, n), dtype=bool)
+    for i in range(n):
+        sy = min(h - 1, int((i + 0.5) * h / n))
+        for j in range(n):
+            sx = min(w - 1, int((j + 0.5) * w / n))
+            out[i, j] = bool(mask[sy, sx])
+    return out
+
+
+def building_audit(grid, buildings) -> dict:
+    """E9 deterministic massing/shape audit: boxy footprints, flat facades, clone shapes.
+
+    `buildings`: dict {name: (x0, x1, y0, y1, z0, z1)} or list of dicts
+    {"name": str, "box": (x0, x1, y0, y1, z0, z1), "footprint_y": (lo, hi) | int (optional)}.
+    Register every MAIN building; bbox should tightly wrap that building (x0..x1, z0..z1
+    its footprint extent; y0 its lowest own block such as foundation/floor, NOT surrounding
+    terrain/plazas). Footprint is the union of non-air columns inside the box (or within
+    footprint_y), with enclosed holes filled, so a wall ring of a cross/L/U/circle building
+    reads as that shape. Metrics per building:
+      * rect_ratio = footprint_area / axis_aligned_bbox_area
+      * corners = how many of the 4 bbox corners the footprint occupies (0..4)
+      * boxy = (rect_ratio >= 0.90 and corners >= 3) or rect_ratio >= 0.95
+        (pure rectangle / nearly full rectangle -> "方盒子")
+      * facade_depth = max over N/S/E/W sides of (outermost wall coordinate range) within the
+        middle 20%-80% height band; flat_facade if < 2 (no 2-3 block facade relief)
+      * pairwise normalized-footprint IoU (12x12) -> repetitive_building_shape if >= 0.90
+    Thresholds: boxy_buildings == 0, flat_facade_buildings == 0, repetitive_pairs == 0,
+    and at least one registered building. ok == (problems == 0).
+    """
+    Y, X, Z = grid.blocks.shape
+    items = []
+    if isinstance(buildings, dict):
+        for nm, box in buildings.items():
+            items.append({"name": str(nm), "box": box})
+    elif isinstance(buildings, list):
+        for it in buildings:
+            if isinstance(it, dict) and "box" in it:
+                items.append(dict(it))
+    problems = []
+    problem_count = 0
+    records = []
+
+    def add(kind, detail, **extra):
+        nonlocal problem_count
+        problem_count += 1
+        if len(problems) < 50:
+            entry = {"kind": kind, "detail": detail}
+            entry.update(extra)
+            problems.append(entry)
+
+    if not items:
+        add("no_buildings_registered",
+            "未登记任何主建筑：请调用 building_audit(g, {'主殿': (x0,x1,y0,y1,z0,z1), ...}) 登记每栋主要建筑，"
+            "才能做方盒度/立面进深/重复度硬审计（小棚屋等附属建筑可不登记）")
+        return {"ok": False, "main_buildings": 0, "non_rect_buildings": 0, "boxy_buildings": 0,
+                "flat_facade_buildings": 0, "repetitive_pairs": 0, "problems": problem_count,
+                "samples": problems, "buildings": [], "pairs": []}
+    for it in items:
+        name = str(it.get("name", "?"))
+        box = it.get("box")
+        if not box or len(box) != 6:
+            add("invalid_building_box", f"{name}: box 必须是 (x0,x1,y0,y1,z0,z1)", building=name)
+            continue
+        bx0, bx1, by0, by1, bz0, bz1 = (int(v) for v in box)
+        x0, x1 = sorted((max(0, bx0), min(X - 1, bx1)))
+        y0, y1 = sorted((max(0, by0), min(Y - 1, by1)))
+        z0, z1 = sorted((max(0, bz0), min(Z - 1, bz1)))
+        if x0 > x1 or y0 > y1 or z0 > z1:
+            add("invalid_building_box", f"{name}: box 超出网格范围或为空", building=name)
+            continue
+        fy = it.get("footprint_y")
+        if fy is None:
+            f_lo, f_hi = y0, y1
+        elif isinstance(fy, (list, tuple)):
+            f_lo, f_hi = sorted((max(y0, int(fy[0])), min(y1, int(fy[1]))))
+        else:
+            f_lo = f_hi = max(y0, min(y1, int(fy)))
+        sub = grid.blocks[y0:y1 + 1, x0:x1 + 1, z0:z1 + 1] != 0
+        fsub = grid.blocks[f_lo:f_hi + 1, x0:x1 + 1, z0:z1 + 1] != 0
+        cols = fsub.any(axis=0)                     # (X, Z)
+        if not cols.any():
+            add("empty_building", f"{name}: 登记范围内没有方块", building=name)
+            continue
+        filled = _fill_holes_2d(cols)
+        xs = np.flatnonzero(filled.any(axis=1))
+        zs = np.flatnonzero(filled.any(axis=0))
+        fx0, fx1 = int(xs[0]), int(xs[-1])
+        fz0, fz1 = int(zs[0]), int(zs[-1])
+        area = int(filled.sum())
+        bbox_area = (fx1 - fx0 + 1) * (fz1 - fz0 + 1)
+        rect_ratio = round(area / float(bbox_area), 4) if bbox_area else 0.0
+        corners_set = {(fx0, fz0), (fx1, fz0), (fx0, fz1), (fx1, fz1)}
+        corners = sum(1 for cx, cz in corners_set if filled[cx, cz])
+        boxy = area >= 16 and ((rect_ratio >= 0.90 and corners >= 3) or rect_ratio >= 0.95)
+        # facade depth: outermost wall coordinate range along each side in the 20%..80% height band
+        h = y1 - y0 + 1
+        band_lo = y0 + max(1, int(h * 0.2))
+        band_hi = y0 + max(2, int(h * 0.8))
+        band = grid.blocks[band_lo:min(y1, band_hi) + 1, x0:x1 + 1, z0:z1 + 1] != 0
+        if band.shape[0] == 0:
+            band = sub
+        occ2 = band.any(axis=0)                     # (X, Z)
+        depths = []
+        # east / west: outermost x for each z column
+        for direction in (1, -1):
+            outer = []
+            for zz in range(fz0, fz1 + 1):
+                col = np.flatnonzero(occ2[:, zz])
+                if col.size:
+                    outer.append(int(col[-1]) if direction > 0 else int(col[0]))
+            if outer:
+                depths.append(max(outer) - min(outer))
+        # south / north: outermost z for each x row
+        for direction in (1, -1):
+            outer = []
+            for xx in range(fx0, fx1 + 1):
+                row = np.flatnonzero(occ2[xx, :])
+                if row.size:
+                    outer.append(int(row[-1]) if direction > 0 else int(row[0]))
+            if outer:
+                depths.append(max(outer) - min(outer))
+        facade_depth = max(depths) if depths else 0
+        flat_facade = facade_depth < 2
+        # roof height range over footprint columns
+        top_y = []
+        for xx in range(fx0, fx1 + 1):
+            for zz in range(fz0, fz1 + 1):
+                if filled[xx, zz]:
+                    ys = np.flatnonzero(sub[:, xx, zz])
+                    if ys.size:
+                        top_y.append(int(ys[-1]))
+        roof_range = (max(top_y) - min(top_y)) if top_y else 0
+        rec = {
+            "name": name, "box": [x0, x1, y0, y1, z0, z1],
+            "footprint_area": area, "bbox_area": bbox_area,
+            "rect_ratio": rect_ratio, "corners": corners, "boxy": bool(boxy),
+            "facade_depth": int(facade_depth), "flat_facade": bool(flat_facade),
+            "height": int(h), "roof_height_range": int(roof_range),
+        }
+        # normalized footprint for similarity
+        crop = filled[fx0:fx1 + 1, fz0:fz1 + 1]
+        rec["_norm"] = _resample_mask(crop, 12)
+        records.append(rec)
+        if boxy:
+            add("boxy_footprint",
+                f"主建筑「{name}」平面近似纯矩形/方盒（footprint {area} 格，矩形度 {rect_ratio:.2f}，bbox 四角占用 {corners}/4）："
+                "请改为 L/U/T/十字/八角/切角/圆弧平面，或增加真实的角塔、凸窗、门廊、半圆后殿、翼楼等凸出体量，不要只是长方体+坡顶",
+                building=name, rect_ratio=rect_ratio, corners=corners)
+        if flat_facade:
+            add("flat_facade",
+                f"主建筑「{name}」立面进深仅 {facade_depth} 格（<2）：墙面对外几乎没有凹凸；"
+                "请加 2–3 格进深的壁柱/扶壁、腰线檐口、窗框窗台、凸窗、门廊、阳台或退台，用 shapes.bay_window/stepped_terrace 等",
+                building=name, facade_depth=int(facade_depth))
+    pairs = []
+    for i in range(len(records)):
+        for j in range(i + 1, len(records)):
+            a, b = records[i], records[j]
+            inter = int((a["_norm"] & b["_norm"]).sum())
+            union = int((a["_norm"] | b["_norm"]).sum())
+            iou = round(inter / float(union), 4) if union else 0.0
+            if iou >= 0.90 and a["footprint_area"] >= 16 and b["footprint_area"] >= 16:
+                pairs.append({"a": a["name"], "b": b["name"], "iou": iou})
+                add("repetitive_building_shape",
+                    f"主建筑「{a['name']}」与「{b['name']}」平面形状高度相似（归一化 footprint IoU={iou:.2f} ≥ 0.90）："
+                    "像是同一方盒模板复制；请改用不同平面形态/比例/翼楼组合/屋顶形式，至少让相邻建筑有明显区别",
+                    a=a["name"], b=b["name"], iou=iou)
+    for rec in records:
+        rec.pop("_norm", None)
+    boxy_count = sum(1 for r in records if r["boxy"])
+    flat_count = sum(1 for r in records if r["flat_facade"])
+    return {
+        "ok": problem_count == 0 and len(records) > 0,
+        "main_buildings": len(records),
+        "non_rect_buildings": len(records) - boxy_count,
+        "boxy_buildings": boxy_count,
+        "flat_facade_buildings": flat_count,
+        "repetitive_pairs": len(pairs),
+        "problems": problem_count,
+        "samples": problems,
+        "buildings": records,
+        "pairs": pairs,
+    }
+
+
 AESTHETIC_DIMENSIONS = {
     "silhouette": "轮廓与天际线：主次高点、收分、起伏，不是平顶方盒",
     "massing": "体量组合：翼楼/退台/角楼/门廊/庭院，主次分明，不是单一方盒",
@@ -1255,13 +1468,17 @@ AESTHETIC_DIMENSIONS = {
 }
 
 
-def aesthetic_rubric(grid, scores: dict, evidence: dict, *, min_score: int = 3,
-                     min_average: float = 4.0) -> dict:
-    """E8 aesthetic rubric: 10 dimensions scored 1..5 with concrete evidence.
+def aesthetic_rubric(grid, scores: dict, evidence: dict, *, building_report: dict | None = None,
+                     min_score: int = 3, min_average: float = 4.0) -> dict:
+    """E8 aesthetic rubric: 10 dimensions scored 1..5 with concrete evidence, cross-checked
+    against the deterministic E9 building_report from building_audit().
 
-    Pass: every dimension scored and evidenced, min score >= min_score, average >= min_average.
-    The scores are self-assessed, but the evidence must cite concrete blocks/locations/curves
-    used, and C6/C7/C8 provide deterministic checks for circulation rationality.
+    Pass requires:
+      * every dimension scored & evidenced, min >= min_score, average >= min_average;
+      * building_report provided and objective_ok: main_buildings > 0, boxy_buildings == 0,
+        flat_facade_buildings == 0, repetitive_pairs == 0;
+      * no contradictions between self-scores and objective metrics (e.g. claiming massing 5
+        while boxy_buildings > 0 is rejected).
     """
     scores_out = {}
     invalid = []
@@ -1283,8 +1500,41 @@ def aesthetic_rubric(grid, scores: dict, evidence: dict, *, min_score: int = 3,
     vals = list(scores_out.values())
     average = round(sum(vals) / len(vals), 2) if vals else 0.0
     minimum = min(vals) if vals else 0
+    objective_ok = False
+    inconsistencies = []
+    if isinstance(building_report, dict):
+        objective = {
+            "ok": bool(building_report.get("ok")),
+            "main_buildings": int(building_report.get("main_buildings", 0)),
+            "non_rect_buildings": int(building_report.get("non_rect_buildings", 0)),
+            "boxy_buildings": int(building_report.get("boxy_buildings", 0)),
+            "flat_facade_buildings": int(building_report.get("flat_facade_buildings", 0)),
+            "repetitive_pairs": int(building_report.get("repetitive_pairs", 0)),
+            "buildings": [
+                {"name": b.get("name"), "rect_ratio": b.get("rect_ratio"), "corners": b.get("corners"),
+                 "boxy": b.get("boxy"), "facade_depth": b.get("facade_depth"),
+                 "flat_facade": b.get("flat_facade")}
+                for b in building_report.get("buildings", []) if isinstance(b, dict)
+            ],
+        }
+        objective_ok = (objective["ok"] and objective["main_buildings"] > 0
+                        and objective["boxy_buildings"] == 0
+                        and objective["flat_facade_buildings"] == 0
+                        and objective["repetitive_pairs"] == 0)
+        if objective["boxy_buildings"] > 0:
+            if scores_out.get("massing", 0) >= 4:
+                inconsistencies.append("objective boxy_buildings>0 但 massing 自评>=4")
+            if scores_out.get("silhouette", 0) >= 4:
+                inconsistencies.append("objective boxy_buildings>0 但 silhouette 自评>=4")
+        if objective["flat_facade_buildings"] > 0 and scores_out.get("facade_depth", 0) >= 4:
+            inconsistencies.append("objective flat_facade_buildings>0 但 facade_depth 自评>=4")
+        if objective["repetitive_pairs"] > 0 and scores_out.get("originality_detail", 0) >= 4:
+            inconsistencies.append("objective repetitive_pairs>0 但 originality_detail 自评>=4")
+    else:
+        objective = {"ok": False, "missing": True}
+        inconsistencies.append("缺少 building_report：必须传入 building_audit(g, buildings) 结果做客观交叉核对")
     ok = (not missing) and (not invalid) and len(vals) == len(AESTHETIC_DIMENSIONS) \
-        and minimum >= min_score and average >= min_average
+        and minimum >= min_score and average >= min_average and objective_ok and not inconsistencies
     return {
         "ok": ok,
         "scores": scores_out,
@@ -1295,6 +1545,9 @@ def aesthetic_rubric(grid, scores: dict, evidence: dict, *, min_score: int = 3,
         "min_average": min_average,
         "missing": missing,
         "invalid": invalid,
+        "objective": objective,
+        "objective_ok": objective_ok,
+        "inconsistencies": inconsistencies,
         "dimensions": AESTHETIC_DIMENSIONS,
         "design_metrics": design_metrics(grid),
     }

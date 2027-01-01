@@ -188,3 +188,95 @@ def arc_offsets(inner_radius: float, outer_radius: float, start_deg: float, end_
         if delta <= span + 1e-9:
             out.append((dx, dz))
     return out
+
+
+# --------------------------------------------------------------------------- non-rectangular footprints
+def rect_offsets(width: int, depth: int) -> list[tuple[int, int]]:
+    """Solid rectangular footprint offsets (dx, dz) for dx in 0..width-1, dz in 0..depth-1."""
+    if width < 1 or depth < 1:
+        raise ValueError("width and depth must be >= 1")
+    return [(dx, dz) for dz in range(depth) for dx in range(width)]
+
+
+def l_shape_offsets(width: int, depth: int, notch_w: int, notch_d: int,
+                    corner: str = "ne") -> list[tuple[int, int]]:
+    """L-shaped footprint: rectangle minus a corner notch.
+
+    corner: 'ne' (dx>=width-notch_w, dz<notch_d), 'nw', 'se' or 'sw'.
+    """
+    if not (0 < notch_w < width and 0 < notch_d < depth):
+        raise ValueError("notch_w/notch_d must be between 0 and width/depth")
+    if corner not in ("ne", "nw", "se", "sw"):
+        raise ValueError("corner must be ne/nw/se/sw")
+    out = []
+    for dz in range(depth):
+        for dx in range(width):
+            if corner == "ne":
+                notch = dx >= width - notch_w and dz < notch_d
+            elif corner == "nw":
+                notch = dx < notch_w and dz < notch_d
+            elif corner == "se":
+                notch = dx >= width - notch_w and dz >= depth - notch_d
+            else:
+                notch = dx < notch_w and dz >= depth - notch_d
+            if not notch:
+                out.append((dx, dz))
+    return out
+
+
+def u_shape_offsets(width: int, depth: int, courtyard_w: int, courtyard_d: int,
+                    opening: str = "north") -> list[tuple[int, int]]:
+    """U-shaped footprint: rectangle minus a centered courtyard open to one side.
+
+    opening: 'north' (courtyard at dz<depth), 'south', 'west' (at dx<depth) or 'east'.
+    For west/east, courtyard_w is measured along z and courtyard_d along x.
+    """
+    if opening not in ("north", "south", "west", "east"):
+        raise ValueError("opening must be north/south/west/east")
+    out = []
+    for dz in range(depth):
+        for dx in range(width):
+            if opening in ("north", "south"):
+                u0 = (width - courtyard_w) // 2
+                in_u = u0 <= dx < u0 + courtyard_w
+                in_d = dz < courtyard_d if opening == "north" else dz >= depth - courtyard_d
+            else:
+                v0 = (depth - courtyard_w) // 2
+                in_u = v0 <= dz < v0 + courtyard_w
+                in_d = dx < courtyard_d if opening == "west" else dx >= width - courtyard_d
+            if not (in_u and in_d):
+                out.append((dx, dz))
+    return out
+
+
+def t_shape_offsets(width: int, depth: int, stem_w: int, bar_d: int) -> list[tuple[int, int]]:
+    """T-shaped footprint: top cross bar (width x bar_d) + centered stem down to depth."""
+    if not (0 < stem_w < width and 0 < bar_d < depth):
+        raise ValueError("stem_w and bar_d must be within the footprint")
+    s0 = (width - stem_w) // 2
+    return [(dx, dz) for dz in range(depth) for dx in range(width)
+            if dz < bar_d or (s0 <= dx < s0 + stem_w)]
+
+
+def cross_offsets(width: int, depth: int, arm_w: int, arm_d: int) -> list[tuple[int, int]]:
+    """Cross / plus footprint: vertical bar (arm_w x depth) union horizontal bar (width x arm_d)."""
+    if not (0 < arm_w < width and 0 < arm_d < depth):
+        raise ValueError("arm_w and arm_d must be within the footprint")
+    a0 = (width - arm_w) // 2
+    b0 = (depth - arm_d) // 2
+    return [(dx, dz) for dz in range(depth) for dx in range(width)
+            if (a0 <= dx < a0 + arm_w) or (b0 <= dz < b0 + arm_d)]
+
+
+def octagon_offsets(width: int, depth: int, cut: int) -> list[tuple[int, int]]:
+    """Octagonal / chamfered-corner footprint: rectangle with all four corners cut by `cut`."""
+    if not (0 <= cut < min(width, depth) // 2):
+        raise ValueError("cut must be >=0 and smaller than half the shorter side")
+    out = []
+    for dz in range(depth):
+        for dx in range(width):
+            if (dx < cut and dz < cut) or (dx >= width - cut and dz < cut) or \
+                    (dx < cut and dz >= depth - cut) or (dx >= width - cut and dz >= depth - cut):
+                continue
+            out.append((dx, dz))
+    return out

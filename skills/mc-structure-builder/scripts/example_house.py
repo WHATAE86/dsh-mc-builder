@@ -72,6 +72,9 @@ def build() -> Grid:
     # lanterns flanking the entrance on the grass (discoverable entrance)
     g.put(14, 4, 8, "lantern[hanging=false,waterlogged=false]")
     g.put(17, 4, 8, "lantern[hanging=false,waterlogged=false]")
+    # projecting bay window on the east wall (non-rectangular footprint + 2-block facade relief)
+    shapes.bay_window(g, 25, 5, 16, "east", width=5, depth=2, height=5,
+                      wall_material="oak_planks", glass_material="glass")
     # real interior staircase: 6 steps east, 3 wide, solid stringer, landing at upper floor
     shapes.staircase(g, 11, 5, 13, "east", steps=6, width=3, base="spruce", support="stone_bricks",
                      landing_depth=1, landing_base="oak_planks", railings=False, clear_headroom=True)
@@ -193,6 +196,13 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
              "原创示例小屋（mcgen 演示），未做网络调研、未参考任何现成作品；布局与配色由 build() 原创编写",
              check_id="E6")
 
+    geo = audit.building_audit(g, {"示例小屋": (7, 27, 4, 22, 9, 23)})
+    ar.check("体量造型与重复度（去方盒化硬指标）", geo["ok"],
+             f"主建筑 {geo['main_buildings']} 栋，非方盒 {geo['non_rect_buildings']}，方盒 {geo['boxy_buildings']}，"
+             f"平立面 {geo['flat_facade_buildings']}，重复对 {geo['repetitive_pairs']}；"
+             f"建筑指标={[(b['name'], b['rect_ratio'], b['corners'], b['facade_depth']) for b in geo['buildings']]}",
+             data=geo, check_id="E9")
+
     scores = {
         "silhouette": 4, "massing": 4, "facade_depth": 4, "roof_artistry": 4, "material_color": 4,
         "window_rhythm": 4, "interior_richness": 4, "site_integration": 4, "circulation_clarity": 5,
@@ -200,8 +210,8 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
     }
     evidence = {
         "silhouette": "双坡屋顶 + 烟囱 + 原木角柱 + 前门廊灯，轮廓有起伏而非平顶方盒",
-        "massing": "主体两层 + 烟囱 + 门前小径 + 水池 + 树，主次分明",
-        "facade_depth": "石基、原木角柱、楼板腰线、窗框玻璃、拱形门洞与双开门",
+        "massing": "主体两层 + 东侧凸窗 + 烟囱 + 门前小径 + 水池 + 树，非纯矩形体量，主次分明",
+        "facade_depth": "石基、原木角柱、楼板腰线、窗框玻璃、拱形门洞与双开门、东侧 2 格进深凸窗（E9 facade_depth=2）",
         "roof_artistry": "双坡屋顶深色屋脊压边 + 烟囱；示例为小型起点，真实项目应混合穹顶/圆锥/弧线坡顶等 ≥2 种",
         "material_color": "橡木/深色橡木/石砖/玻璃为基调，红床与绿植点缀",
         "window_rhythm": "上下两排窗，入口居中双开门，侧窗错落",
@@ -210,7 +220,7 @@ def build_audit(g: Grid, lite: Path, rep: dict) -> audit.AuditReport:
         "circulation_clarity": "3 格宽 6 级真楼梯带梯梁与平台，2×3 拱门洞+2 格宽双开门居中显眼（C6/C7/C8 全过）",
         "originality_detail": "原创小屋；示例尺寸小，真实项目需更丰富的母题与细节",
     }
-    rubric = audit.aesthetic_rubric(g, scores, evidence)
+    rubric = audit.aesthetic_rubric(g, scores, evidence, building_report=geo)
     ar.check("审美评分表（10 维 ≥3，均分 ≥4.0）", rubric["ok"],
              f"均分 {rubric['average']}，最低 {rubric['min_score']}；缺失={rubric['missing']} 非法={rubric['invalid']}",
              data=rubric, check_id="E8")

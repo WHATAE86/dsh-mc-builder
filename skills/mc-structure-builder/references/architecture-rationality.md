@@ -61,25 +61,25 @@ shapes.staircase(g, 11, 5, 13, "east", steps=6, width=3, base="oak",
 shapes.archway(g, 15, 5, 9, width=2, height=3, axis="x", depth=1, style="round", fill=None)
 shapes.double_door(g, 15, 5, 9, "spruce", facing="south", axis="x", count=2)
 
-# 5 格宽大拱门：配 5 格宽大门（或铁栅/闸门），或留空做敞开门廊
+# 宽 5 的大拱门/门廊：门是可选的！这种敞开式大门通常不放门更好看（或做铁栅/闸门）
 shapes.archway(g, 30, 5, 9, width=5, height=6, axis="x", depth=2, style="pointed", fill=None)
-shapes.double_door(g, 30, 5, 9, "dark_oak", facing="south", axis="x", count=5)
-
-# 推荐：一步生成居中、比例协调的大门（center 为墙面几何中心；偶数宽用整数中心、奇数宽用半整数）
-# 宽 5 的大拱门 + 5 扇门/铁栅门（gate="doors"/"bars"/"open"），可选石材门框
+# 或者用 grand_entrance，宽门默认 gate="auto" → 敞开拱门（不放门）
 shapes.grand_entrance(g, center=15.0, y0=5, wall_coord=9, width=5, height=7,
-                      axis="x", facing="south", style="pointed",
-                      gate="doors", door_base="dark_oak", frame_base="stone_bricks")
-# 宽 2 的双开门（中心 16.0 → 占 x=15..16，精确居中）
+                      axis="x", facing="south", style="pointed", frame_base="stone_bricks")
+
+# 想放门就明确选择：gate="doors"（同宽多扇门，建议宽 2-4）/ "bars"（铁栅/闸门）/ "open"（敞开拱门）
 shapes.grand_entrance(g, center=16.0, y0=5, wall_coord=9, width=2, height=3,
                       axis="x", facing="south", style="round", gate="doors", door_base="spruce")
 ```
+
+> **门是可选的（怎么好看怎么来）**：入口不一定非要放门——大型拱门/门廊可以做敞开通道，或放铁栅/闸门、双开大门、宽大自定义门；由你根据建筑用途（神殿/市政厅/学院/民居）与风格自行判断。**不要在同一个门洞并排排 5 扇以上单格门**（看起来像栅栏/柜门，C8 会报 `door_row_overuse`）；C8 只惩罚“比例失调/偏位/过窄/无标识暗角/排门过多”，不要求必须有门。
 
 ### 2.2 硬性规则（C8 检查）
 
 | 项目 | 要求 | 审计 |
 |---|---|---|
-| 比例 | 门宽/门高不能远小于所在拱门/开口/大拱窗（含玻璃填充的拱窗）：开口宽 ≥ 门宽+2，或门比开口窄却明显更矮 → 返工；大门用 `shapes.grand_entrance` / `shapes.double_door(count=开口宽度)` 或敞开拱门/门廊/闸门；宽门占满开口宽度时上方可留高气窗/拱心装饰 | C8 `small_door_in_large_opening` |
+| 比例 | 门宽/门高不能远小于所在拱门/开口/大拱窗（含玻璃填充的拱窗）：开口宽 ≥ 门宽+2，或门比开口窄却明显更矮 → 返工；宽开口优先做敞开拱门/门廊（`gate="open"`）或铁栅/闸门（`gate="bars"`），窄门才放双开门；宽门占满开口宽度时上方可留高气窗/拱心装饰 | C8 `small_door_in_large_opening` |
+| 门可选/排门过多 | 门不是必须的；同一个门洞并排 ≥5 扇单格门像栅栏/柜门，观感差 → 改敞开拱门/门廊、铁栅/闸门或自定义宽大双开大门 | C8 `door_row_overuse` |
 | 对齐 | 门洞中心必须与所在拱门/大开口/拱窗中心对齐（偏差 >0.75 格即报警）：用 `shapes.grand_entrance(g, center=..., ...)` 居中生成，别把门放偏到一边 | C8 `door_misaligned_with_opening` |
 | 走廊连续 | 入口净宽与走廊匹配：门宽 ≥ 走廊宽-1；主走廊 ≥3 格宽（推荐 4），主入口 ≥2 格宽（公共建筑建议 ≥3 或做大门）；禁止 4 格宽走廊配 1 格小门 | C8 `narrow_entrance` |
 | 显眼度 | 主入口放主立面中轴/主路尽头，门前有 ≥3 格直线可视空间；有台阶/门廊/雨棚/灯/旗帜/招牌更好 | C8 `hidden_entrance_unmarked` |
@@ -97,7 +97,7 @@ shapes.grand_entrance(g, center=16.0, y0=5, wall_coord=9, width=2, height=3,
 
 ## 4. 审美提升：跨 AI 的 10 维评分表（E8）
 
-审美不能只靠“感觉”，也不能只靠“审计通过”。交付前必须填写 E8 评分表：10 个维度各 1–5 分，**每项必须写具体证据**（用了什么方块/函数/位置/数量），**单项 ≥3、均分 ≥4.0**，闸门 G7 会核对分数与证据。
+审美不能只靠“感觉”，也不能只靠“审计通过”，更不能只靠模型自评。交付前必须填写 E8 评分表：10 个维度各 1–5 分，**每项必须写具体证据**（用了什么方块/函数/位置/数量），**单项 ≥3、均分 ≥4.0**；同时必须传入 **E9 客观几何审计结果 `building_report`** 做交叉核对：`audit.aesthetic_rubric(g, scores, evidence, building_report=geo)`。若客观指标显示仍有方盒建筑/平立面/克隆建筑，E8 直接不通过且自评高分会被判为矛盾；闸门 G7 会同时核对分数、证据与客观指标。
 
 | 维度 | 1–2 分（不合格） | 3 分（及格） | 4–5 分（优秀） |
 |---|---|---|---|
@@ -115,6 +115,38 @@ shapes.grand_entrance(g, center=16.0, y0=5, wall_coord=9, width=2, height=3,
 **两轮迭代法（必须执行）**：
 1. **第一轮·合理性**：生成后跑 C6/C7/C8；任何 FAIL（假楼梯、净空不足、小门大拱、窄门、无标识暗角入口）先修到 0。
 2. **第二轮·审美**：填 E8，找出最低分的 2 项，用具体改造提升（加圆塔/穹顶/门廊/凸窗/拱窗/材质层次/室内陈设/场地融合），重跑全链；再填 E8 记录改进前后证据。`E5` detail 要写明两轮各改了什么。
+
+## 4.5 确定性去方盒化审计：体量造型与重复度（E9）
+
+E8 自评可能“自我感觉良好”，所以新增**确定性几何审计 E9**（`audit.building_audit(g, buildings)`），直接量每栋主建筑：
+
+```python
+geo = audit.building_audit(g, {
+    # 名称: (x0, x1, y0, y1, z0, z1) —— bbox 紧贴该建筑自身，y0 取建筑自己的地基/地板层，
+    # 不要把周围地形/广场/草坪包进来（否则 footprint 会变成整块矩形）；必要时用 footprint_y=(lo,hi)
+    "主殿": (20, 70, 5, 55, 30, 100),
+    "图书馆": (80, 120, 5, 40, 30, 80),
+})
+ar.check("体量造型与重复度（去方盒化硬指标）", geo["ok"], f"...", data=geo, check_id="E9")
+rubric = audit.aesthetic_rubric(g, scores, evidence, building_report=geo)
+```
+
+每栋主建筑计算：
+- `rect_ratio` = footprint 面积 / 轴对齐外接矩形面积（footprint 为 bbox 内非空气柱的并集并填充内部空洞，所以十字/L/U/圆塔的墙圈能读成对应形状）；
+- `corners` = footprint 占据外接矩形 4 个角点的数量（0–4）；
+- **`boxy` 判定**：`(rect_ratio ≥ 0.90 且 corners ≥ 3)` 或 `rect_ratio ≥ 0.95` → `boxy_footprint`。纯长方体/几乎占满外接矩形的建筑直接 FAIL；L/U/T/十字/八角/切角/圆弧/带真实凸出体量的建筑可通过。
+- **`facade_depth`**：在 20%–80% 高度带内，量四个方向外墙最外缘坐标的变化范围；`< 2` → `flat_facade`（墙面没有 2–3 格凹凸）。
+- **`repetitive_building_shape`**：两栋主建筑的归一化 footprint（12×12）IoU ≥ 0.90 → 判定为同一方盒模板克隆，FAIL。
+- `main_buildings == 0`（没登记主建筑）也 FAIL；小棚屋/附属小构筑物可不登记，但每栋主要建筑必须登记。
+
+**修复工具（`mcgen.curves` + `mcgen.shapes`）**：
+- 非矩形平面偏移：`curves.l_shape_offsets`、`u_shape_offsets`、`t_shape_offsets`、`cross_offsets`、`octagon_offsets`、`rect_offsets`；
+- 用平面生成地板/墙：`shapes.footprint_floor(g, offsets, ox, oz, y, material)`、`shapes.footprint_walls(g, offsets, ox, oz, y0, y1, material, thickness=1)`；
+- 屋顶：`shapes.gable_roof(...)`（双坡）、`shapes.hip_roof(...)`（四坡/攒尖）、已有 `curves.cylinder/cone_roof/dome/layered_dome`；
+- 立面凹凸：`shapes.bay_window(g, x, y0, z, side, width, depth, height, wall_material, glass_material)`（凸窗）、`shapes.stepped_terrace(...)`（退台）；
+- 每栋主建筑至少换一种平面形态/屋顶形式，不要多栋共用同一矩形模板换色。
+
+**E8 交叉核对**：`aesthetic_rubric(..., building_report=geo)` 要求 `objective_ok`（主建筑 ≥1、boxy=0、flat_facade=0、repetitive_pairs=0）且自评不得与客观矛盾（如 boxy>0 却给 massing/silhouette ≥4，flat_facade>0 却给 facade_depth ≥4，repetitive>0 却给 originality_detail ≥4）；否则 E8 `ok=False`、`inconsistencies` 列出矛盾。闸门 G7 校验 E8 的 `objective` 数据，G8 校验 E9 数据（problems=0、boxy/flat/repetitive=0、buildings 非空）。
 
 ## 5. 透视预览：像玩家一样看自己的建筑
 
@@ -139,12 +171,14 @@ render.render_perspective(g, "预览/透视_大厅.png", eye=(22.5, 6.7, 11.5), 
 | 楼梯被楼板/天花板压住，玩家进不去 | C7 `stair_headroom` / C6 unreached | 楼梯井开洞（上层平台挖掉楼梯投影范围），每级上方留 2 格空气 |
 | 楼梯 1 格宽/无平台/悬空 | C7 `stair_too_narrow`/`stair_no_landing`/`stair_unsupported` | 加宽到 ≥3（服务 ≥2）、`landing_depth≥1`、`support=` 梯梁 |
 | 大拱门底下两扇小门 | C8 `small_door_in_large_opening` | `shapes.double_door(count=开口宽度)` 或留空做敞开拱门/门廊，或上部填窗棂雕饰 |
-| 宽走廊配窄入口 | C8 `narrow_entrance` | 入口加宽到 ≥走廊宽-1，或改双开/多扇门/敞开门廊 |
+| 宽走廊配窄入口 | C8 `narrow_entrance` | 入口加宽到 ≥走廊宽-1，或改双开门/宽大拱门/敞开门廊（不要排一排小门） |
 | 入口藏在犄角旮旯没人看得见 | C8 `hidden_entrance_unmarked` | 角落入口保留也行：加灯/灯笼/旗帜/招牌/门廊台阶；最好主入口居中显眼 |
-| 火柴盒房子、审美差 | E8 低分 | 按 design-guide 第 9/13/14 节：曲线体量、多样屋顶、立面线脚、材质配色、室内外陈设、场地融合 |
+| 火柴盒/长方形方盒房子反复出现 | E9 `boxy_footprint` / `flat_facade` / `repetitive_building_shape` | 每栋主建筑登记 bbox 跑 `building_audit`；改用 L/U/T/十字/八角/圆弧平面或加凸窗/角塔/门廊/半圆后殿/翼楼；立面加 2 格以上进深；多栋不要共用同一矩形模板 |
+| 5 扇以上单格门并排像栅栏 | C8 `door_row_overuse` | 宽大拱门/门廊改敞开（`gate="open"`）或铁栅/闸门（`gate="bars"`）或自定义宽大双开大门；门是可选的，由设计判断 |
+| 火柴盒房子、审美差 | E8/E9 | 按 design-guide 第 9/13/14 节与本文第 4.5 节：先过 E9 硬指标，再填 E8 并传 building_report；曲线体量、多样屋顶、立面线脚、材质配色、室内外陈设、场地融合 |
 | 门/床/高花/柱轴朝向错 | C5 | 用 `mcgen.shapes` 助手生成 |
 | 桌子/地面上方飘着方块、地毯、蜡烛 | B5 `floating_component` | 摆件放到桌面/地面/台面上；吊灯用灯笼或链条连到天花板；删除无支撑的漂浮装饰 |
-| 小门塞在大拱窗/玻璃拱门下、门偏在拱门一边 | C8 `small_door_in_large_opening` / `door_misaligned_with_opening` | 用 `shapes.grand_entrance(center=...)` 居中生成同宽大门/铁栅门/敞开拱门；或填拱上部窗棂雕饰；确保门与拱中心对齐 |
+| 小门塞在大拱窗/玻璃拱门下、门偏在拱门一边 | C8 `small_door_in_large_opening` / `door_misaligned_with_opening` | 用 `shapes.grand_entrance(center=...)` 居中生成敞开拱门/铁栅闸门/协调的大门（门可选，宽门默认敞开）；或填拱上部窗棂雕饰；确保门与拱中心对齐 |
 | 浮空岛被误报悬空 | B5 `floating_structure_undeclared` | 用户同意的浮空结构用 `allow_floating_boxes=[(x0,x1,y0,y1,z0,z1), ...]` 或 `allow_ungrounded_large=True` 显式声明并在 detail 说明 |
 
 ## 7. 一键自检模板
@@ -164,9 +198,12 @@ ar.check("楼梯真实性", stairs["problems"] == 0, f"...", data=stairs, check_
 # C8 入口比例/连续性/显眼度（必须 0）
 ent = audit.entrance_audit(g)
 ar.check("入口合理性", ent["problems"] == 0, f"...", data=ent, check_id="C8")
-# E8 审美评分表（10 维，每项 1-5 分 + 具体证据，均分>=4.0 单项>=3）
-rubric = audit.aesthetic_rubric(g, scores, evidence)
-ar.check("审美评分表", rubric["ok"], f"均分 {rubric['average']} 最低 {rubric['min_score']}", data=rubric, check_id="E8")
+# E9 体量造型与重复度（确定性硬指标：主建筑非方盒、立面进深>=2、无克隆平面）
+geo = audit.building_audit(g, {"主殿": (20, 70, 5, 55, 30, 100), "图书馆": (80, 120, 5, 40, 30, 80)})
+ar.check("体量造型与重复度", geo["ok"], f"方盒={geo['boxy_buildings']} 平立面={geo['flat_facade_buildings']} 重复对={geo['repetitive_pairs']}", data=geo, check_id="E9")
+# E8 审美评分表（10 维，每项 1-5 分 + 具体证据，均分>=4.0 单项>=3；必须传 building_report 交叉核对）
+rubric = audit.aesthetic_rubric(g, scores, evidence, building_report=geo)
+ar.check("审美评分表", rubric["ok"], f"均分 {rubric['average']} 最低 {rubric['min_score']} objective={rubric['objective_ok']}", data=rubric, check_id="E8")
 ```
 
-闸门默认必备编号：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8`（有室内加 `C3`，有水/熔岩加 `D1`）。
+闸门默认必备编号：`A1 B1 B3 B5 C5 C6 C7 C8 E5 E6 E7 E8 E9`（有室内加 `C3`，有水/熔岩加 `D1`）；G7 校验 E8 分数/证据/objective 交叉核对，G8 校验 E9 几何指标。
