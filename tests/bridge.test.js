@@ -74,4 +74,12 @@ test('routes are allowlisted and token usage is counted once per session', async
     running:1,limit:2,usage:null,delegation:true})
   services.subagents.capacityOf=()=>({running:0,limit:0})
   assert.equal((await status()).delegation,false)
+  agent.model={current:()=>({provider:'a',model:'main',reasoningEffort:'high',privateConfig:'hidden'})}
+  services.subagentModelSelection.defaultRoute=()=>undefined
+  assert.deepEqual((await status()).leadModel,{provider:'a',model:'main'})
+  assert.deepEqual((await status()).childDefault,{source:'inherit',expected:{provider:'a',model:'main'}})
+  services.subagentModelSelection.defaultRoute=()=>({provider:'b',model:'child',secret:'hidden'})
+  assert.deepEqual((await status()).childDefault,{source:'settings',expected:{provider:'b',model:'child'}})
+  services.subagents.getProvider=()=>({agentRouteDefaults:{provider:'c',model:'fixed'}})
+  assert.deepEqual((await status()).childDefault,{source:'provider',expected:{provider:'c',model:'fixed'}})
 })

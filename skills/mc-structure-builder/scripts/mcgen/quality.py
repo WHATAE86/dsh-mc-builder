@@ -118,6 +118,77 @@ def _decorations(g):
     return count, errors
 
 
+def entry_axes(g, axes):
+    """Measure straight, level ceremonial approaches. A side detour isn't a front door."""
+    if not isinstance(axes,list) or not axes:
+        raise ValueError('entry_axes 需逐条登记主入口直线段')
+    profiles = [audit._classify_state(s) for s in g.palette]
+    passable = np.array([p[0] and parse_state(s)[0] not in ('minecraft:water','minecraft:bubble_column')
+                         for p,s in zip(profiles,g.palette)])
+    support = np.array([p[1] > 0 for p in profiles])
+    problems = []
+    for item in axes:
+        name = item['name']
+        direction = item['along']
+        width, y = item['width'], item['feet_y']
+        start, end = item['span']
+        lo, hi = item['opening']
+        if direction not in ('x','z') or any(type(n) is not int for n in (width,y,start,end,lo,hi)):
+            raise ValueError('入口轴线需指定 x/z 方向和整格坐标')
+        # Orient as [height, transverse, longitudinal] for either direction.
+        blocks = g.blocks if direction == 'z' else g.blocks.transpose(0,2,1)
+        if not (1 <= y < g.Y-1 and 0 <= start < end < blocks.shape[2] and
+                0 <= lo <= hi < blocks.shape[1] and 1 <= width <= hi-lo+1):
+            raise ValueError(f'{name}：入口坐标越界或登记净宽超过门洞')
+        center = (lo+hi)/2
+        left = (lo+hi-width+1)//2
+        right = lo+hi-left
+        strip = blocks[y-1:y+2,left:right+1,start:end+1]
+        ok = support[strip[0]] & passable[strip[1:]].all(axis=0)
+        if not ok.all():
+            u,v = np.argwhere(~ok)[0]
+            x,z = int(left+u),int(start+v)
+            if direction=='x': x,z=z,x
+            problems.append(dict(name=name,issue='主通道断路、缺地板或净空不足',at=[x,y,z],blocked=int((~ok).sum())))
+        # Probe a real stripe or pair of borders at the stated cross-section.
+        if 'stripe' in item:
+            section, material = item['stripe']
+            if type(section) is not int or not start<=section<=end:
+                raise ValueError('道路横截面不在轴线段内')
+            ids = [i for i,s in enumerate(g.palette) if parse_state(s)[0]==parse_state(material)[0]]
+            marks = np.flatnonzero(np.isin(blocks[y-1,:,section],ids))
+            marks = marks[(marks>=lo-width)&(marks<=hi+width)]
+            mid = float(marks.mean()) if marks.size else None
+            if mid is None or abs(mid-center) > .5:
+                problems.append(dict(name=name,issue='道路标线缺失或偏离门洞中线',opening=center,road=mid))
+    return dict(checked=len(axes),problems=len(problems),samples=problems[:8])
+
+
+def garden_zones(g, zones):
+    """Measure planted grounds per agreed garden, excluding sky and unrelated terrain."""
+    if not isinstance(zones,list) or not zones:
+        raise ValueError('garden_zones 需要实际约定的园林分区')
+    bases = [parse_state(s)[0].split(':')[-1] for s in g.palette]
+    grass = np.array([s=='grass_block' for s in bases])
+    air = np.array([s in ('air','cave_air','void_air') for s in bases])
+    leaves = np.array([s.endswith('_leaves') for s in bases])
+    stats, issues = [], []
+    for zone in zones:
+        name=zone['name']; x,a,z,c=zone['rect']; y=zone['ground_y']
+        if any(type(n) is not int for n in (x,a,z,c,y)) or not (0<=x<=a<g.X and 0<=z<=c<g.Z and 0<=y<g.Y-1):
+            raise ValueError(f'{name}：园林分区坐标无效')
+        area=g.blocks[y:,x:a+1,z:c+1]; lawn=grass[area[0]]
+        bare=int((lawn & air[area[1:]].all(axis=0)).sum())
+        crowns=int(leaves[area[1:]].any(axis=0).sum())
+        row=dict(name=name,grass=int(lawn.sum()),bare=bare,canopy=crowns)
+        stats.append(row)
+        if zone.get('trees') and not crowns:
+            issues.append(dict(**row,issue='约定的树阵或林地无树冠'))
+        if row['grass']>=1024 and bare>=.90*row['grass']:
+            issues.append(dict(**row,issue='园林区九成以上草地为空，检查缺少的景观层次与路径'))
+    return dict(zones=stats,problems=len(issues),samples=issues[:8])
+
+
 def inspect_model(g, plan, interior=True):
     """Evaluate shared checks. The plan supplies actual design intent, not scores."""
     buildings = _registry(g, plan)
@@ -204,6 +275,10 @@ def inspect_model(g, plan, interior=True):
             if not (0<=x<=a<g.X and 0<=y<b<g.Y and 0<=z<=c<g.Z) or not passable[y:b+1,x:a+1,z:c+1].all():
                 blocked.append(box)
         add('C1','门廊全厚净空',dict(problems=len(blocked),samples=blocked))
+    if 'entry_axes' in plan:
+        add('C9','主路对齐并直达内厅',entry_axes(g,plan['entry_axes']))
+    if 'garden_zones' in plan:
+        add('E11','约定园林分区与树冠',garden_zones(g,plan['garden_zones']))
     fluid = audit.fluid_containment_audit(g)
     add('D1','流体围护',fluid,not fluid['leaks'])
     geo = audit.building_audit(g,buildings)

@@ -781,11 +781,24 @@ def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
             rows.append(dict(stage=member['stage'], job=JOB_SPECS[job]['label'],
                              agent=member['agent'], model=_model_args(cfg,job) or '跟随 DSH 默认',
                              work=member.get('direction') or member.get('description') or JOB_SPECS[job]['task']))
+    by_model = {}
+    by_stage = {}
+    for row in rows:
+        model = row['model']
+        key = (model['provider'],model['model']) if isinstance(model,dict) else None
+        if key not in by_model:
+            by_model[key] = dict(code=f'M{len(by_model)+1}', model=model, count=0, jobs={})
+        bucket = by_model[key]
+        bucket['count'] += 1
+        bucket['jobs'][row['job']] = bucket['jobs'].get(row['job'],0) + 1
+        row['modelCode'] = bucket['code']
+        by_stage.setdefault(row['stage'],[]).append(row['agent'])
     return dict(status=status, digest=digest, calls=[], team=cfg['team'],
+                modelGroups=list(by_model.values()), stageGroups=by_stage,
                 headcount=cfg['headcount'] + cfg.get('extraSeats',0), lead=1,
                 order=plan['stage_order'], members=rows, fusionPhases=cfg.get('fusionPhases',[]),
                 reusePanel=cfg.get('management',{}).get('reusePanel',True),
-                hint='主管按实际项目补齐负责区域、工作内容和执行顺序，展示名单后单独确认；未确认不得委派。')
+                hint='先按模型汇总，再按阶段列岗位、成员和具体区域职责；另列主管与额外融合席位。确认前不得委派。')
 
 
 def staged_dispatch(plan: dict) -> dict[str, Any]:

@@ -9,6 +9,12 @@ const properties = {
   library: { type: 'string' }, id: { type: 'string' },
 }
 
+// Read only identifiers, never provider configuration or session transcripts.
+function route(value) {
+  if (typeof value?.provider === 'string' && value.provider && typeof value.model === 'string' && value.model)
+    return { provider: value.provider, model: value.model }
+}
+
 async function runtime(ctx, exec) {
   const tree = ctx.get?.('subagents')
   const query = ctx.get?.('sessionQuery')
@@ -19,9 +25,22 @@ async function runtime(ctx, exec) {
   const { running: runningChildren, limit: childLimit } = tree.capacityOf(caller)
   const result = { available: true, runningChildren, childLimit,
     running: runningChildren + 1, limit: childLimit + 1, usage: null }
+  const spawn = tree.getProvider?.('spawn')
+  const lead = route(caller.model?.current?.())
+  if (lead) result.leadModel = lead
+  if (spawn) {
+    const defaults = spawn.agentRouteDefaults
+    const selection = ctx.get?.('subagentModelSelection')
+    if (defaults !== undefined) {
+      result.childDefault = { source: 'provider', expected: route(defaults) ?? null }
+    } else if (selection?.defaultRoute) {
+      const chosen = route(selection.defaultRoute())
+      result.childDefault = { source: chosen ? 'settings' : 'inherit', expected: chosen ?? lead ?? null }
+    }
+  }
   // Shared task boards and native delegation are independent DSH features.
   if (tree.getProvider && tree.resolveMaxDepth) {
-    result.delegation = !!tree.getProvider('spawn') && tree.resolveMaxDepth() !== 0 && childLimit > 0
+    result.delegation = !!spawn && tree.resolveMaxDepth() !== 0 && childLimit > 0
     if (!result.delegation) result.reason = '请检查子智能体提供方、最大深度与并发上限；可改用节能单人模式或暂停。'
   }
   if (!query) return result

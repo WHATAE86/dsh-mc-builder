@@ -18,5 +18,7 @@ shapes.grand_entrance(g,center=15.5,y0=5,wall_coord=9,width=5,height=7,axis='x')
 - `buildings` 每栋一个 `dict(name='星厅', box=[x0,x1,y0,y1,z0,z1], footprint_y=[下,上])`。box 从自己的基底到尖顶；footprint_y 取连续主体墙身，避开草地和出檐。`roofs` 是屋顶专用完整状态名列表，如 `['dark_prismarine','oxidized_copper']`，不要漏材质。`pavilion` 返回登记项，屋面材质见 `atelier.ROOFS`。
 - `seeds` 单一起点，如 `[[16,5,3]]`；`targets` 列出每栋每层每厅实际站立的空气格 `[x,y,z]`，脚下地板在 y-1。`portals` 每栋至少一个入口全厚无阻挡范围（与 box 同顺序，净高≥2，例 `[[15,16,5,6,8,10]]`）。纯外观项目用 `--no-interior` 初始化，不伪造通行目标。
 - `views` = `[[入口眼睛xyz,注视点xyz],[室内眼睛xyz,注视点xyz],[全景眼睛xyz,注视点xyz]]`，眼高约脚底+1.62。附加 `colors={'方块名':'#RRGGBB'}` 补未知颜色。`section_z` 指定剖面。
+- 有直通礼仪轴时按实际坐标登记 `entry_axes=[dict(name='前庭到主殿',along='z',span=[8,30],feet_y=5,width=3,opening=[13,17],stripe=[27,'gold_block'])]`。此例沿 Z，从殿内穿过内外墙一直到前庭，门洞横向 X=13..17，中央净宽 3；标线在 Z=27 的地板上。`stripe` 仅在有清晰单线或对称边线时填，选不含同材料装饰的横截面。沿 X 时横向为 Z。平直段分别登记，转弯、台阶另按实际路线检查，禁止把终点截在内墙前。
+- 约定园林逐区登记 `garden_zones=[dict(name='北坡林地',rect=[2,60,5,46],ground_y=8,trees=True)]`。rect 为 X起止、Z起止；不同标高分区，树阵填 `trees=True`。检查无树冠和大片裸草（≥1024 草格且≥90% 上方全空），并人工对照步道、树丛层次、藤架等清单。保留用户明确指定的空草坪、天然荒地或禁建区，不作为待绿化区。
 - 可选 `allowed_mask` 布尔数组 `[X,Z]` 限定允许范围，不能为过审减掉可建空地。浮岛用 `floating=[box]` 和 `floating_reason`；屋檐等非通行楼梯只可单列 `ornaments=[[x,y,z],...]` 和 `ornament_reason`，不登记普通踏步。
 - 同题基准：上次认可的新版报告作 `python build.py --baseline 上次/审计报告.json --out 新目录`。基准不自动覆盖。旧项目无 plan，先补登记而非猜测位置。命令失败看 `审计报告.json` 对应编号和 samples，别整份读。特殊结构需项目专项复查。

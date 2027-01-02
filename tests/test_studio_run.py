@@ -43,6 +43,9 @@ class ProjectBatches(unittest.TestCase):
                 self.assertEqual(listing['calls'],[])
                 self.assertEqual(listing['headcount'],30)
                 self.assertEqual(len(listing['members']),29)
+                self.assertEqual([(g['count'],g['model']) for g in listing['modelGroups']],
+                                 [(27,'跟随 DSH 默认'),(2,{'provider':'test','model':'roof-model'})])
+                self.assertEqual(len(listing['stageGroups']['build']),11)
                 self.assertNotIn('prompt',str(listing))
                 self.assertTrue(any(row['model']=={'provider':'test','model':'roof-model'} for row in listing['members']))
                 self.assertFalse((self.out/'派发进度.json').exists())
