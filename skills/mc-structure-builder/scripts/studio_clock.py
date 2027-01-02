@@ -138,7 +138,7 @@ def record(out, plan, state, result, running, limit):
         elif roles.intersection(calls) or not roles <= done | flying:
             batch['interrupted'] = True
             clock['partial'] = True
-    if status == 'dispatch' and calls:
+    if status in ('dispatch', 'handoff') and calls:
         clock['batches'].append(dict(wave=state['waves'], stage=stage, start=now, roles=calls))
     # Collapse identical polls. Compare only the same observed handoff, never weighted %.
     key = [status, stage, state.get('waves', 0), len(total), len(done), len(flying), limit, clock['round']]

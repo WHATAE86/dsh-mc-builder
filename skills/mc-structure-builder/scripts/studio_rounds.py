@@ -191,7 +191,8 @@ def route_batch(out, plan, state, stage, batch):
         key = 'message' if call['tool'] == 'send_message' else 'prompt'
         prompt = args[key] + '\n' + '\n'.join(lines)
         if role in current['reuse']:
-            result.append(dict(call, tool='send_message', args=dict(agent=seats[role]['agent'], message=prompt)))
+            agent = state.get('designAgents', {}).get(role, seats[role]['agent'])
+            result.append(dict(call, tool='send_message', args=dict(agent=agent, message=prompt)))
         else:
             result.append(dict(call, args={**args, key: prompt}))
             current['reuse'].append(role)  # also reuse a first-time panelist on resume

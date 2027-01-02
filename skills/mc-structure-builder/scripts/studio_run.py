@@ -13,6 +13,7 @@ import studio_team as T
 import studio_schedule as schedule
 import studio_clock
 import studio_rounds as rounds
+import studio_recovery as recovery
 from studio_budget import STAGES, RATES, LEAD_ESTIMATE, validate_allocation
 from studio_policy import management_summary
 
@@ -171,6 +172,11 @@ def _advance(out,plan,state,limit,running,spent,resume,*,verified=None):
         sent=state.setdefault('issued',[])
         for call in batch:
             if call['role'] not in sent: sent.append(call['role'])
+        state.setdefault('lastCalls',{}).update({c['role']:c for c in batch})
+    lead_action=recovery.lead_step(out,plan,state)
+    if lead_action:return lead_action
+    failure=recovery.blocked(out,plan,state)
+    if failure:return failure
     if state['pending']:
         missing=[r for r in state['pending'] if not ready(r)]
         if resume and running==1:missing=[]
@@ -284,17 +290,30 @@ def next_batch(folder, *, limit, running, spent=0, usage=None, resume=False, del
     try:
         plan=_plan(out); stamp=T._sha256(out/'任务清单.json')
         if not delegation and plan['settings']['subagents']:
+            checkpoint=recovery.status(out)
             return {'status':'unavailable','calls':[],'choices':['solo','pause'],
-                    'message':'当前不能派发子智能体。可确认改由主管单人建造（无独立验收）或暂停，已有成果保留。'}
+                    'options':['lead_takeover','pause'],'checkpoint':checkpoint['counts'],
+                    'message':'当前不能派发子智能体。可由主管接管缺失工作（无独立验收）或暂停，已有成果保留。'}
         listing=T.roster(out,plan)
         if listing['status'] not in ('confirmed','solo'):return listing
         state=T._load(path) if path.exists() else dict(plan=stamp,spent=0,reserved=LEAD_ESTIMATE,pending=[],waves=0)
         if state['plan']!=stamp:raise ValueError('分工已更改，请另建项目目录')
+        if delegation:
+            recovery.clear_project_failure_state(state)
         if usage is not None:
             if type(usage) is not int or usage<0:raise ValueError('会话用量无效')
             baseline=state.setdefault('baseline',usage)
             spent=max(spent,usage-baseline)
         verified=set()
+        action=recovery.outgoing(out,plan,state)
+        if action:
+            if 'modelPolicy' in plan['settings'] or models is not None:
+                T.routes.validate_calls(action['calls'],models)
+            if compact:_brief_calls(out,action)
+            action['_completed']=sorted(verified)
+            action['timing']=studio_clock.record(out,plan,state,action,running,limit)
+            _save(path,state)
+            return action
         result=_advance(out,plan,state,limit,running,spent,resume,verified=verified)
         if result['status']=='dispatch':
             from studio_zones import augment

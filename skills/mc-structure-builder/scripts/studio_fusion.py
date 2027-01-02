@@ -366,6 +366,11 @@ def _dispatch_calls(plan: dict, state: dict, phase: str, members: list[dict],
         role = member['role']
         base = member.get('agent') or f'mc-{role}'
         prompt = _prompt(out, plan, state, phase, member, scopes, digest, mgmt)
+        transfer = state.get('transfers', {}).get(role, {})
+        if transfer.get('kind') == 'subagent' and not transfer.get('reuse'):
+            base = transfer.get('agent', base)
+            if transfer.get('route'):
+                model_args = dict(transfer['route'])
         if reuse and role in first:
             call = {'tool': 'send_message', 'role': role, 'job': 'integrators',
                     'args': {'agent': first[role]['agent'], 'message': prompt}}

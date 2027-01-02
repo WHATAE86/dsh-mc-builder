@@ -127,6 +127,9 @@ def evidence(out, delivery, team, versions):
                 require(not opinion.get('simulated'), '模拟意见不能充当独立评审')
             for name in ('融合方案.json', '方案对比.png', '约束检查.json', '方案对比.json'):
                 files['团队/' + name] = project / name
+            progress = project / '派发进度.json'
+            if progress.is_file():
+                files['团队/派发进度.json'] = progress
             source = delivery / '融合来源.json'
             if source.exists():
                 origin = read('成品/融合来源.json', source)
