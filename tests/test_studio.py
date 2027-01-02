@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'skills' / 'mc-structure-builder' / 'scripts'))
 from mcgen import Grid, catalog, components
@@ -30,6 +31,91 @@ class StudioFlow(unittest.TestCase):
 
     def call(self, action, **payload):
         return self.studio().execute(action, payload)
+
+    def test_recycle_and_restore_is_local_and_exact(self):
+        self.call('import', path=str(self.lib))
+        key = dict(library='sample',id='small')
+        self.call('review', **key, status='featured')
+        self.call('use', **key)
+        self.call('favorite', **key)
+        item = self.call('detail', **key)
+        files = [self.lib/'components/small.json', self.lib/'previews/small.png']
+        original = [p.read_bytes() for p in files]
+        with patch('studio.repository.publish') as publish:
+            self.call('delete', **key, confirmed=True, revision=item['revision'])
+            self.assertTrue(all(not p.exists() for p in files))
+            self.assertEqual(catalog.scan(self.lib)['items'], [])
+            self.assertEqual(self.call('search'), [])
+            state = self.call('state')
+            self.assertEqual(state['total'], 0)
+            self.assertEqual(state['settings']['selected'], [])
+            self.assertEqual(self.studio().data['favorites'], [])
+            self.assertNotIn('sample:small', self.call('defaults')['selected'])
+            token = state['trash'][0]['token']
+            self.assertFalse((self.lib/'trash').exists())
+            with self.assertRaises(ValueError): self.call('undelete', **key, token=token)
+            self.call('undelete', **key, token=token, confirmed=True)
+            publish.assert_not_called()
+        self.assertEqual([p.read_bytes() for p in files], original)
+        self.assertEqual(self.call('state')['trash'], [])
+        restored = self.call('detail', **key)
+        self.assertTrue(restored['favorite'])
+        self.assertFalse(restored['selected'])
+        self.assertEqual(restored['status'], 'featured')
+        self.assertEqual(len(self.call('search')), 1)
+
+    def test_recycle_confirmation_staleness_and_rollback(self):
+        self.call('import', path=str(self.lib))
+        key = dict(library='sample',id='small')
+        rev = self.call('detail', **key)['revision']
+        with self.assertRaises(ValueError): self.call('delete', **key, revision=rev)
+        self.call('review', **key, status='verified')
+        with self.assertRaises(ValueError): self.call('delete', **key, revision=rev, confirmed=True)
+        rev = self.call('detail', **key)['revision']
+        before = catalog.scan(self.lib)
+        for obj, method in ((catalog, '_write_index'), (Studio, 'save')):
+            with patch.object(obj, method, side_effect=OSError('disk full')), self.assertRaises(OSError):
+                self.call('delete', **key, revision=rev, confirmed=True)
+            self.assertEqual(catalog.scan(self.lib),before)
+            self.assertEqual(self.call('state')['trash'],[])
+            self.assertTrue((self.lib/'previews/small.png').is_file())
+        with patch('studio.os.access',return_value=False), self.assertRaises(ValueError):
+            self.call('delete', **key, revision=rev, confirmed=True)
+
+    def test_trash_is_bound_to_the_original_directory(self):
+        self.call('import', path=str(self.lib))
+        key = dict(library='sample',id='small',confirmed=True)
+        self.call('delete', **key, revision=self.call('detail', **key)['revision'])
+        self.call('remove',library='sample')
+        other = self.base/'other'
+        catalog.init(other,'sample','同名库')
+        self.call('import',path=str(other))
+        entry = self.call('state')['trash'][0]
+        self.assertFalse(entry['connected'])
+        self.assertEqual(entry['root'],str(self.lib))
+        self.assertEqual(entry['status'],'candidate')
+        with self.assertRaises(ValueError): self.call('undelete', **key,token=entry['token'])
+        self.call('remove',library='sample')
+        self.call('import',path=str(self.lib))
+        self.call('undelete', **key,token=entry['token'])
+        self.assertEqual(len(catalog.scan(self.lib)['items']),1)
+        self.assertEqual(catalog.scan(other)['items'],[])
+
+    def test_restore_rejects_replaced_target_corruption_and_overwrite(self):
+        self.call('collect', path=str(self.archive))
+        key = dict(library='personal',id='small',confirmed=True)
+        rev = self.call('detail', **key)['revision']
+        self.call('delete', **key, revision=rev)
+        token = self.call('state')['trash'][0]['token']
+        with self.assertRaises(ValueError): self.call('undelete', **key, token='../studio')
+        with patch.object(Studio, 'save', side_effect=OSError('disk full')), self.assertRaises(OSError):
+            self.call('undelete', **key, token=token)
+        self.assertEqual(self.call('state')['total'], 0)
+        self.call('collect', path=str(self.archive))
+        with self.assertRaisesRegex(ValueError, '编号'): self.call('undelete', **key, token=token)
+        (self.home/'trash'/(token+'.json')).write_bytes(b'corrupt')
+        with self.assertRaisesRegex(ValueError, '损坏'): self.call('undelete', **key, token=token)
+        self.assertEqual(self.call('state')['total'],1)
 
     def test_collection_review_promote_and_export(self):
         self.assertNotIn('github', self.call('defaults'))

@@ -138,10 +138,23 @@ window.__ModuleLoader__.load({
         'remove.title': '移除挂载',
         'remove.message': '确认从工作区移除库 {library}？仅移除挂载，不会删除磁盘文件。',
         'publish.title': '发布到 GitHub',
-        'publish.message': '确认将库 {library} 的已验证白名单文件推送到 {url}？不会强制推送。',
+        'publish.message': '确认将 {library} 发布到 {url}？本机已删除或停用的构件也会从远端移除。',
+        'trash.tab': '回收站',
+        'trash.delete': '删除',
+        'trash.title': '删除这个构件？',
+        'trash.confirm': '移入回收站',
+        'trash.message': '将「{name}」（{id}）从「{library}」移到本机回收站，同时取消收藏和选用。已生成的投影不受影响。',
+        'trash.remote': '可从回收站恢复。现在不会修改 GitHub；手动发布该库时才会同步删除。',
+        'trash.connect': '前往库管理重新连接',
+        'trash.restore': '恢复',
+        'trash.restoreTitle': '恢复这个构件？',
+        'trash.restoreMessage': '将「{name}」（{id}）放回「{library}」，保留原审核状态和收藏，不自动选用。',
+        'trash.empty': '回收站是空的',
+        'trash.hint': '这里只保存本机删除的构件。点「恢复」可放回原库，不会覆盖同编号构件。',
+        'trash.offline': '请先连接原库',
         'restore.title': '恢复历史版本',
         'restore.message': '确认将库 {library} 恢复到 {revision}？不会丢失本地用户工作。',
-        'confirm.danger': '此操作需要二次确认',
+        'confirm.danger': '请核对名称和操作范围后再确认。',
         'sync.import': '导入 ZIP / 目录',
         'sync.importPath': '宿主 ZIP 或目录绝对路径',
         'sync.collect': '收集交付候选',
@@ -298,10 +311,23 @@ window.__ModuleLoader__.load({
         'remove.title': 'Unmount library',
         'remove.message': 'Unmount {library} from the workspace? Files on disk are kept.',
         'publish.title': 'Publish to GitHub',
-        'publish.message': 'Push verified whitelist files of {library} to {url}? No force push.',
+        'publish.message': 'Publish {library} to {url}? Locally deleted or retired items will also be removed from the remote library.',
+        'trash.tab': 'Recycle bin',
+        'trash.delete': 'Delete',
+        'trash.title': 'Delete this component?',
+        'trash.confirm': 'Move to bin',
+        'trash.message': 'Move “{name}” ({id}) from “{library}” to the local recycle bin and clear its favorite and selection? Existing schematics are unaffected.',
+        'trash.remote': 'You can restore this item from the bin. GitHub changes only when you manually publish the library.',
+        'trash.connect': 'Reconnect in Libraries',
+        'trash.restore': 'Restore',
+        'trash.restoreTitle': 'Restore this component?',
+        'trash.restoreMessage': 'Return “{name}” ({id}) to “{library}” with its original status and favorite, without selecting it?',
+        'trash.empty': 'The recycle bin is empty',
+        'trash.hint': 'Deleted components stay on this device. Restore to the original library without overwriting matching IDs.',
+        'trash.offline': 'Reconnect original library',
         'restore.title': 'Restore revision',
         'restore.message': 'Restore {library} to {revision}? Local user work is preserved.',
-        'confirm.danger': 'This action requires a second confirmation',
+        'confirm.danger': 'Check the name and scope before confirming.',
         'sync.import': 'Import ZIP / directory',
         'sync.importPath': 'Absolute host path to ZIP or directory',
         'sync.collect': 'Collect delivery candidates',
@@ -409,8 +435,8 @@ window.__ModuleLoader__.load({
 .mcb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mcb-stack{display:flex;flex-direction:column;gap:8px}
 .mcb-scroll{flex:1;min-height:0;overflow:auto;padding:0 20px 20px}
-.mcb-scroll::-webkit-scrollbar{width:8px;height:8px}
-.mcb-scroll::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:8px}
+:is(.mcb-scroll,.mcb-grid,.mcb-settingsGrid,.mcb-filterRail,.mcb-confirm)::-webkit-scrollbar{width:8px;height:8px}
+:is(.mcb-scroll,.mcb-grid,.mcb-settingsGrid,.mcb-filterRail,.mcb-confirm)::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:8px}
 .mcb-sectionTitle{margin:0 0 10px;font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary);letter-spacing:.3px;text-transform:uppercase}
 .mcb-sectionHint{margin:-5px 0 12px;color:var(--dsw-alias-label-secondary);font-size:11.5px}
 .mcb-panel{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
@@ -420,12 +446,12 @@ window.__ModuleLoader__.load({
 .mcb-catBtn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 9px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12.5px;text-align:left;cursor:pointer}
 .mcb-catBtn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .mcb-catBtn[data-active]{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-weight:600}
-.mcb-mainCol{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.mcb-mainCol{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .mcb-toolbar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .mcb-search{flex:1;min-width:180px;max-width:340px}
 .mcb-selectWrap{min-width:146px;max-width:220px}
 .mcb-counts{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
-.mcb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(202px,1fr));gap:13px;align-content:start;padding:16px 20px}
+.mcb-grid{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(auto-fill,minmax(202px,1fr));gap:13px;align-content:start;padding:16px 20px}
 .mcb-card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;transition:border-color .15s,transform .15s,box-shadow .15s}
 .mcb-card:hover{border-color:var(--dsw-alias-brand-primary);box-shadow:var(--dsw-elevation-prominent);transform:translateY(-1px)}
 .mcb-card[data-selected]{border-color:var(--dsw-alias-brand-primary)}
@@ -448,6 +474,7 @@ window.__ModuleLoader__.load({
 .mcb-tag{padding:1px 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:10px}
 .mcb-cardActions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:8px 10px 10px;border-top:1px solid var(--dsw-alias-border-l1)}
 .mcb-cardActions .mcb-btn{flex:1}
+.mcb-cardActions .mcb-btn.mcb-delete{flex:0 0 auto;padding:3px 6px}
 .mcb-pagination{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 20px 14px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:12px}
 .mcb-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:180px;padding:28px;color:var(--dsw-alias-label-secondary);font-size:13px;text-align:center}
 .mcb-libList{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-content:start;padding:16px 20px}
@@ -464,7 +491,7 @@ window.__ModuleLoader__.load({
 .mcb-revRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
 .mcb-revId{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-primary)}
 .mcb-revTitle{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mcb-settingsGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-content:start;padding:16px 20px}
+.mcb-settingsGrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px;align-content:start;padding:16px 20px}
 .mcb-choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:7px}
 .mcb-choice{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;text-align:left;cursor:pointer}
 .mcb-choice:hover{color:var(--dsw-alias-label-primary)}
@@ -490,8 +517,8 @@ window.__ModuleLoader__.load({
 .mcb-kv{display:flex;justify-content:space-between;gap:12px;font-size:12px}
 .mcb-kv span:first-child{color:var(--dsw-alias-label-secondary)}
 .mcb-kv span:last-child{color:var(--dsw-alias-label-primary);text-align:right;word-break:break-all}
-.mcb-confirmBackdrop{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 65%,transparent)}
-.mcb-confirm{width:min(420px,100%);padding:18px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent)}
+.mcb-confirm::backdrop{background:color-mix(in srgb,var(--dsw-alias-bg-base) 65%,transparent)}
+.mcb-confirm{margin:auto;width:min(420px,90vw);box-sizing:border-box;max-height:90vh;overflow:auto;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);padding:18px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent)}
 .mcb-confirm h3{margin:0 0 8px;font-size:15px}
 .mcb-confirm p{margin:0 0 14px;color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:1.55}
 .mcb-brief{margin:10px 20px 0;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
@@ -504,7 +531,7 @@ window.__ModuleLoader__.load({
 }
 @media (max-width: 620px){
   .mcb-libraryView{flex-direction:column}
-  .mcb-filterRail{width:100%;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+  .mcb-filterRail{box-sizing:border-box;max-height:22vh;width:100%;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}
   .mcb-catList{flex-direction:row;flex-wrap:wrap}
   .mcb-catBtn{width:auto}
   .mcb-grid{grid-template-columns:1fr}
@@ -681,6 +708,12 @@ window.__ModuleLoader__.load({
           const [busy, setBusy] = useState('')
           const [toast, setToast] = useState(null)
           const [confirm, setConfirm] = useState(null)
+          const confirmRef = useRef(null)
+          useEffect(() => {
+            const dialog = confirmRef.current
+            if (confirm && dialog && !dialog.open) dialog.showModal()
+            return () => { if (dialog?.open) dialog.close() }
+          }, [confirm])
           const [history, setHistory] = useState(null)
           const [syncLibrary, setSyncLibrary] = useState('')
           const [targetLibrary, setTargetLibrary] = useState('meridian')
@@ -749,6 +782,7 @@ window.__ModuleLoader__.load({
           const settings = settingsDraft || normalizeSettings(data && data.settings)
           const repoUrl = (paths.repoUrl ?? settings.github).trim()
           const libraries = (data && data.libraries) || []
+          const trash = data?.trash || []
           const syncTarget = libraries.find(lib => lib.id === syncLibrary)
           useEffect(() => {
             if (syncLibrary && !syncTarget) { setSyncLibrary(''); setHistory(null) }
@@ -844,6 +878,30 @@ window.__ModuleLoader__.load({
           function doUse(item) {
             void execute(labelOf(t, 'item.use'), () => call('use', { library: item.library, id: item.id }))
           }
+          function recycleButton(item, restoring = false, compact = false) {
+            const lib = libraries.find(entry => entry.id === item.library)
+            if (!restoring && !lib?.writable) return null
+            const action = restoring ? 'undelete' : 'delete'
+            const label = labelOf(t, restoring ? 'trash.restore' : 'trash.delete')
+            const target = { library: lib?.name || item.library, name: item.name, id: item.id }
+            const disconnected = restoring && !item.connected
+            const unavailable = disconnected || !lib?.writable
+            return h('button', {
+              type: 'button', className: `mcb-btn mcb-sm${compact ? ' mcb-delete' : ''}`, 'data-variant': restoring ? 'primary' : 'danger',
+              title: `${label} · ${item.name}`,
+              'aria-label': `${label} · ${item.name}`, disabled: !!busy || unavailable || (!restoring && !item.revision),
+              onClick: () => confirmAction({
+                title: labelOf(t, restoring ? 'trash.restoreTitle' : 'trash.title'),
+                message: formatVars(labelOf(t, restoring ? 'trash.restoreMessage' : 'trash.message'), target)
+                  + (!restoring ? ' ' + labelOf(t, 'trash.remote') : ''),
+                danger: !restoring, button: restoring ? label : labelOf(t, 'trash.confirm'),
+                run: () => execute(label, () => call(action, {
+                  library: item.library, id: item.id, revision: item.revision, token: item.token, confirmed: true,
+                })),
+              }),
+            }, icon(restoring ? 'refresh' : 'trash', 13), compact ? null : disconnected ? labelOf(t, 'trash.offline')
+              : unavailable ? labelOf(t, 'common.readonly') : label)
+          }
           function doReview(item, status) {
             confirmAction({
               title: labelOf(t, 'review.title'),
@@ -920,6 +978,7 @@ window.__ModuleLoader__.load({
             { id: 'libraries', label: labelOf(t, 'tab.libraries'), icon: 'folder' },
             { id: 'sync', label: labelOf(t, 'tab.sync'), icon: 'sync' },
             { id: 'settings', label: labelOf(t, 'tab.settings'), icon: 'gear' },
+            { id: 'trash', label: `${labelOf(t, 'trash.tab')} (${trash.length})`, icon: 'trash' },
           ]
 
           return h('div', { className: 'mcb-shell', 'data-mc-studio': true },
@@ -1064,7 +1123,7 @@ window.__ModuleLoader__.load({
                       )
                       : visible.length === 0
                         ? h('div', { className: 'mcb-empty' }, icon('blueprint', 22), labelOf(t, 'common.empty'))
-                        : h('div', { className: 'mcb-grid' },
+                        : h('div', { key: requestKey, className: 'mcb-grid', tabIndex: 0, role: 'region', 'aria-label': labelOf(t, 'tab.library') },
                           ...visible.map(item => {
                             const key = `${item.library}:${item.id}`
                             const used = selectedKeys.has(key)
@@ -1125,6 +1184,7 @@ window.__ModuleLoader__.load({
                                   type: 'button', className: 'mcb-btn mcb-sm',
                                   disabled: !!busy, onClick: () => openDetail(item),
                                 }, icon('eye', 12), labelOf(t, 'item.detail')),
+                                recycleButton(item, false, true),
                                 (item.status === 'featured' || item.status === 'verified')
                                   && targetLibrary && targetLibrary !== 'personal' && targetLibrary !== item.library && h('button', {
                                   type: 'button', className: 'mcb-btn mcb-sm',
@@ -1147,6 +1207,26 @@ window.__ModuleLoader__.load({
                     }, labelOf(t, 'common.next')),
                   ),
                 ),
+              ),
+              tab === 'trash' && h('div', { className: 'mcb-scroll' },
+                h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'trash.tab')),
+                h('p', { className: 'mcb-sectionHint' }, labelOf(t, 'trash.hint')),
+                loadError ? h('p', { role: 'alert' }, loadError) : !trash.length
+                  ? h('div', { className: 'mcb-empty' }, icon('trash', 22), labelOf(t, loading ? 'common.loading' : 'trash.empty'))
+                  : h('div', { className: 'mcb-libList' }, ...trash.map(item => h('section', { className: 'mcb-libCard', key: item.token },
+                    h('h4', { className: 'mcb-libTitle' }, item.name),
+                    h('div', { className: 'mcb-libRoot' }, `${item.library} · ${item.id}`),
+                    h('div', { className: 'mcb-row' },
+                      item.status && h('span', { className: 'mcb-badge', 'data-status': item.status }, labelOf(t, `status.${item.status}`)),
+                      item.category && h('span', null, labelOf(t, `cat.${item.category}`)),
+                      item.deleted && h('time', { dateTime: item.deleted }, item.deleted.replace('T', ' ')),
+                    ),
+                    !item.connected && h('div', { className: 'mcb-libRoot' }, item.root),
+                    !item.connected && h('button', { type: 'button', className: 'mcb-btn',
+                      onClick: () => { setPath('import', item.root); setTab('libraries') },
+                    }, labelOf(t, 'trash.connect')),
+                    recycleButton(item, true),
+                  ))),
               ),
               tab === 'libraries' && h('div', { className: 'mcb-scroll' },
                 h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'tab.libraries')),
@@ -1532,6 +1612,7 @@ window.__ModuleLoader__.load({
                       type: 'button', className: 'mcb-btn', disabled: !!busy,
                       onClick: () => doFavorite(detail.item),
                     }, icon('star', 14), labelOf(t, detail.item.favorite ? 'item.favorited' : 'item.favorite')),
+                    recycleButton(detail.item),
                     libraries.find(lib => lib.id === detail.item.library && lib.writable)
                       && h('select', {
                         className: 'mcb-select', style: { width: 'auto' },
@@ -1556,10 +1637,11 @@ window.__ModuleLoader__.load({
                 ),
               ),
             ),
-            confirm && h('div', { className: 'mcb-confirmBackdrop' },
-              h('div', { className: 'mcb-confirm', role: 'alertdialog', 'aria-label': confirm.title },
+            confirm && h('dialog', { className: 'mcb-confirm', ref: confirmRef, role: 'alertdialog',
+              'aria-label': confirm.title, 'aria-describedby': 'mcb-confirm-message',
+              onCancel: event => { event.preventDefault(); event.stopPropagation(); setConfirm(null) } },
                 h('h3', null, confirm.title),
-                h('p', null, confirm.message),
+                h('p', { id: 'mcb-confirm-message' }, confirm.message),
                 confirm.danger && h('p', { className: 'mcb-hint', style: { marginTop: -6 } }, labelOf(t, 'confirm.danger')),
                 h('div', { className: 'mcb-row', style: { justifyContent: 'flex-end' } },
                   h('button', {
@@ -1569,8 +1651,7 @@ window.__ModuleLoader__.load({
                     type: 'button', className: 'mcb-btn',
                     'data-variant': confirm.danger ? 'danger' : 'primary',
                     onClick: runConfirm,
-                  }, labelOf(t, 'common.confirm')),
-                ),
+                  }, confirm.button || labelOf(t, 'common.confirm')),
               ),
             ),
           )

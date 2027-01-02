@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -69,7 +71,7 @@ class Studio:
         self.home = Path(store or home()).resolve()
         self.plugin = Path(plugin).resolve()
         self.file = self.home/'studio.json'
-        self.data = {'mounts':[], 'ignored':[], 'favorites':[], 'settings':{}}
+        self.data = {'mounts':[], 'ignored':[], 'favorites':[], 'settings':{}, 'trash':[]}
         if self.file.exists():
             self.data.update(json.loads(self.file.read_text(encoding='utf8')))
         self.settings = _settings(self.data['settings'])
@@ -114,10 +116,102 @@ class Studio:
         result = {k:v for k,v in item.items() if k!='recipe'}
         result.update(library=lib,favorite=key in self.data['favorites'],selected=key in self.settings['selected'],
                       preview=_preview(self.roots[lib],item['id']))
+        result['revision'] = self.revision(lib, item)
         if full:
             recipe=item['recipe']
             result['recipe'] = recipe if recipe['kind']!='snapshot' else {'kind':'snapshot','params':{'size':recipe['params'].get('size'),'blocks':len(recipe['params'].get('blocks',[]))}}
         return result
+
+    def revision(self, lib, item):
+        return hashlib.sha256(catalog._canonical_json([str(self.roots[lib]), item])).hexdigest()
+
+    def _trash_path(self, token):
+        if not isinstance(token, str) or len(token)!=32 or any(c not in '0123456789abcdef' for c in token):
+            raise ValueError('回收站记录无效')
+        path = self.home/'trash'/(token+'.json')
+        catalog._check_ancestors(path)
+        return path
+
+    def recycle(self, lib, cid, payload, *, restoring=False):
+        """Keep recovery bytes outside the library; restore only to the original mount."""
+        if payload.get('confirmed') is not True:
+            raise ValueError('请先确认操作')
+        root = self.roots[lib]
+        catalog._check_ancestors(root)
+        if not os.access(root, os.W_OK):
+            raise ValueError('构件库只读')
+        meta, index, items, raws = catalog._load_library(root)
+        if meta['id'] != lib: raise ValueError('构件库已改变，请刷新')
+        records = self.data['trash']
+        if restoring:
+            token = payload['token']
+            path = self._trash_path(token)
+            entry = next((e for e in records if e['token']==token and e['library']==lib and e['root']==str(root)),None)
+            if not entry: raise ValueError('请先重新连接原构件库，或刷新回收站')
+            backup = catalog._read_limited(path, 2*1024*1024, '回收站')
+            if hashlib.sha256(backup).hexdigest()!=entry['digest']: raise ValueError('回收站备份损坏')
+            doc = json.loads(backup)
+            raw = base64.b64decode(doc['raw'],validate=True)
+            png = base64.b64decode(doc['png'],validate=True) if doc['png'] else None
+            item = catalog._loads_json(raw,'构件')
+            catalog._validate_component(item)
+            cid = item['id']
+            if cid!=entry['id'] or cid in index or len(index)>=catalog.MAX_ITEMS:
+                raise ValueError('已有同编号构件或库已满，未覆盖任何内容')
+            if png is not None: catalog._validate_png(png)
+        else:
+            item = items.get(cid)
+            if not item or payload.get('revision')!=self.revision(lib,item):
+                raise ValueError('构件已改变或删除，请刷新后再确认')
+            raw = raws[cid]
+            token = uuid.uuid4().hex
+            path = self._trash_path(token)
+        component = root/'components'/(cid+'.json')
+        picture = root/'previews'/(cid+'.png')
+        old_index = (root/'catalog.json').read_bytes()
+        key = lib+':'+cid
+        if not restoring:
+            png = catalog._png_bytes(picture) if picture.exists() else None
+            backup = catalog._canonical_json({'raw':base64.b64encode(raw).decode(),
+                                              'png':base64.b64encode(png).decode() if png else None})
+            catalog._atomic_write(path, backup)
+            entry = dict(token=token, library=lib, root=str(root), id=cid, name=item['name'],
+                         status=item['status'], category=item['category'], deleted=datetime.now().isoformat(timespec='minutes'),
+                         digest=hashlib.sha256(backup).hexdigest(), favorite=key in self.data['favorites'])
+            records.insert(0,entry)
+            self.data['favorites'] = [k for k in self.data['favorites'] if k!=key]
+            self.settings['selected'] = [k for k in self.settings['selected'] if k!=key]
+            del index[cid]
+        else:
+            if any(p.exists() or catalog._is_link(p) for p in (component,picture)):
+                raise ValueError('同名文件已存在，未覆盖')
+            index[cid] = hashlib.sha256(raw).hexdigest()
+            records.remove(entry)
+            if entry.get('favorite') and key not in self.data['favorites']: self.data['favorites'].append(key)
+
+        changed = []
+        try:
+            for dest, content in ((component,raw),(picture,png)):
+                if content is None: continue
+                if restoring:
+                    catalog._atomic_write(dest,content)
+                else:
+                    dest.unlink()
+                changed.append((dest,content))
+            catalog._write_index(root,index)
+            self.save()
+        except BaseException:
+            for dest, content in reversed(changed):
+                if restoring: dest.unlink(missing_ok=True)
+                else: catalog._atomic_write(dest,content)
+            if (root/'catalog.json').read_bytes()!=old_index:
+                catalog._atomic_write(root/'catalog.json',old_index)
+            if not restoring: path.unlink(missing_ok=True)
+            raise
+        if restoring:
+            try: path.unlink()
+            except OSError: pass  # the original has been restored; never undo a completed restore
+        return {'message':('已恢复到原库：' if restoring else '已移入本机回收站：')+item['name']}
 
     def state(self,p):
         all_items = [(k,i) for k,lib in self.libs.items() for i in lib['items']]
@@ -133,6 +227,9 @@ class Studio:
         hits = [(k,i) for k,i in all_items if match(k,i)]
         start,limit=max(0,int(p.get('offset',0))),max(1,min(int(p.get('limit',24)),48))
         return dict(settings=self.settings,warnings=self.warnings, total=len(hits),
+                    trash=[dict(token=e['token'], id=e['id'], library=e['library'], name=e['name'],
+                                root=e['root'], status=e.get('status'), category=e.get('category'), deleted=e.get('deleted'),
+                                connected=str(self.roots.get(e['library'],''))==e['root']) for e in self.data['trash']],
                     counts=dict(all=len(all_items), **{s:sum(i['status']==s for _,i in all_items) for s in components.STATUSES}),
                     libraries=[dict(id=k,name=v['name'],version=v['version'],root=str(self.roots[k]),
                                     count=len(v['items']),writable=os.access(self.roots[k],os.W_OK),
@@ -208,6 +305,8 @@ class Studio:
         if action=='collect': return self.collect(_absolute(p['path']))
         if lib not in self.libs: raise ValueError('请选择一个可用的构件库')
         root=self.roots[lib]
+        if action in ('delete','undelete'):
+            return self.recycle(lib,cid,p,restoring=action=='undelete')
         if action=='export':
             path=_absolute(p['path'])
             if path.suffix.lower()!='.zip' or path.exists(): raise ValueError('请指定不存在的 .zip 文件路径')

@@ -21,8 +21,9 @@ test('owner-only channel and read-only preset share real Python settings', async
   const defaults = JSON.parse(await tool.execute({action: 'defaults'}, {}))
   assert.equal(defaults.mode, 'standard')
   assert.equal(defaults.github, undefined)
-  for (const action of ['publish','settings','collect','import','review','use','state']) {
+  for (const action of ['publish','settings','collect','import','review','use','state','delete','undelete']) {
     await assert.rejects(tool.execute({action}, {}))
+    assert.equal((await call('studio', {action}, undefined, {principal:{kind:'guest'}})).error.code, 'FORBIDDEN')
   }
   assert.equal((await request('settings', {settings: {maxAgents: 99}})).ok, false)
   await assert.rejects(tool.execute({action: 'defaults'}, {signal: AbortSignal.abort()}))
