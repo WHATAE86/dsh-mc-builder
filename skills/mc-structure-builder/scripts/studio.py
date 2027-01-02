@@ -12,30 +12,83 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import uuid
 
 from mcgen import catalog, components, repository
+from studio_budget import (LEGACY as LEGACY_ROLES, MAX_PROJECT as TEAM_MAX,
+                           ROLE_KEYS as TEAM_ROLES, normalize_team, summary,
+                           validate_allocation)
 
 PLUGIN = Path(__file__).resolve().parents[3]
 URL = 'https://github.com/WHATAE86/mc-building-library.git'
 DEFAULT = dict(mode='ask', reuse='mixed', selection='auto', maxAgents=6, variants=3, retries=1,
                research=True, extract=True, independentReview=True, split=True, memory=True,
                github=URL, selected=[], customTeam={})
+V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={})
+V13_KEYS = frozenset(V13_DEFAULT)
 OPTIONS = {'mode':('ask','energy','standard','premium','master','custom'),
            'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
-LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3)}
+LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3),
+          'projectLimit':(1,TEAM_MAX),'tokenBudget':(0,100_000_000)}
+PRESET_FIELDS = ('mode','maxAgents','projectLimit','autoBatch','tokenBudget','roleModels',
+                 'customTeam','variants','independentReview','retries','research')
+_MODEL_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/@+-]{0,127}$')
+_MODEL_FORBIDDEN = re.compile(r'(?i)(secret|password|api[_-]?key|bearer|sk-|://|\.\.|[\s;|&$<>`\'"\\\x00-\x1f])')
 
 
 def home():
     return Path(os.environ.get('MC_STUDIO_HOME') or Path(os.environ.get('DSH_HOME') or Path.home()/'.dsh')/'mc-builder'/'studio').resolve()
 
 
-def _settings(raw):
-    if not isinstance(raw,dict) or set(raw)-DEFAULT.keys():
+def _defaults():
+    """Fresh default values for settings fields introduced in v1.3."""
+    return dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={})
+
+
+def _view(settings):
+    """Expose v1.3 defaults without turning legacy stored settings into extended mode."""
+    return {**_defaults(), **settings}
+
+
+def _extended(raw):
+    """Legacy 4-key configs without new fields keep their original maxAgents semantics."""
+    if V13_KEYS & set(raw):
+        return True
+    team = raw.get('customTeam')
+    return isinstance(team,dict) and bool(set(team)-set(LEGACY_ROLES))
+
+
+def _validate_role_models(models):
+    """Only role → {provider, model} identifier pairs; never credentials, URLs or commands."""
+    if not isinstance(models,dict) or len(models)>len(TEAM_ROLES):
+        raise ValueError('模型配置无效：仅支持岗位到 provider/model 的映射')
+    clean = {}
+    for role, spec in models.items():
+        if role not in TEAM_ROLES:
+            raise ValueError('模型岗位无效：'+str(role)[:40])
+        if not isinstance(spec,dict) or set(spec)!={'provider','model'}:
+            raise ValueError('模型字段仅支持 provider 与 model，不能携带凭据、URL 或命令')
+        for key in ('provider','model'):
+            value = spec[key]
+            if not isinstance(value,str) or not value or value.strip()!=value:
+                raise ValueError('模型字段无效：'+role+'.'+key)
+            if not _MODEL_ID.fullmatch(value) or _MODEL_FORBIDDEN.search(value):
+                raise ValueError('模型字段不能包含凭据、URL 或命令：'+role+'.'+key)
+        clean[role] = dict(provider=spec['provider'], model=spec['model'])
+    return clean
+
+
+def _settings(raw, *, extended=None, strict_team=True):
+    if not isinstance(raw,dict) or set(raw)-(DEFAULT.keys() | V13_KEYS):
         raise ValueError('未知工坊设置')
+    if extended is None:
+        extended = _extended(raw)
     settings = {**DEFAULT, 'selected':[], 'customTeam':{}, **raw}
+    if extended:
+        settings = {**_defaults(), **settings}
     for key, default in DEFAULT.items():
         v = settings[key]
         if type(v) is not type(default) or (key in OPTIONS and v not in OPTIONS[key]):
@@ -44,12 +97,40 @@ def _settings(raw):
             raise ValueError('设置超限：'+key)
     if settings['github']:
         repository._validate_url(settings['github'])
-    if settings['customTeam']:
+    if extended:
+        for key, default in V13_DEFAULT.items():
+            if key in settings and type(settings[key]) is not type(default):
+                raise ValueError('设置无效：'+key)
+            if key in LIMITS and not LIMITS[key][0] <= settings[key] <= LIMITS[key][1]:
+                raise ValueError('设置超限：'+key)
+        settings['roleModels'] = _validate_role_models(settings['roleModels'])
+        if settings['customTeam']:
+            settings['customTeam'] = normalize_team(settings['customTeam'])
+            if strict_team and settings['mode']=='custom':
+                validate_allocation(settings['customTeam'], settings)
+    elif settings['customTeam']:
         from studio_team import validate_team
         validate_team(settings['customTeam'], settings['maxAgents'] if settings['mode']=='custom' else 8)
     if len(settings['selected']) > 64 or any(not isinstance(key,str) or len(key)>129 or key.count(':')!=1 for key in settings['selected']):
         raise ValueError('最多选 64 件，标识为 库:构件')
     return settings
+
+
+def _preset_name(raw):
+    if not isinstance(raw,str) or not 1 <= len(raw.strip()) <= 40:
+        raise ValueError('请输入 1–40 个字符的方案名称')
+    name = raw.strip()
+    if any(c in name for c in '/\\:*?"<>|') or name in ('.','..') or not name.isprintable():
+        raise ValueError('方案名称不能包含路径或特殊符号')
+    return name
+
+
+def _preset_settings(settings):
+    view = _view(settings)
+    result = {key:view[key] for key in PRESET_FIELDS}
+    result['roleModels'] = _validate_role_models(result['roleModels'])
+    result['customTeam'] = normalize_team(result['customTeam']) if result['customTeam'] else {}
+    return result
 
 
 def _absolute(value):
@@ -79,6 +160,7 @@ class Studio:
         self.data = {'mounts':[], 'ignored':[], 'favorites':[], 'settings':{}, 'trash':[]}
         if self.file.exists():
             self.data.update(json.loads(self.file.read_text(encoding='utf8')))
+        self.data.setdefault('presets', [])
         self.settings = _settings(self.data['settings'])
         self.personal = self.home/'personal'
         self.roots = {}
@@ -231,7 +313,9 @@ class Studio:
             return all(t in text for t in tokens) and (not p.get('favorite') or lib+':'+item['id'] in self.data['favorites'])
         hits = [(k,i) for k,i in all_items if match(k,i)]
         start,limit=max(0,int(p.get('offset',0))),max(1,min(int(p.get('limit',24)),48))
-        return dict(settings=self.settings,warnings=self.warnings, total=len(hits),
+        return dict(settings=_view(self.settings),warnings=self.warnings, total=len(hits),
+                    presets=[dict(name=e['name'],settings=e['settings']) for e in self.data['presets']
+                             if isinstance(e,dict) and isinstance(e.get('name'),str) and isinstance(e.get('settings'),dict)],
                     trash=[dict(token=e['token'], id=e['id'], library=e['library'], name=e['name'],
                                 root=e['root'], status=e.get('status'), category=e.get('category'), deleted=e.get('deleted'),
                                 connected=str(self.roots.get(e['library'],''))==e['root']) for e in self.data['trash']],
@@ -311,19 +395,30 @@ class Studio:
 
     def execute(self,action,p):
         if action=='defaults':
-            return {k:v for k,v in self.settings.items() if k!='github'}
+            return {k:v for k,v in _view(self.settings).items() if k!='github'}
+        if action=='savePreset':
+            name = _preset_name(p.get('name'))
+            overwrite = p.get('overwrite',False)
+            if type(overwrite) is not bool: raise ValueError('覆盖确认无效')
+            preset = dict(name=name, settings=_preset_settings(_settings(p['settings'],extended=True)))
+            presets = self.data['presets']
+            found = next((i for i,e in enumerate(presets) if isinstance(e,dict) and e.get('name')==name),None)
+            if found is not None and not overwrite: raise ValueError('已有同名方案，请确认覆盖')
+            if found is None: presets.append(preset)
+            else: presets[found] = preset
+            self.save()
+            return {'message':('已更新方案：' if found is not None else '已保存方案：')+name+'（仅保存在本机，不会上传）'}
+        if action=='deletePreset':
+            name = _preset_name(p.get('name'))
+            if 'confirmed' in p and p['confirmed'] is not True: raise ValueError('请先确认操作')
+            presets = self.data['presets']
+            kept = [e for e in presets if not (isinstance(e,dict) and e.get('name')==name)]
+            if len(kept)==len(presets): raise ValueError('方案不存在：'+name)
+            self.data['presets'] = kept
+            self.save()
+            return {'message':'已删除方案：'+name}
         if action=='estimate':
-            from studio_team import settings_for_mode
-            settings = _settings(p['settings'])
-            modes = ('energy','standard','premium','master','custom') if settings['mode']=='ask' else (settings['mode'],)
-            result = []
-            for mode in modes:
-                if mode=='custom' and settings['mode']=='ask' and 1+sum(settings['customTeam'].values())>settings['maxAgents']:
-                    result.append(dict(mode=mode,overBudget=True,team=settings['customTeam']))
-                    continue
-                cfg = settings_for_mode(explicit_mode=mode, settings=settings)
-                result.append({k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role','team')})
-            return result
+            return self._estimate(p['settings'])
         if action not in ('search','info') and not self.personal.exists():
             catalog.init(self.personal,'personal','个人候选库')
         self.discover()
@@ -420,6 +515,44 @@ class Studio:
             catalog.review(target,cid,item['status'])
             return {'message':f"已复制到「{self.libs[p['target']]['name']}」，原件保留，未上传。"}
         raise ValueError('未知工坊操作')
+
+    def _estimate(self, raw):
+        from studio_team import settings_for_mode
+        extended = _extended(raw)
+        settings = _settings(raw, strict_team=not extended)
+        modes = ('energy','standard','premium','master','custom') if settings['mode']=='ask' else (settings['mode'],)
+        result = []
+        for mode in modes:
+            if not extended:
+                if mode=='custom' and settings['mode']=='ask' and 1+sum(settings['customTeam'].values())>settings['maxAgents']:
+                    result.append(dict(mode=mode,overBudget=True,team=settings['customTeam']))
+                    continue
+                cfg = settings_for_mode(explicit_mode=mode, settings=settings)
+                result.append({k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role','team')})
+                continue
+            team = normalize_team(settings['customTeam']) if extended and settings['customTeam'] else {}
+            if mode=='custom' and team:
+                try:validate_allocation(team,settings)
+                except ValueError:
+                    if settings['mode']!='ask' and 1+sum(team.values())<=settings['projectLimit']:raise
+                    result.append(dict(mode='custom',overBudget=True,team=team))
+                    continue
+            cfg = settings_for_mode(explicit_mode=mode, settings=settings)
+            team = normalize_team(cfg['team'])
+            if mode=='custom' and 1+sum(team.values())>settings['projectLimit']:
+                result.append(dict(mode='custom',overBudget=True,team=team))
+                continue
+            estimate = summary(team, settings if mode=='custom' else {**settings,'projectLimit':8,'autoBatch':True})
+            row = {k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role')}
+            if mode=='custom':
+                row['headcount'] = 1+sum(team.values())
+                row['variants'] = max(1,team['designers'])
+                row['independent_review'] = any(team[k] for k in ('reviewers','structural','access','artistic'))
+                row['fuse_role'] = bool(team['integrators'])
+            row['team'] = team
+            row.update({k:estimate[k] for k in ('batchCount','stageBatches','peak','tokenEstimate','cost','budgetExceeded')})
+            result.append(row)
+        return result
 
 
 class Library:

@@ -36,3 +36,31 @@ test('owner-only channel and read-only preset share real Python settings', async
   assert.equal((await request('settings', {settings: {maxAgents: 99}})).ok, false)
   await assert.rejects(tool.execute({action: 'defaults'}, {signal: AbortSignal.abort()}))
 })
+
+test('routes are allowlisted and token usage is counted once per session', async () => {
+  let call, tool, disposed = 0
+  const agent = {id:'lead'}
+  const services = {
+    subagentModelSelection:{allowedRoutes:()=>[{provider:'p',model:'m'}]},
+    llm:{listProviders:()=>[{id:'p'},{id:'other'}],listModels:async id=>{
+      assert.equal(id,'p'); return [{id:'m',name:'Listed',key:'not exposed'},{id:'hidden'}]
+    }},
+    subagents:{rootOf:()=>agent,capacityOf:()=>({running:1,limit:8}),
+      listDescendants:async()=>[{kind:'child',id:'a'},{kind:'child',id:'a'}]},
+    sessionQuery:{observeSession:async()=>({projections:{values:{tokenUsage:{uncachedInputTokens:5,
+      outputTokens:3,reasoningTokens:1,cacheReadTokens:10,cacheWriteTokens:2}}},[Symbol.dispose](){ disposed++ }})},
+  }
+  const ctx = {get:key=>services[key],tools:{register(def){tool=def}},connection:{rpc:{handle(path,fn){call=fn}}}}
+  host(ctx); preset(ctx)
+  const owner={principal:{kind:'owner'}}
+  const res=await call('studio',{action:'models'},undefined,owner)
+  assert.deepEqual(res.value.models,[{provider:'p',model:'m',label:'Listed'}])
+  assert.equal((await call('studio',{action:'models'})).ok,false)
+  const settings={roleModels:{designers:{provider:'other',model:'hidden'}}}
+  assert.equal((await call('studio',{action:'settings',payload:{settings}},undefined,owner)).ok,false)
+  const status = async () => JSON.parse(await tool.execute({action:'runtime'},{agent}))
+  assert.deepEqual(await status(),{available:true,running:1,limit:8,usage:40})
+  assert.equal(disposed,2)
+  delete services.sessionQuery
+  assert.equal((await status()).usage,null)
+})

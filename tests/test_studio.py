@@ -237,3 +237,151 @@ class StudioFlow(unittest.TestCase):
                 Library(ver, studio=self.studio(), **opts).place(grid, 'sample:small', (0,0,0))
         for invalid in [{'maxAgents':9}, {'memory':1}, {'github':'file:///tmp'}]:
             with self.assertRaises(ValueError): self.call('settings', settings=invalid)
+
+    def test_v13_settings_defaults_and_legacy_compatibility(self):
+        view = self.call('defaults')
+        self.assertEqual(view['projectLimit'], 30)
+        self.assertTrue(view['autoBatch'])
+        self.assertEqual(view['tokenBudget'], 0)
+        self.assertEqual(view['roleModels'], {})
+        # Legacy four-key custom team still obeys maxAgents, not the new projectLimit default.
+        legacy = dict(mode='custom', maxAgents=6, customTeam=dict(planners=0, designers=2, integrators=2, reviewers=1))
+        self.call('settings', settings=legacy)
+        saved = self.studio().data['settings']
+        self.assertNotIn('projectLimit', saved)
+        self.assertNotIn('autoBatch', saved)
+        self.assertNotIn('roleModels', saved)
+        self.assertEqual(self.studio().execute('defaults', {})['customTeam'], legacy['customTeam'])
+        with self.assertRaises(ValueError):
+            self.call('settings', settings=dict(legacy, maxAgents=5))
+        with self.assertRaises(ValueError):
+            self.call('settings', settings=dict(legacy, customTeam=dict(legacy['customTeam'], designers=7)))
+
+    def test_v13_extended_allocation_and_model_validation(self):
+        team = dict(planners=2, researchers=2, designers=6, integrators=3,
+                    builders=3, roofers=2, interiors=2, landscape=2, decorators=2,
+                    structural=1, artistic=2, access=1, reviewers=1)
+        self.assertEqual(sum(team.values()) + 1, 30)
+        opts = dict(mode='custom', maxAgents=6, projectLimit=30, autoBatch=True,
+                    tokenBudget=250000, roleModels={'designers': {'provider': 'deepseek', 'model': 'deepseek-chat'}},
+                    customTeam=team)
+        self.call('settings', settings=opts)
+        result = self.studio().execute('defaults', {})
+        self.assertEqual(result['customTeam'], team)
+        self.assertEqual(result['projectLimit'], 30)
+        self.assertEqual(result['maxAgents'], 6)
+        self.assertTrue(result['autoBatch'])
+        self.assertEqual(result['tokenBudget'], 250000)
+        self.assertEqual(result['roleModels']['designers']['model'], 'deepseek-chat')
+        self.assertNotIn('sk-', (self.home / 'studio.json').read_text(encoding='utf8'))
+        # Project total can exceed the 8-agent concurrency cap, but concurrency cannot.
+        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, maxAgents=9))
+        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, projectLimit=29))
+        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, projectLimit=129))
+        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, tokenBudget=-1))
+        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, autoBatch='yes'))
+        with self.assertRaises(ValueError):
+            self.call('settings', settings=dict(opts, customTeam=dict(team, unknown=1)))
+        no_batch = dict(opts, autoBatch=False, customTeam=dict(team, designers=7))
+        with self.assertRaises(ValueError): self.call('settings', settings=no_batch)
+        # Missing new keys are filled with 0 by normalize_team.
+        partial = dict(mode='custom', projectLimit=12, customTeam=dict(planners=1, designers=3, reviewers=1))
+        self.call('settings', settings=partial)
+        filled = self.studio().execute('defaults', {})['customTeam']
+        self.assertEqual(len(filled), 13)
+        self.assertEqual(filled['builders'], 0)
+
+    def test_v13_role_models_reject_credentials_urls_and_commands(self):
+        valid = dict(mode='custom', projectLimit=8, roleModels={'builders': {'provider': 'openai', 'model': 'gpt-4o'}})
+        self.call('settings', settings=valid)
+        bad_models = [
+            {'builders': {'provider': 'deepseek', 'model': 'deepseek-chat', 'apiKey': 'x'}},
+            {'builders': {'provider': 'deepseek', 'secret': 'x'}},
+            {'designers': {'provider': 'https://api.example.com', 'model': 'm'}},
+            {'designers': {'provider': 'deepseek', 'model': 'http://evil/m'}},
+            {'designers': {'provider': 'deepseek; rm -rf /', 'model': 'm'}},
+            {'designers': {'provider': 'deepseek', 'model': '$(whoami)'}},
+            {'designers': {'provider': 'deepseek', 'model': '`id`'}},
+            {'designers': {'provider': 'sk-secretvalue', 'model': 'm'}},
+            {'lead': {'provider': 'deepseek', 'model': 'm'}},
+            {'designers': {'provider': 'deepseek', 'model': 123}},
+        ]
+        for models in bad_models:
+            with self.subTest(models=models), self.assertRaises(ValueError):
+                self.call('settings', settings=dict(valid, roleModels=models))
+
+    def test_v13_estimate_bridge(self):
+        team = dict(planners=2, researchers=2, designers=6, integrators=3,
+                    builders=3, roofers=2, interiors=2, landscape=2, decorators=2,
+                    structural=1, artistic=2, access=1, reviewers=1)
+        opts = dict(mode='ask', maxAgents=8, projectLimit=30, autoBatch=True,
+                    tokenBudget=200000, customTeam=team)
+        rows = self.call('estimate', settings=opts)
+        self.assertEqual([r['mode'] for r in rows], ['energy', 'standard', 'premium', 'master', 'custom'])
+        for row in rows:
+            self.assertEqual(len(row['team']), 13)
+            self.assertIsInstance(row['batchCount'], int)
+            self.assertIsInstance(row['peak'], int)
+            self.assertLessEqual(row['peak'], 8)
+            self.assertIsInstance(row['tokenEstimate'], int)
+            self.assertIn(row['cost'], ('low', 'medium', 'high', 'veryHigh'))
+            self.assertIsInstance(row['budgetExceeded'], bool)
+        self.assertEqual(rows[-1]['team'], team)
+        self.assertGreaterEqual(rows[-1]['batchCount'], 2)
+        self.assertFalse(rows[-1]['budgetExceeded'])
+        # Over-budget custom allocation is reported, not a hard error, and stays local.
+        over = self.call('estimate', settings=dict(opts, customTeam=dict(team, designers=7)))
+        self.assertEqual(over[-1], dict(mode='custom', overBudget=True, team=dict(team, designers=7)))
+        self.assertEqual(len(over[-1]['team']), 13)
+        tight = self.call('estimate', settings=dict(opts, tokenBudget=1000))
+        self.assertTrue(all(r['budgetExceeded'] for r in tight))
+        self.call('settings', settings=dict(opts, mode='custom', tokenBudget=1000))
+        self.assertEqual(self.studio().execute('defaults', {})['tokenBudget'], 1000)
+
+    def test_custom_overflow_does_not_block_standard_and_reset_is_not_solo(self):
+        opts=dict(mode='standard',customTeam={'designers':15},projectLimit=10,maxAgents=4,autoBatch=False)
+        self.call('settings',settings=opts)
+        self.assertEqual(self.call('estimate',settings=opts)[0]['mode'],'standard')
+        self.assertEqual(len(self.call('estimate',settings=dict(opts,mode='ask'))),5)
+        with self.assertRaises(ValueError):self.call('settings',settings=dict(opts,mode='custom'))
+        reset=dict(opts,mode='custom',customTeam={})
+        self.call('settings',settings=reset)
+        self.assertEqual(self.call('defaults')['customTeam'],{})
+        self.assertGreater(self.call('estimate',settings=reset)[0]['headcount'],1)
+        self.assertEqual(self.call('estimate',settings=dict(reset,customTeam={'designers':0}))[0]['headcount'],1)
+        for cap in range(1,9):
+            for review in (True,False):
+                rows=self.call('estimate',settings=dict(reset,mode='ask',maxAgents=cap,independentReview=review))
+                self.assertEqual(len(rows),5)
+                self.assertTrue(all(not row['fuse_role'] or row['variants']>=2 for row in rows))
+
+    def test_v13_presets_are_local_and_confirmed(self):
+        self.assertEqual(self.call('state')['presets'], [])
+        cfg = dict(mode='custom', maxAgents=6, projectLimit=30, autoBatch=True,
+                   tokenBudget=50000, roleModels={'designers': {'provider': 'deepseek', 'model': 'deepseek-chat'}},
+                   customTeam=dict(planners=1, designers=4, reviewers=2),
+                   variants=4, independentReview=True, retries=1, research=False,
+                   selected=['sample:small'],
+                   github='https://github.com/WHATAE86/mc-building-library.git')
+        with patch('studio.repository.publish') as publish, patch('studio.repository.clone') as clone:
+            msg = self.call('savePreset', name='  住宅方案  ', settings=cfg, overwrite=False)
+            self.assertIn('已保存方案', msg['message'])
+            presets = self.call('state')['presets']
+            self.assertEqual(len(presets), 1)
+            self.assertEqual(presets[0]['name'], '住宅方案')
+            self.assertEqual(set(presets[0]['settings']),
+                             {'mode','maxAgents','projectLimit','autoBatch','tokenBudget',
+                              'roleModels','customTeam','variants','independentReview','retries','research'})
+            self.assertEqual(len(presets[0]['settings']['customTeam']), 13)
+            self.assertEqual(presets[0]['settings']['customTeam']['designers'], 4)
+            with self.assertRaisesRegex(ValueError, '同名'):
+                self.call('savePreset', name='住宅方案', settings=cfg)
+            self.call('savePreset', name='住宅方案', settings=dict(cfg, variants=2), overwrite=True)
+            self.assertEqual(self.call('state')['presets'][0]['settings']['variants'], 2)
+            self.assertIn('已删除方案', self.call('deletePreset', name='住宅方案')['message'])
+            self.assertEqual(self.call('state')['presets'], [])
+            with self.assertRaises(ValueError): self.call('deletePreset', name='住宅方案')
+            for bad in ('', '  ', '../bad', 'd:/x', 'a'*41):
+                with self.assertRaises(ValueError): self.call('savePreset', name=bad, settings=cfg)
+            publish.assert_not_called()
+            clone.assert_not_called()

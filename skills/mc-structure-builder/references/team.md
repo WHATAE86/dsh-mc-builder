@@ -10,11 +10,23 @@
 | `standard` | 3 | 主管 + 1 设计稿 + 1 独立评审 | 默认独立验收，无额外融合角色 |
 | `premium` | 6 | 主管 + 1 短任务 + 2 设计稿 + 1 独立融合 + 1 独立评审 | 有，成品后读取意见 |
 | `master` | 8 | 主管 + 1 短任务 + 4 设计稿 + 1 独立融合 + 1 独立评审 | 有，成品后读取意见 |
-| `custom` | 合计不超过 `maxAgents`（≤8） | 按 `customTeam` 明确分配；空对象沿用自动分配 | 0–3，全部通过且证据匹配才接受 |
+| `custom` | 项目 `projectLimit` ≤128，同时 `maxAgents` ≤8（均含主管） | `customTeam` 13 岗位按阶段分批；空对象自动分配，显式全零单建 | 按人独立验收，需全部通过且证据匹配 |
 
-自定义示例：`customTeam={"planners":0,"designers":2,"integrators":2,"reviewers":1}`，含 1 名主管共 6 人。规划 0–1，设计 0–4，融合及验收各 0–3。有团队时至少 1 设计；独立融合需 2 稿以上。全零只由主管建造。显式分工优先于常规 `variants` 和 `independentReview`，不要再传冲突的 `--variants`；超预算先让用户调整，不擅自缩减。
+### 新版自定义：必须走本节，不能用旧版全阶段派发
 
-逐阶段派发该阶段**全部** `args`。多人时每位融合/验收智能体须按自己的 `opinion_file` 单独写文件，第二、三份文件名分别加 `-2`、`-3` 后缀，`files_written` 只填自己的文件。融合须明确给出整稿或部件组合；缺意见先补齐，无严格多数则展示各方建议，等用户选择再传 `--select` 或 `--parts`。多人验收逐份复核成品及摘要，缺席、否决或过期均不得交付。不要把多人意见压成一份。
+用户确认需求后运行 `python studio_team.py plan --studio --mode custom --out D --brief "需求和禁改项" --size X,Y,Z --data-version 已确认数字`。D 用项目专属新目录，不能混入旧稿。总人数、并发、分工和用量向用户说明后再派发。13 岗位：准备 planners/researchers、设计 designers、融合 integrators、施工 builders/roofers/interiors/landscape/decorators、验收 structural/artistic/access/reviewers。缺席岗位由主管负责。旧四岗位设置照用；指定模型必须在 `list_subagent_models` 授权范围内，不自行更换。
+
+每次取批前调用 `mc_studio(action='runtime')`，用结果执行 `python studio_run.py next --out D --limit 实时上限 --running 正在运行总数 --usage 累计用量`。用量不可用时省略 `--usage`，明确告知只能按预估控制；容量不可用时从 `list_agents` 核实，不能凭空填写。首次读取建立用量基线。对照状态自动推进，不要求用户逐批点按钮：
+
+1. `dispatch`：只把这批 `calls[].args` 原样交给原生 `subagent`，同批并行，模型与名称不要漏。每个角色只写独占文件。等本批全部返回再取下一批，等待时自然结束回合，不轮询。`waiting` 表示已留位，不重复启动；缺文件时先通过 `send_message` 联系原角色。仅确认原派发未启动且无任务在跑才可 `--resume-missing` 重取，重取会重新计入预留。
+2. `capacity` 等其他任务结束；`budget` 停止派发、说明预计缺口，请用户决定。取批按主管 6000、准备 2500、设计 8000、融合 4000、施工 6000、验收 3500 Token/人预留；取预留和已观测项目用量较大者。此为规划门槛，不是账单保证；不要绕开检查，返工也需先复核可用预算。
+3. `preview`：已核对设计并生成同机位对比，主管看图，手选时展示并等待。继续取批完成独立融合。`fuse` 时执行 `python studio_team.py fuse --out D`，人工决定时加 `--select` 或 `--parts`。无严格多数停下询问；不要替用户决定。多稿部件只允许互补区域，不直接叠加整楼。
+4. 施工每人写 `施工/<role>.json`，含 role、非空气增量 blocks 和 notes，不得覆盖已有不同方块。`assemble` 时执行 `python studio_run.py assemble --out D`；冲突定向返工，装配后再取批。`deliver` 时项目 build() 使用 `from studio_run import build_from` 和 `g, plan = build_from(D)` 取得已装配数据与来源摘要，补登记、预览、改进后 `python build.py --out D/成品`。缩尺稿要还原真实尺寸并保留来源摘要，不能冒充成品。
+5. 继续取批完成独立验收。`review` 执行 `python studio_team.py review --out D`；缺席、否决、证据失效均不可交付，按预算定向返工后重做受影响步骤。`solo` 回到单人脚手架流程。所有阶段都不要把模拟角色或本地 CLI 说成真实模型调用。
+
+### 仅常规模式与旧项目
+
+按阶段派发且不超过实时容量。每位融合/验收智能体须按自己的 `opinion_file` 单独写文件，`files_written` 只填自己的文件。融合须明确给出整稿或部件组合；缺意见先补齐，无严格多数则展示各方建议，等用户选择再传 `--select` 或 `--parts`。多人验收逐份复核成品及摘要，缺席、否决或过期均不得交付。不要把多人意见压成一份。
 
 表中为档位示例。真实任务先运行 `python studio_team.py plan --studio --out D --brief "已确认需求和禁改项" --mode premium --data-version 5023 --size 33,24,33`（替换示例值，用新目录）。`--studio` 读取工坊，或用 `--settings-file` 传入设置。`ask` 必须先问；`--mode`、`--reuse`、`--selection`、`--max-agents`、`--variants`、`--retries` 可按本次回答覆盖，人数含主管。工坊初始上限6人、3稿；大师满配需8人4稿，人数不足时告知实际组合。总数1则不走协作流程。时间和 Token 是规划目标，不是计费上限。
 

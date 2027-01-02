@@ -19,13 +19,37 @@ window.__ModuleLoader__.load({
     const MODE_KEYS = ['ask', 'energy', 'standard', 'premium', 'master', 'custom']
     const REUSE_KEYS = ['mixed', 'reuse', 'original', 'specified']
     const SELECTION_KEYS = ['auto', 'manual']
-    const TEAM_LIMITS = { planners:1, designers:4, integrators:3, reviewers:3 }
+    const ROLE_KEYS = [
+      'planners', 'researchers', 'designers', 'integrators',
+      'builders', 'roofers', 'interiors', 'landscape', 'decorators',
+      'structural', 'artistic', 'access', 'reviewers',
+    ]
+    const STAGES = [
+      { id: 'prepare', roles: ['planners', 'researchers'] },
+      { id: 'design', roles: ['designers'] },
+      { id: 'integrate', roles: ['integrators'] },
+      { id: 'build', roles: ['builders', 'roofers', 'interiors', 'landscape', 'decorators'] },
+      { id: 'review', roles: ['structural', 'artistic', 'access', 'reviewers'] },
+    ]
+    const EXAMPLE_30_TEAM = {
+      planners: 2, researchers: 2, designers: 6, integrators: 3,
+      builders: 3, roofers: 2, interiors: 2, landscape: 2, decorators: 2,
+      structural: 1, artistic: 2, access: 1, reviewers: 1,
+    }
+    const PRESET_KEYS = [
+      'mode', 'maxAgents', 'projectLimit', 'autoBatch', 'tokenBudget',
+      'roleModels', 'customTeam', 'variants', 'independentReview', 'retries', 'research',
+    ]
+    const COST_KEYS = { low: 'low', medium: 'medium', high: 'high', veryHigh: 'veryHigh' }
 
     const DEFAULT_SETTINGS = {
       mode: 'ask',
       reuse: 'mixed',
       selection: 'auto',
       maxAgents: 6,
+      projectLimit: 30,
+      autoBatch: true,
+      tokenBudget: 0,
       variants: 3,
       retries: 1,
       research: true,
@@ -36,6 +60,7 @@ window.__ModuleLoader__.load({
       github: 'https://github.com/WHATAE86/mc-building-library.git',
       selected: [],
       customTeam: {},
+      roleModels: {},
     }
 
     const DICT = {
@@ -211,28 +236,109 @@ window.__ModuleLoader__.load({
         'sync.reverted': '本机已恢复到所选版本，GitHub 未改变。',
         'sync.invalidUrl': '仓库地址需符合 https://github.com/owner/name.git',
         'settings.modeTitle': '运行模式',
-        'settings.modeHint': '想单独调设计、融合或验收人数？选「自定义」。多人和返工通常会消耗更多 Token。',
+        'settings.modeHint': '想按阶段自由分配 13 个岗位、分别设置项目总人数与同时工作上限？选「自定义」。多人和返工通常会消耗更多 Token。',
         'settings.reuseTitle': '复用策略',
         'settings.reuseHint': '决定建筑零件从哪里来，不改变团队人数。',
         'help.ask': '每次开工前再选模式。下方对照表按当前人数和方案上限计算。',
         'help.energy': '主管独立建造，不派其他 AI。适合小屋、试做和节省用量。',
         'help.standard': '只做一稿，最多 3 人。适合日常建筑，人数足够时可另请 AI 验收。',
         'help.premium': '最多 6 人。适合大型建筑群，可比较不同草模，再择优融合。',
-        'help.master': '最多 8 人、4 稿。适合重点项目；人数仍受右侧上限约束。',
-        'help.custom': '主管固定 1 人，其他角色按下方人数派发。不会自动减员，也不用把名额用满。',
-        'team.title': '自定义分工',
-        'team.planners': '场地规划', 'team.designers': '方案设计', 'team.integrators': '独立融合', 'team.reviewers': '独立验收',
-        'job.planners': '0–1 人，核对地形、留白和动线。0 人时由主管负责。',
-        'job.designers': '每人设计 1 份草模，最多 4 稿。全部设为 0 时由主管单建。',
-        'job.integrators': '0–3 人，分别比较构图、通行、细节。过半才采用，平票由你选；0 人由主管统筹。',
-        'job.reviewers': '0–3 人，独立检查观感、通行和室内。全部通过才算通过；0 人由主管复核。',
-        'team.count': '已分配 {used} / {limit} 人（含主管 1 人）',
-        'team.excess': '超出 {n} 人。请减少人数或提高「最多智能体」，最多共 8 人。',
-        'team.needDraft': '团队至少要有 1 名设计师。只用主管时请将四项都设为 0。',
-        'team.needTwo': '独立融合需要至少 2 名设计师；只有一稿时请把融合人数设为 0。',
-        'team.reset': '按上限重新分配', 'team.adjust': '请调整自定义人数',
-        'team.budgetHint': '人数上限含主管。自定义时「方案数量」和「独立验收」改由分工表控制，其他模式的设置保留。返工 0–3 轮，0 为不自动返工。',
-        'team.counts': '规划 {p} · 设计 {d} · 融合 {i} · 验收 {r}',
+        'help.master': '最多 8 人、4 稿。适合重点项目；人数仍受「同时工作上限」约束。',
+        'help.custom': '主管固定 1 人；按 5 个阶段自由填写各岗位人数，总人数可超过同时工作上限并自动分批。',
+        'team.title': '自定义团队分工',
+        'team.lead': '主管（固定 1 人）',
+        'team.stage': '阶段',
+        'team.stage.prepare': '准备', 'team.stage.design': '设计', 'team.stage.integrate': '融合',
+        'team.stage.build': '施工', 'team.stage.review': '验收',
+        'team.stageHint.prepare': '先摸清场地与参考，再动笔设计。',
+        'team.stageHint.design': '每人一份独立草模，供比较和融合。',
+        'team.stageHint.integrate': '汇总多份方案的优点，形成施工稿。',
+        'team.stageHint.build': '按专业分工搭建主体、屋顶、室内与景观。',
+        'team.stageHint.review': '多角度独立验收，也可以全部交给主管复核。',
+        'team.planners': '场地规划', 'team.researchers': '建筑参考调研', 'team.designers': '方案设计',
+        'team.integrators': '独立融合', 'team.builders': '主体建筑', 'team.roofers': '屋顶设计',
+        'team.interiors': '室内设计', 'team.landscape': '园林景观', 'team.decorators': '细节装饰',
+        'team.structural': '结构合理性验收', 'team.artistic': '建筑艺术性验收',
+        'team.access': '玩家通行验收', 'team.reviewers': '用户需求符合度验收',
+        'job.lead': '主管固定 1 人，负责拆任务、汇总成果和最终交付；例如 30 人项目里由这 1 位主管统筹全场。',
+        'job.planners': '先核对地形、留白和动线，例如给山地图书馆安排入口朝向和庭院位置；设 0 人时由主管负责。',
+        'job.researchers': '查建筑风格与结构参考并整理成要点，例如收集温室的采光与钢架做法；设 0 人时由主管用本地资料处理，关闭「资料检索」时只查本地。',
+        'job.designers': '每人画一份独立草模供比较，例如同时出 6 份图书馆外观；设 0 人时由主管单独建造，有子智能体时至少要 1 名设计师。',
+        'job.integrators': '把多份草模取长补短合成一稿，例如把 A 的屋顶和 B 的立面合并；设 0 人时由主管统筹，启用融合至少需要 2 名设计师。',
+        'job.builders': '按选定方案砌出墙体、楼板和承重结构，例如先立起三层图书馆的主框架；设 0 人时由主管完成主体。',
+        'job.roofers': '专门处理屋顶造型与排水，例如给拱廊加上坡屋顶与檐口；设 0 人时由主管或施工岗位顺带完成。',
+        'job.interiors': '布置房间内的楼梯、家具与照明，例如给阅览室摆书架和吊灯；设 0 人时由主管或施工岗位顺带完成。',
+        'job.landscape': '设计庭院、道路、水景与绿化，例如给入口铺石阶并种树；设 0 人时由主管或施工岗位顺带完成。',
+        'job.decorators': '补充门窗线条、栏杆和摆件等细部，例如给窗框加雕花；设 0 人时由主管或验收前统一补齐。',
+        'job.structural': '检查承重、悬空与接地是否合理，例如确认楼梯每级都有支撑；设 0 人时由主管复核。',
+        'job.artistic': '从比例、配色和观感挑问题，例如检查塔楼是否与整体协调；设 0 人时由主管复核。',
+        'job.access': '走一遍门口、楼梯和房间确保玩家进得去，例如验证 2 格高通道不被梁挡住；设 0 人时由主管复核。',
+        'job.reviewers': '对照你的建造需求逐项核对，例如确认「三层、拱廊、温室」都实现；设 0 人时由主管复核（旧版独立验收对应此岗）。',
+        'team.count': '共 {used} / {limit} 人（含主管 1 人）',
+        'team.stageCount': '本阶段 {count} 人',
+        'team.excess': '含主管共 {used} 人，超过项目总人数 {limit} 人。请减少岗位人数，或把「项目总人数」调到至少 {used}。',
+        'team.needSeats': '有子智能体时，「同时工作上限」至少为 2 人（含主管）。请调高该上限，或把各岗位都设为 0。',
+        'team.needDraft': '团队至少要有 1 名方案设计师。只用主管时请把 13 个岗位都设为 0。',
+        'team.needTwo': '独立融合需要至少 2 名方案设计师；只有一稿时请把独立融合设为 0。',
+        'team.needBatch': '单个阶段人数超过可用并发（同时工作上限减主管 1 人）。请开启「自动分批」，或减少该阶段人数。',
+        'team.reset': '改回自动分配', 'team.adjust': '请先按上方提示调整人数',
+        'team.budgetHint': '项目总人数含主管，可超过同时工作上限；超出并发时按阶段自动分批。自定义时「方案数量」和「独立验收」改由分工表控制，返工 0–3 轮。',
+        'team.example30': '填入 30 人示例',
+        'team.example30Hint': '填入 29 名助手和 1 名主管，设为最多同时 8 人。点岗位旁的「？」看例子；保存不会启动任务。',
+        'team.researchOffNote': '「资料检索」已关闭：建筑参考调研岗位仅使用本地资料，不联网。',
+        'team.fixLimit': '把项目总人数改为 {used}',
+        'team.fixSeats': '把同时工作上限改为 2',
+        'team.fixBatch': '开启自动分批',
+        'team.fixZero': '清零全部分工',
+        'team.counts': '共 {used} 人 · 准备 {p} · 设计 {d} · 融合 {i} · 施工 {b} · 验收 {r}',
+        'team.onlySolo': '仅主管 1 人',
+        'settings.projectLimit': '项目总人数（含主管）',
+        'help.projectLimit': '整个项目最多可派多少人，含固定 1 位主管，范围 1–128；例如 30 人示例就是 29 个岗位加主管。',
+        'settings.maxAgents': '同时工作上限（含主管）',
+        'help.maxAgents': '同一时刻最多几人一起工作，范围 1–8；主管占 1 席，所以每批最多 7 个子智能体。总人数超过它时会自动分批。',
+        'settings.autoBatch': '自动分批',
+        'help.autoBatch': '某阶段人数超过同时工作上限时，自动拆成多批依次执行；关闭后若超并发会直接报错。',
+        'settings.tokenBudget': 'Token 预算（0 为不限）',
+        'help.tokenBudget': '本次任务的计划用量门槛，0 表示不限，范围 0–100000000；派发前按预估或实际累计（可用时）核对，预计超出仍可保存；不中断已开始的调用，也不是账单硬上限。',
+        'settings.budgetTitle': '人数与用量预算',
+        'settings.budgetNote': 'Token 预估来自后端按人数和阶段计算的计划值（含主管 6000，准备 2500/人、设计 8000/人、融合 4000/人、施工 6000/人、验收 3500/人，不含返工），仅供规划，不等于真实计费。',
+        'settings.presets': '团队方案',
+        'settings.presetName': '方案名称',
+        'settings.presetSave': '保存为方案',
+        'settings.presetLoad': '载入方案',
+        'settings.presetDelete': '删除方案',
+        'settings.presetEmpty': '还没有保存的团队方案',
+        'settings.presetChoose': '先选择一个方案',
+        'settings.presetLoaded': '已载入方案「{name}」，请点「保存设置」后生效。',
+        'settings.presetDeleteTitle': '删除团队方案？',
+        'settings.presetDeleteMessage': '确认删除方案「{name}」？不会影响已保存的设置和其他方案。',
+        'settings.presetOverwriteTitle': '覆盖同名方案？',
+        'settings.presetOverwriteMessage': '已有方案「{name}」。确认用当前团队配置覆盖它？',
+        'settings.presetHint': '方案只保存团队配置和预算，不动构件库偏好；载入后仍需点「保存设置」。',
+        'settings.models': '岗位模型',
+        'settings.modelToggle': '模型',
+        'settings.modelCustom': '已指定模型',
+        'settings.modelFollow': '跟随 DSH',
+        'settings.modelProvider': '提供方 provider',
+        'settings.modelModel': '模型 model',
+        'settings.modelRefresh': '刷新模型目录',
+        'settings.modelManual': '仅可选择已授权模型',
+        'settings.modelUnavailable': '没有可指定的模型，请使用「跟随 DSH」。已有选择失效时可先清除。',
+        'settings.modelExpired': '原选择已不可用，请清除或重新选择：',
+        'settings.modelEmpty': '当前没有可选择的已授权模型，岗位跟随 DSH。',
+        'settings.modelAvailable': '只能从下方已授权模型中选择，或保持「跟随 DSH」；主管始终沿用当前会话模型。',
+        'settings.modelError': '模型目录读取失败：{message}；岗位保持跟随 DSH。',
+        'settings.modelClear': '清除并跟随 DSH',
+        'estimate.title': '用量预估',
+        'estimate.custom': '当前自定义团队',
+        'estimate.batches': '分批 {count} 批',
+        'estimate.peak': '峰值 {count} 人（含主管）',
+        'estimate.tokens': '预估 {count} Token',
+        'estimate.cost.low': '低', 'estimate.cost.medium': '中',
+        'estimate.cost.high': '高', 'estimate.cost.veryHigh': '很高',
+        'estimate.exceed': '预计超出 Token 预算，仍可保存；派发前会按预估或实际累计（可用时）核对，不中断已开始的调用，也不是账单硬上限。',
+        'estimate.error': '预估失败：{message}。请检查人数、并发与预算设置后重试。',
+        'estimate.stageBatches': '准备 {prepare} · 设计 {design} · 融合 {integrate} · 施工 {build} · 验收 {review} 批',
         'help.mixed': '有合适的就用，没有就原创。通常不必手动选用。',
         'help.reuse': '先找兼容构件，尽量减少重复设计。没有合适的再原创。',
         'help.original': '从头设计，不调用已有构件。收藏和选用清单不会丢失。',
@@ -240,7 +346,7 @@ window.__ModuleLoader__.load({
         'help.noneSelected': '还没有选用构件。请先到「构件库」点卡片上的「选用」。',
         'help.auto': '由 AI 对照需求选方案，你仍需确认开工。',
         'help.manual': '先看同视角草模，再由你决定采用哪一稿。多稿对比请选精致或大师。',
-        'help.numbers': '人数 1–8（含主管）；草模 1–4 稿；返工 0–3 轮，0 表示不自动返工。席位不足会减少稿数或取消独立验收。',
+        'help.numbers': '同时工作 1–8 人（含主管）；常规模式草模 1–4 稿；返工 0–3 轮，0 表示不自动返工。自定义模式的项目总人数另设，可超过并发上限。',
         'help.research': '允许联网查建筑参考。关闭后仅用本地知识和你提供的资料。',
         'help.extract': '验收后在项目中生成候选包。有合适的小件才会生成，不自动入库。',
         'help.independentReview': '安排未参与设计的 AI 看图复核。需要额外席位和用量；关闭不影响程序检查。',
@@ -254,7 +360,6 @@ window.__ModuleLoader__.load({
         'help.fusion': '独立融合',
         'help.save': '保存后，在新建的「建筑生成」会话里描述建筑。这里不会直接开工。',
         'settings.selectionTitle': '评选方式',
-        'settings.maxAgents': '最多智能体',
         'settings.variants': '方案数量',
         'settings.retries': '返工次数',
         'settings.switches': '流程开关',
@@ -457,28 +562,109 @@ window.__ModuleLoader__.load({
         'sync.reverted': 'Restored locally. GitHub was not changed.',
         'sync.invalidUrl': 'Expected https://github.com/owner/name.git',
         'settings.modeTitle': 'Operating mode',
-        'settings.modeHint': 'Choose Custom to set design, integration and review counts individually. More agents and rework cost extra tokens.',
+        'settings.modeHint': 'Choose Custom to allocate every role across five stages, with separate concurrent and project totals. More agents and rework cost extra tokens.',
         'settings.reuseTitle': 'Reuse strategy',
         'settings.reuseHint': 'Independent of mode; controls component reuse',
         'help.ask': 'Decide per project. Compare plans under your current limits below.',
         'help.energy': 'One lead, no delegation. For small builds and lower usage.',
         'help.standard': 'One draft and up to three agents for daily builds.',
         'help.premium': 'Up to six agents comparing and combining complex designs.',
-        'help.master': 'Up to eight agents and four drafts, subject to your limits.',
-        'help.custom': 'One lead is fixed. Allocate other roles below. No automatic reductions or need to use every slot.',
-        'team.title': 'Custom assignments',
-        'team.planners': 'Site planning', 'team.designers': 'Designers', 'team.integrators': 'Integration', 'team.reviewers': 'Reviewers',
-        'job.planners': '0–1 checks terrain and paths. The lead handles this at zero.',
-        'job.designers': 'One draft each, up to four. Set all four roles to zero for solo.',
-        'job.integrators': '0–3 compare form, routes and details. Strict majority or you decide. Zero delegates to the lead.',
-        'job.reviewers': '0–3 independent checks. All must pass. At zero the lead reviews.',
+        'help.master': 'Up to eight agents and four drafts, subject to your concurrent limit.',
+        'help.custom': 'One fixed lead; fill in each role across five stages. Total agents may exceed the concurrent limit and run in automatic batches.',
+        'team.title': 'Custom team allocation',
+        'team.lead': 'Lead (fixed 1)',
+        'team.stage': 'Stage',
+        'team.stage.prepare': 'Prepare', 'team.stage.design': 'Design', 'team.stage.integrate': 'Integrate',
+        'team.stage.build': 'Build', 'team.stage.review': 'Review',
+        'team.stageHint.prepare': 'Survey the site and references before drafting.',
+        'team.stageHint.design': 'One independent draft each, for comparison and merging.',
+        'team.stageHint.integrate': 'Combine the strengths of several drafts into the build plan.',
+        'team.stageHint.build': 'Split construction into structure, roof, interiors and grounds.',
+        'team.stageHint.review': 'Independent checks from several angles, or leave them all to the lead.',
+        'team.planners': 'Site planning', 'team.researchers': 'Architecture research', 'team.designers': 'Design',
+        'team.integrators': 'Integration', 'team.builders': 'Main structure', 'team.roofers': 'Roofing',
+        'team.interiors': 'Interiors', 'team.landscape': 'Landscaping', 'team.decorators': 'Fine details',
+        'team.structural': 'Structural review', 'team.artistic': 'Artistic review',
+        'team.access': 'Player access review', 'team.reviewers': 'Brief compliance review',
+        'job.lead': 'The lead is always 1 and coordinates tasks, merges results and delivers; for example, in a 30-agent project this one lead coordinates everyone.',
+        'job.planners': 'Checks terrain, open space and circulation, e.g. placing the entrance and courtyard of a hillside library; at 0 the lead does it.',
+        'job.researchers': 'Gathers style and structural references, e.g. greenhouse glazing and framing; at 0 the lead uses local material (research off keeps it offline).',
+        'job.designers': 'Draws one independent draft each for comparison, e.g. six library concepts; at 0 the lead builds solo, and any delegated team needs at least 1 designer.',
+        'job.integrators': 'Combines strengths of multiple drafts, e.g. A\'s roof with B\'s façade; at 0 the lead merges, and integration requires at least 2 designers.',
+        'job.builders': 'Builds walls, floors and structure from the chosen draft, e.g. the three-storey library shell; at 0 the lead builds it.',
+        'job.roofers': 'Shapes roofs and drainage, e.g. pitched roofs and eaves over an arcade; at 0 the lead or builders handle it.',
+        'job.interiors': 'Arranges interior stairs, furniture and lighting, e.g. shelves and lamps in a reading room; at 0 the lead or builders handle it.',
+        'job.landscape': 'Designs courtyards, paths, water and greenery, e.g. stone steps and trees at the entrance; at 0 the lead or builders handle it.',
+        'job.decorators': 'Adds fine details like trim, railings and props, e.g. carved window frames; at 0 the lead or a final pass fills them in.',
+        'job.structural': 'Checks load, floating blocks and grounding, e.g. that every stair step is supported; at 0 the lead reviews.',
+        'job.artistic': 'Reviews proportion, palette and visual harmony, e.g. whether the tower fits the whole; at 0 the lead reviews.',
+        'job.access': 'Walks entrances, stairs and rooms to confirm players can pass, e.g. a 2-block-high doorway is clear; at 0 the lead reviews.',
+        'job.reviewers': 'Checks the build against your brief, e.g. three floors, arcade and conservatory all present; at 0 the lead reviews (maps to the old independent review role).',
         'team.count': '{used} / {limit} agents including the lead',
-        'team.excess': 'Over by {n}. Reduce assignments or raise the limit (max 8).',
-        'team.needDraft': 'Teams need at least one designer. Set all roles to zero for solo.',
-        'team.needTwo': 'Use at least two designers for integration, or set integrators to zero.',
-        'team.reset': 'Reallocate automatically', 'team.adjust': 'Adjust custom team size',
-        'team.budgetHint': 'The limit includes the lead. Custom assignments replace the draft count and review switch here. Other modes keep their settings. Rework: 0–3 rounds; zero turns it off.',
-        'team.counts': 'Plan {p} · Design {d} · Merge {i} · Review {r}',
+        'team.stageCount': '{count} agents in this stage',
+        'team.excess': '{used} agents including the lead exceed the project limit of {limit}. Reduce assignments or raise Project total to at least {used}.',
+        'team.needSeats': 'With subagents, the concurrent limit must be at least 2 (including the lead). Raise it, or set every role to 0.',
+        'team.needDraft': 'A delegated team needs at least one designer. For solo builds, set all 13 roles to 0.',
+        'team.needTwo': 'Integration requires at least two designers; otherwise set integrators to 0.',
+        'team.needBatch': 'One stage exceeds available concurrency (concurrent limit minus the lead). Enable Auto batching or reduce that stage.',
+        'team.reset': 'Back to automatic', 'team.adjust': 'Fix the allocation above first',
+        'team.budgetHint': 'Project total includes the lead and may exceed the concurrent limit; extra agents run in automatic stage batches. Custom mode replaces draft count and independent review here. Rework: 0–3 rounds.',
+        'team.example30': 'Fill 30-agent example',
+        'team.example30Hint': 'Fill 29 helpers plus 1 lead, with up to 8 running. Click ? for examples. Saving starts no tasks.',
+        'team.researchOffNote': 'Research is off: the architecture research role uses local material only, with no network lookup.',
+        'team.fixLimit': 'Set project total to {used}',
+        'team.fixSeats': 'Set concurrent limit to 2',
+        'team.fixBatch': 'Enable auto batching',
+        'team.fixZero': 'Clear all roles',
+        'team.counts': '{used} agents · Prepare {p} · Design {d} · Integrate {i} · Build {b} · Review {r}',
+        'team.onlySolo': 'Lead only (1)',
+        'settings.projectLimit': 'Project total (incl. lead)',
+        'help.projectLimit': 'Maximum people for the whole project including the fixed lead, 1–128; e.g. the 30-agent example is 29 roles plus the lead.',
+        'settings.maxAgents': 'Concurrent limit (incl. lead)',
+        'help.maxAgents': 'How many agents may work at once, 1–8; the lead takes one seat, so each batch has at most 7 subagents. Larger teams run in batches.',
+        'settings.autoBatch': 'Auto batching',
+        'help.autoBatch': 'When a stage exceeds the concurrent limit, split it into sequential batches; turning it off reports an error instead.',
+        'settings.tokenBudget': 'Token budget (0 = unlimited)',
+        'help.tokenBudget': 'Planned usage threshold for this task, 0 for unlimited, 0–100000000. Checked before dispatch against the estimate or actual usage when available; it does not stop in-flight calls and is not a billing cap.',
+        'settings.budgetTitle': 'Capacity & token budget',
+        'settings.budgetNote': 'Token estimates come from the backend plan based on headcount and stages (lead 6000, prepare 2500/agent, design 8000/agent, integrate 4000/agent, build 6000/agent, review 3500/agent; rework excluded). Planning guide only, not actual billing.',
+        'settings.presets': 'Team presets',
+        'settings.presetName': 'Preset name',
+        'settings.presetSave': 'Save preset',
+        'settings.presetLoad': 'Load preset',
+        'settings.presetDelete': 'Delete preset',
+        'settings.presetEmpty': 'No team presets saved yet',
+        'settings.presetChoose': 'Select a preset first',
+        'settings.presetLoaded': 'Loaded preset “{name}”. Click Save settings to apply.',
+        'settings.presetDeleteTitle': 'Delete team preset?',
+        'settings.presetDeleteMessage': 'Delete preset “{name}”? Saved settings and other presets are unaffected.',
+        'settings.presetOverwriteTitle': 'Overwrite existing preset?',
+        'settings.presetOverwriteMessage': 'A preset named “{name}” already exists. Replace it with the current team configuration?',
+        'settings.presetHint': 'Presets store only team configuration and budget, not library preferences; loading still requires Save settings.',
+        'settings.models': 'Role models',
+        'settings.modelToggle': 'Model',
+        'settings.modelCustom': 'Custom model set',
+        'settings.modelFollow': 'Follow DSH',
+        'settings.modelProvider': 'Provider',
+        'settings.modelModel': 'Model',
+        'settings.modelRefresh': 'Refresh model list',
+        'settings.modelManual': 'Authorized models only',
+        'settings.modelUnavailable': 'No selectable models. Follow DSH or clear an old selection.',
+        'settings.modelExpired': 'Unavailable. Clear or replace this selection: ',
+        'settings.modelEmpty': 'No authorized models are listed; roles follow DSH.',
+        'settings.modelAvailable': 'Choose only from the authorized models below, or keep Follow DSH. The lead always uses the session model.',
+        'settings.modelError': 'Could not read model catalog: {message}; roles stay on Follow DSH.',
+        'settings.modelClear': 'Clear and follow DSH',
+        'estimate.title': 'Usage estimate',
+        'estimate.custom': 'Current custom team',
+        'estimate.batches': '{count} batches',
+        'estimate.peak': 'Peak {count} agents (incl. lead)',
+        'estimate.tokens': '~{count} tokens',
+        'estimate.cost.low': 'Low', 'estimate.cost.medium': 'Medium',
+        'estimate.cost.high': 'High', 'estimate.cost.veryHigh': 'Very high',
+        'estimate.exceed': 'Estimated usage exceeds the token budget. You can still save; it is checked before dispatch against the estimate or actual usage when available, without stopping in-flight calls or capping billing.',
+        'estimate.error': 'Estimate failed: {message}. Check headcount, concurrency and budget, then retry.',
+        'estimate.stageBatches': 'Prepare {prepare} · Design {design} · Integrate {integrate} · Build {build} · Review {review} batches',
         'help.mixed': 'Reuse suitable parts and design the rest. No manual selection required.',
         'help.reuse': 'Look for compatible parts first; design new ones as needed.',
         'help.original': 'Design from scratch without library components.',
@@ -486,7 +672,7 @@ window.__ModuleLoader__.load({
         'help.noneSelected': 'Click Use on a component card first.',
         'help.auto': 'AI picks a proposal after you approve the project.',
         'help.manual': 'Pick from previews. Use Premium or Master for multiple drafts.',
-        'help.numbers': '1–8 agents including lead, 1–4 drafts, 0–3 rework rounds. Zero disables automatic rework. Limited seats may reduce drafts or review.',
+        'help.numbers': 'Concurrent 1–8 agents including lead, 1–4 drafts for preset modes, 0–3 rework rounds. Zero disables automatic rework.',
         'help.research': 'Search online for references. Otherwise use local knowledge and provided material.',
         'help.extract': 'Save a candidate ZIP when suitable parts are found. No automatic import.',
         'help.independentReview': 'Uses an extra agent and tokens. Automated checks always run.',
@@ -500,7 +686,6 @@ window.__ModuleLoader__.load({
         'help.fusion': 'Integrator',
         'help.save': 'Save, then describe the project in a new building session. Saving does not start a build.',
         'settings.selectionTitle': 'Selection',
-        'settings.maxAgents': 'Max agents',
         'settings.variants': 'Variants',
         'settings.retries': 'Reworks',
         'settings.switches': 'Workflow switches',
@@ -589,6 +774,38 @@ window.__ModuleLoader__.load({
 .mcb-budget i{flex:1;height:6px;background:var(--dsw-alias-border-l1);border-radius:4px}
 .mcb-budget i[data-used]{background:var(--dsw-alias-brand-primary)}
 .mcb-assignmentError{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:1.55;margin:6px 0}
+.mcb-helpWrap{position:relative;display:inline-flex;align-items:center;vertical-align:middle;margin-left:5px}
+.mcb-helpBtn{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:11px;font-weight:700;line-height:1;cursor:help}
+.mcb-helpBtn:hover,.mcb-helpBtn[data-open]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-2))}
+.mcb-helpBtn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.mcb-helpPop{position:fixed;z-index:40;box-sizing:border-box;max-width:340px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent);font-size:12px;font-weight:400;line-height:1.6;overflow-wrap:anywhere}
+.mcb-teamPanel{display:flex;flex-direction:column;gap:11px}
+.mcb-teamHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mcb-leadRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);font-size:12.5px}
+.mcb-leadFixed{padding:2px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11.5px;white-space:nowrap}
+.mcb-stageBlock{padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}
+.mcb-stageHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+.mcb-stageName{font-size:12.5px;font-weight:650}
+.mcb-stageRoles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:8px 14px}
+.mcb-roleRow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.mcb-roleName{display:flex;align-items:center;min-width:0;font-size:12.5px}
+.mcb-roleNum{width:74px;flex:none;text-align:center;padding:5px 6px}
+.mcb-roleTools{display:flex;align-items:center;gap:5px;flex:none}
+.mcb-modelBtn{min-height:25px;padding:2px 7px;font-size:11px}
+.mcb-modelEditor{grid-column:1/-1;display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-modelFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mcb-presetBar{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.mcb-presetPick,.mcb-presetName{flex:1;min-width:170px;max-width:270px}
+.mcb-budgetGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px}
+.mcb-settingsGrid>*{flex-shrink:0}
+.mcb-input.mcb-roleNum{width:74px}
+.mcb-estimateDetails{display:flex;flex-direction:column;gap:3px;margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:11.5px;line-height:1.55}
+.mcb-estimateBlock+.mcb-estimateBlock{margin-top:4px}
+.mcb-progress{height:7px;margin:7px 0 5px;border-radius:5px;background:var(--dsw-alias-border-l1);overflow:hidden}
+.mcb-progressFill{height:100%;border-radius:5px;background:var(--dsw-alias-brand-primary)}
+.mcb-progressFill[data-over]{background:var(--dsw-alias-state-error-primary)}
+.mcb-estimateWarn{margin:6px 0 0;color:var(--dsw-alias-state-warn-primary);font-size:11.5px;line-height:1.5}
+.mcb-fixRow{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
 .mcb-saveBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:12px 20px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .mcb-stack{display:flex;flex-direction:column;gap:12px;min-width:0}
 .mcb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -649,7 +866,8 @@ window.__ModuleLoader__.load({
 .mcb-revRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
 .mcb-revId{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-primary)}
 .mcb-revTitle{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mcb-settingsGrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px;align-items:start;align-content:start;padding:16px 20px}
+.mcb-settingsGrid{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:flex;flex-direction:column;gap:14px;box-sizing:border-box;width:100%;max-width:1180px;margin:0 auto;padding:16px 20px 20px}
+.mcb-settingsTop,.mcb-settingsBottom{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:14px;align-items:start}
 .mcb-choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:7px}
 .mcb-choice{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;text-align:left;cursor:pointer}
 .mcb-choice:hover{color:var(--dsw-alias-label-primary)}
@@ -732,6 +950,117 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    function clampInt(value, low, high, fallback) {
+      const n = Number(value)
+      if (!Number.isFinite(n)) return fallback
+      return Math.min(high, Math.max(low, Math.round(n)))
+    }
+    function normalizeTeam(team) {
+      const source = team && typeof team === 'object' ? team : {}
+      const result = {}
+      ROLE_KEYS.forEach(key => {
+        const n = Number(source[key])
+        result[key] = Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0
+      })
+      return result
+    }
+    function normalizeRoleModels(models) {
+      const source = models && typeof models === 'object' ? models : {}
+      const result = {}
+      ROLE_KEYS.forEach(key => {
+        const entry = source[key]
+        if (entry && typeof entry === 'object') {
+          const provider = typeof entry.provider === 'string' ? entry.provider : ''
+          const model = typeof entry.model === 'string' ? entry.model : ''
+          if (provider.trim() || model.trim()) result[key] = { provider: provider.trim(), model: model.trim() }
+        }
+      })
+      return result
+    }
+    function roleModelKey(entry) {
+      if (!entry || !entry.provider || !entry.model) return ''
+      return `${entry.provider}::${entry.model}`
+    }
+    function stageSizes(team) {
+      const sizes = {}
+      STAGES.forEach(stage => {
+        sizes[stage.id] = stage.roles.reduce((sum, key) => sum + (team[key] || 0), 0)
+      })
+      return sizes
+    }
+    function formatNumber(value) {
+      return Number(value || 0).toLocaleString('en-US')
+    }
+
+    function HelpTip({ text, label }) {
+      const [hover, setHover] = useState(false)
+      const [pinned, setPinned] = useState(false)
+      const [pos, setPos] = useState(null)
+      const btnRef = useRef(null)
+      const delay = useRef(null)
+      const tipId = useRef('mcb-tip-' + Math.random().toString(36).slice(2, 9)).current
+      const visible = hover || pinned
+      const place = useCallback(() => {
+        const rect = btnRef.current && btnRef.current.getBoundingClientRect()
+        if (!rect) return null
+        const width = Math.min(320, Math.max(220, window.innerWidth - 32))
+        const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16))
+        const top = rect.bottom + 8 + 170 > window.innerHeight
+          ? Math.max(16, rect.top - 176)
+          : rect.bottom + 8
+        return { left, top, width }
+      }, [])
+      const showHover = useCallback(() => { clearTimeout(delay.current); setHover(true) }, [])
+      const hideAll = useCallback(() => { clearTimeout(delay.current); setHover(false); setPinned(false) }, [])
+      useEffect(() => () => clearTimeout(delay.current), [])
+      useEffect(() => {
+        if (!visible) return
+        const onKey = event => {
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); hideAll() }
+        }
+        const outside = event => { if (!btnRef.current?.parentElement?.contains(event.target)) hideAll() }
+        const onScroll = () => {
+          const r = btnRef.current?.getBoundingClientRect()
+          if (!r || r.bottom < 0 || r.top > window.innerHeight) hideAll()
+          else setPos(place())
+        }
+        window.addEventListener('pointerdown', outside, true)
+        window.addEventListener('keydown', onKey, true)
+        window.addEventListener('resize', onScroll)
+        window.addEventListener('scroll', onScroll, true)
+        return () => {
+          window.removeEventListener('pointerdown', outside, true)
+          window.removeEventListener('keydown', onKey, true)
+          window.removeEventListener('resize', onScroll)
+          window.removeEventListener('scroll', onScroll, true)
+        }
+      }, [visible, hideAll, place])
+      return h('span', {
+        className: 'mcb-helpWrap',
+        onMouseEnter: () => { setPos(place()); showHover() },
+        onMouseLeave: () => { delay.current = setTimeout(() => setHover(false), 160) },
+      },
+        h('button', {
+          ref: btnRef,
+          type: 'button',
+          className: 'mcb-helpBtn',
+          'data-open': visible || undefined,
+          'aria-label': label || '?',
+          'aria-expanded': visible,
+          'aria-describedby': visible ? tipId : undefined,
+          'aria-pressed': pinned,
+          onFocus: () => { setPos(place()); showHover() },
+          onBlur: hideAll,
+          onClick: () => { if (pinned) hideAll(); else { setPos(place()); setPinned(true) } },
+          onKeyDown: event => { if (event.key === 'Escape') { hideAll(); event.stopPropagation() } },
+        }, '?'),
+        visible && h('span', {
+          id: tipId, role: 'tooltip', className: 'mcb-helpPop',
+          style: pos || { left: 16, top: 16, width: 300 },
+        }, text),
+      )
+    }
+
     const uiStore = {
       open: false,
       listeners: new Set(),
@@ -788,8 +1117,18 @@ window.__ModuleLoader__.load({
           return [open, useCallback(value => uiStore.setOpen(value), [])]
         }
         function normalizeSettings(input) {
-          return Object.assign({}, DEFAULT_SETTINGS, input || {}, {
-            selected: Array.isArray(input && input.selected) ? input.selected.slice() : [],
+          const raw = input && typeof input === 'object' ? input : {}
+          return Object.assign({}, DEFAULT_SETTINGS, raw, {
+            selected: Array.isArray(raw.selected) ? raw.selected.slice() : [],
+            maxAgents: clampInt(raw.maxAgents, 1, 8, DEFAULT_SETTINGS.maxAgents),
+            projectLimit: clampInt(raw.projectLimit, 1, 128, DEFAULT_SETTINGS.projectLimit),
+            tokenBudget: clampInt(raw.tokenBudget, 0, 100000000, DEFAULT_SETTINGS.tokenBudget),
+            variants: clampInt(raw.variants, 1, 4, DEFAULT_SETTINGS.variants),
+            retries: clampInt(raw.retries, 0, 3, DEFAULT_SETTINGS.retries),
+            autoBatch: raw.autoBatch === undefined ? DEFAULT_SETTINGS.autoBatch : !!raw.autoBatch,
+            customTeam: raw.customTeam && typeof raw.customTeam === 'object' && Object.keys(raw.customTeam).length
+              ? normalizeTeam(raw.customTeam) : {},
+            roleModels: normalizeRoleModels(raw.roleModels),
           })
         }
         function validUrl(url) {
@@ -889,6 +1228,11 @@ window.__ModuleLoader__.load({
           const [newName, setNewName] = useState('')
           const [estimate, setEstimate] = useState(null)
           const [estimateError, setEstimateError] = useState('')
+          const [estimateNonce, setEstimateNonce] = useState(0)
+          const [modelsInfo, setModelsInfo] = useState(null)
+          const [presetName, setPresetName] = useState('')
+          const [selectedPreset, setSelectedPreset] = useState('')
+          const [openModel, setOpenModel] = useState('')
           const [targetLibrary, setTargetLibrary] = useState('meridian')
           const [brief, setBrief] = useState('')
           const [showBrief, setShowBrief] = useState(false)
@@ -932,7 +1276,7 @@ window.__ModuleLoader__.load({
               if (!settingsDirtyRef.current) {
                 setSettingsDraft(normalizeSettings(result && result.settings))
               } else {
-                setSettingsDraft(prev => ({ ...prev, selected: result.settings.selected }))
+                setSettingsDraft(prev => ({ ...prev, selected: (result && result.settings && result.settings.selected) || [] }))
               }
               const libs = (result && result.libraries) || []
               setTargetLibrary(prev => {
@@ -956,19 +1300,48 @@ window.__ModuleLoader__.load({
           const custom = settings.mode === 'custom'
           const allocation = settings.customTeam || {}
           const automatic = !Object.keys(allocation).length
-          const assigned = automatic ? estimate?.find(row => row.mode === 'custom')?.team : allocation
-          const used = assigned ? 1 + Object.values(assigned).reduce((a,b)=>a+b,0) : 0
-          const teamError = !custom || !assigned ? '' : used > settings.maxAgents
-            ? formatVars(labelOf(t,'team.excess'), {n:used-settings.maxAgents})
-            : !assigned.designers && used>1 ? labelOf(t,'team.needDraft')
-              : assigned.integrators && assigned.designers<2 ? labelOf(t,'team.needTwo') : ''
-          const teamText = team => formatVars(labelOf(t,'team.counts'), {
-            p:team.planners, d:team.designers, i:team.integrators, r:team.reviewers,
-          })
+          const autoTeam = estimate?.find(row => row.mode === 'custom')?.team
+          const assigned = automatic ? normalizeTeam(autoTeam) : normalizeTeam(allocation)
+          const used = 1 + ROLE_KEYS.reduce((sum, key) => sum + (assigned[key] || 0), 0)
+          const sizes = stageSizes(assigned)
+          const checkedTeam = automatic || !custom ? null : assigned
+          const checkedUsed = checkedTeam ? 1 + ROLE_KEYS.reduce((sum, key) => sum + (checkedTeam[key] || 0), 0) : used
+          const checkedSizes = checkedTeam ? stageSizes(checkedTeam) : sizes
+          const checkedOverflow = checkedTeam
+            ? STAGES.some(stage => checkedSizes[stage.id] >= settings.maxAgents) : false
+          const teamError = !checkedTeam ? '' : checkedUsed > settings.projectLimit
+            ? formatVars(labelOf(t, 'team.excess'), { used: checkedUsed, limit: settings.projectLimit })
+            : checkedUsed > 1 && settings.maxAgents < 2 ? labelOf(t, 'team.needSeats')
+              : checkedUsed > 1 && !checkedTeam.designers ? labelOf(t, 'team.needDraft')
+                : checkedTeam.integrators && checkedTeam.designers < 2 ? labelOf(t, 'team.needTwo')
+                  : !settings.autoBatch && checkedOverflow ? labelOf(t, 'team.needBatch') : ''
+          const teamFix = !checkedTeam ? null : checkedUsed > settings.projectLimit && checkedUsed <= 128
+            ? { label: formatVars(labelOf(t, 'team.fixLimit'), { used: checkedUsed }), patch: { projectLimit: checkedUsed } }
+            : checkedUsed > 1 && settings.maxAgents < 2
+              ? { label: labelOf(t, 'team.fixSeats'), patch: { maxAgents: 2 } }
+              : !settings.autoBatch && checkedOverflow
+                ? { label: labelOf(t, 'team.fixBatch'), patch: { autoBatch: true } }
+                : null
+          const teamText = team => {
+            const norm = normalizeTeam(team)
+            const subs = Object.values(norm).reduce((a, b) => a + b, 0)
+            return formatVars(labelOf(t, 'team.counts'), {
+              used: 1 + subs,
+              p: norm.planners + norm.researchers,
+              d: norm.designers,
+              i: norm.integrators,
+              b: norm.builders + norm.roofers + norm.interiors + norm.landscape + norm.decorators,
+              r: norm.structural + norm.artistic + norm.access + norm.reviewers,
+            })
+          }
+          const teamPresetPayload = src => {
+            const result = {}
+            PRESET_KEYS.forEach(key => { if (src[key] !== undefined) result[key] = src[key] })
+            return result
+          }
           const savedRepo = data?.settings?.github ?? DEFAULT_SETTINGS.github
           const repoUrl = (paths.repoUrl ?? savedRepo).trim()
-          const teamInput = JSON.stringify({ mode: settings.mode, maxAgents: settings.maxAgents, customTeam:allocation,
-            variants: settings.variants, independentReview: settings.independentReview })
+          const teamInput = JSON.stringify(teamPresetPayload(settings))
           useEffect(() => {
             if (tab !== 'settings' || !data || teamError) return
             let active = true
@@ -981,7 +1354,24 @@ window.__ModuleLoader__.load({
               } catch (error) { if (active) setEstimateError(error.message || String(error)) }
             }, 180)
             return () => { active = false; clearTimeout(timer) }
-          }, [tab, teamInput, !!data, teamError])
+          }, [tab, teamInput, !!data, teamError, estimateNonce])
+          const loadModels = useCallback(async () => {
+            try {
+              const result = await call('models', {})
+              setModelsInfo({
+                available: !!(result && result.available),
+                models: Array.isArray(result && result.models) ? result.models : [],
+                error: '',
+              })
+            } catch (error) {
+              setModelsInfo({ available: false, models: [], error: error && error.message ? error.message : String(error) })
+            }
+          }, [])
+          useEffect(() => {
+            if (tab === 'settings') void loadModels()
+          }, [tab, loadModels])
+          const presets = Array.isArray(data?.presets) ? data.presets : []
+          const preset = presets.find(entry => entry.name === selectedPreset) || null
           const libraries = (data && data.libraries) || []
           const trash = data?.trash || []
           const syncTarget = libraries.find(lib => lib.id === syncLibrary)
@@ -998,7 +1388,9 @@ window.__ModuleLoader__.load({
             }
             return () => { active = false }
           }, [tab,canSync,syncLibrary,syncTarget?.root])
-          const help = (key, strong = false) => h('p', { className: strong ? 'mcb-note' : 'mcb-hint' }, labelOf(t, key))
+          const help = (key, strong = false, vars) => h('p', {
+            className: strong ? 'mcb-note' : 'mcb-hint',
+          }, formatVars(labelOf(t, key), vars))
           function browse(library = '', status = '') {
             setFilters({query:'', category:'', favorite:false, library, status})
             setDebouncedQuery(''); setPage(0); setTab('library')
@@ -1163,6 +1555,52 @@ window.__ModuleLoader__.load({
                 setSettingsDirty(false)
               },
             })
+          }
+          function doSavePreset() {
+            const name = presetName.trim()
+            if (!name || teamError) return
+            const payload = teamPresetPayload(settings)
+            const done = () => { setPresetName(''); setSelectedPreset(name) }
+            const run = overwrite => void execute(labelOf(t, 'settings.presetSave'),
+              () => call('savePreset', { name, settings: payload, overwrite }), { after: done })
+            if (presets.some(entry => entry.name === name)) {
+              confirmAction({
+                title: labelOf(t, 'settings.presetOverwriteTitle'),
+                message: formatVars(labelOf(t, 'settings.presetOverwriteMessage'), { name }),
+                danger: false,
+                button: labelOf(t, 'settings.presetSave'),
+                run: () => run(true),
+              })
+            } else run(false)
+          }
+          function doLoadPreset(name) {
+            const entry = presets.find(item => item.name === name)
+            if (!entry) { notify(labelOf(t, 'settings.presetChoose'), 'error'); return }
+            const loaded = normalizeSettings(Object.assign({}, settings, teamPresetPayload(entry.settings || {})))
+            patchSettings(loaded)
+            setSelectedPreset(name)
+            notify(formatVars(labelOf(t, 'settings.presetLoaded'), { name }), 'success')
+          }
+          function doDeletePreset(name) {
+            if (!name) { notify(labelOf(t, 'settings.presetChoose'), 'error'); return }
+            confirmAction({
+              title: labelOf(t, 'settings.presetDeleteTitle'),
+              message: formatVars(labelOf(t, 'settings.presetDeleteMessage'), { name }),
+              danger: true,
+              button: labelOf(t, 'settings.presetDelete'),
+              run: () => void execute(labelOf(t, 'settings.presetDelete'),
+                () => call('deletePreset', { name }),
+                { after: () => { if (selectedPreset === name) setSelectedPreset('') } }),
+            })
+          }
+          function patchRoleModel(key, entry) {
+            const next = Object.assign({}, settings.roleModels)
+            const allowed = (modelsInfo && modelsInfo.models) || []
+            const valid = entry && allowed.some(item =>
+              item.provider === entry.provider && item.model === entry.model)
+            if (valid) next[key] = { provider: entry.provider, model: entry.model }
+            else delete next[key]
+            patchSettings({ roleModels: next })
           }
           function doCopyBrief() {
             if (teamError) { notify(teamError,'error'); return }
@@ -1679,129 +2117,354 @@ window.__ModuleLoader__.load({
                 ),
               ),
               tab === 'settings' && h('div', { className: 'mcb-settingsGrid' },
-                h('div',{className:'mcb-stack'},
-                h('section', { className: 'mcb-formCard' },
-                  h('h3', null, labelOf(t, 'settings.modeTitle')),
-                  h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.modeHint')),
-                  h('div', { className: 'mcb-choiceGrid' },
-                    ...MODE_KEYS.map(mode => h('button', {
-                      key: mode, type: 'button', className: 'mcb-choice',
-                      'data-active': settings.mode === mode || undefined,
-                      'aria-pressed': settings.mode === mode,
-                      onClick: () => patchSettings({ mode, ...(teamError && mode!=='custom' ? {customTeam:data?.settings?.customTeam || {}} : {}) }),
-                    }, labelOf(t, `mode.${mode}`))),
+                h('div', { className: 'mcb-settingsTop' },
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, labelOf(t, 'settings.modeTitle')),
+                    h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.modeHint')),
+                    h('div', { className: 'mcb-choiceGrid' },
+                      ...MODE_KEYS.map(mode => h('button', {
+                        key: mode, type: 'button', className: 'mcb-choice',
+                        'data-active': settings.mode === mode || undefined,
+                        'aria-pressed': settings.mode === mode,
+                        onClick: () => patchSettings({ mode }),
+                      }, labelOf(t, `mode.${mode}`))),
+                    ),
+                    help(`help.${settings.mode}`, true),
                   ),
-                  help(`help.${settings.mode}`,true),
-                  custom && h('div',null,
-                    h('div',{className:'mcb-row',style:{justifyContent:'space-between'}},
-                      h('h3',null,labelOf(t,'team.title')),
-                      h('button',{type:'button',className:'mcb-btn mcb-sm',disabled:automatic,
-                        onClick:()=>patchSettings({customTeam:{}})},labelOf(t,'team.reset'))),
-                    assigned && h(React.Fragment,null,
-                      h('div',{className:'mcb-budget','aria-hidden':true},
-                        ...Array.from({length:settings.maxAgents},(_,index)=>h('i',{key:index,'data-used':index<used||undefined}))),
-                      h('strong',{style:{fontSize:13},'aria-live':'polite'},formatVars(labelOf(t,'team.count'),{used,limit:settings.maxAgents})),
-                      teamError && h('p',{role:'alert',className:'mcb-assignmentError'},teamError),
-                      ...Object.entries(TEAM_LIMITS).map(([key,limit])=>h('div',{className:'mcb-assignment',key},
-                        h('div',null,h('label',{htmlFor:`mcb-role-${key}`},labelOf(t,`team.${key}`)),
-                          h('p',{className:'mcb-hint',id:`mcb-job-${key}`},labelOf(t,`job.${key}`))),
-                        h('select',{className:'mcb-select',id:`mcb-role-${key}`,value:assigned[key],
-                          'aria-describedby':`mcb-job-${key}`,onChange:e=>patchSettings({customTeam:{...assigned,[key]:Number(e.target.value)}})},
-                          ...Array.from({length:limit+1},(_,n)=>h('option',{key:n,value:n},n))),
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, labelOf(t, 'settings.budgetTitle')),
+                    h('div', { className: 'mcb-budgetGrid' },
+                      ...[
+                        ['projectLimit', 'settings.projectLimit', 'help.projectLimit', 1, 128],
+                        ['maxAgents', 'settings.maxAgents', 'help.maxAgents', 1, 8],
+                        ['tokenBudget', 'settings.tokenBudget', 'help.tokenBudget', 0, 100000000],
+                      ].filter(([key])=>custom || key==='maxAgents').map(([key, title, hintKey, min, max]) => h('div', { key },
+                        h('span', { className: 'mcb-label' },
+                          h('label', { htmlFor: `mcb-num-${key}` }, labelOf(t, title)),
+                          h(HelpTip, { text: labelOf(t, hintKey), label: labelOf(t, title) })),
+                        h('input', {
+                          id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
+                          min, max, value: settings[key],
+                          onChange: e => patchSettings({ [key]: clampInt(e.target.value, min, max, settings[key]) }),
+                        }),
                       )),
                     ),
+                    custom && h('div', { className: 'mcb-switchRow' },
+                      h('div', null,
+                        h('strong', null, labelOf(t, 'settings.autoBatch'),
+                          h(HelpTip, { text: labelOf(t, 'help.autoBatch'), label: labelOf(t, 'settings.autoBatch') })),
+                        help('help.autoBatch')),
+                      h('button', {
+                        type: 'button', role: 'switch', className: 'mcb-switch',
+                        'aria-checked': !!settings.autoBatch, 'aria-label': labelOf(t, 'settings.autoBatch'),
+                        onClick: () => patchSettings({ autoBatch: !settings.autoBatch }),
+                      }),
+                    ),
+                    custom ? help('settings.budgetNote', true) : help('help.numbers'),
                   ),
-                  h('h3',null,labelOf(t,'help.preview')),
-                  h('div',{'aria-live':'polite'},teamError ? labelOf(t,'team.adjust') : estimateError || (estimate ? estimate.map(row =>
-                    h('div',{key:row.mode,className:'mcb-estimate'},
-                      h('strong',null,labelOf(t,`mode.${row.mode}`)),
-                      h('span',null,row.overBudget ? labelOf(t,'team.adjust') : [formatVars(labelOf(t,'help.team'),{people:row.headcount,drafts:row.variants}),
-                        row.mode==='custom' ? teamText(row.team) : [row.fuse_role && labelOf(t,'help.fusion'),labelOf(t,row.independent_review?'help.reviewOn':'help.reviewOff')].filter(Boolean).join(' · ')].join(' · ')),
-                    )) : labelOf(t,'common.loading'))),
-                ),
-                h('section',{className:'mcb-formCard'},
-                  h('h3',null,labelOf(t,'settings.github')),
-                  h('input',{className:'mcb-input',value:settings.github || '', 'aria-label':labelOf(t,'settings.github'),
-                    placeholder:labelOf(t,'common.urlHint'),onChange:e=>patchSettings({github:e.target.value})}),
-                  settings.github && !validUrl(settings.github) ? help('sync.invalidUrl',true) : help('help.github'),
-                ),
-                ),
-                h('div',{className:'mcb-stack'},
-                h('section', { className: 'mcb-formCard' },
-                  h('h3', null, labelOf(t, 'settings.reuseTitle')),
-                  h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.reuseHint')),
-                  h('div', { className: 'mcb-choiceGrid' },
-                    ...REUSE_KEYS.map(reuse => h('button', {
-                      key: reuse, type: 'button', className: 'mcb-choice',
-                      'data-active': settings.reuse === reuse || undefined,
-                      'aria-pressed': settings.reuse === reuse,
-                      onClick: () => patchSettings({ reuse }),
-                    }, labelOf(t, `reuse.${reuse}`))),
-                  ),
-                  help(`help.${settings.reuse}`,true),
-                  settings.reuse === 'specified' && !settings.selected.length && help('help.noneSelected'),
-                  h('label', { className: 'mcb-label', style: { marginTop: 6 } }, labelOf(t, 'settings.selectionTitle')),
-                  h('div', { className: 'mcb-row' },
-                    ...SELECTION_KEYS.map(sel => h('button', {
-                      key: sel, type: 'button', className: 'mcb-btn mcb-sm',
-                      'data-active': settings.selection === sel || undefined,
-                      'aria-pressed': settings.selection === sel,
-                      onClick: () => patchSettings({ selection: sel }),
-                    }, labelOf(t, `selection.${sel}`))),
-                  ),
-                  help(`help.${settings.selection}`),
-                ),
-                h('section',{className:'mcb-formCard'},
-                  h('h3', null, labelOf(t, 'settings.selected'), ' (', settings.selected.length, ')'),
-                  !settings.selected.length ? help('settings.selectedEmpty') : h('div', {className:'mcb-selectedList'},
-                    ...settings.selected.map(key=>h('div',{key,className:'mcb-selectedRow'},
-                      h('span',{style:{overflowWrap:'anywhere'}},key),
-                      h('button',{type:'button',className:'mcb-btn mcb-sm',disabled:!!busy,onClick:()=>{
-                        const [library,id]=key.split(':'); doUse({library,id})
-                      }},labelOf(t,'settings.removeSelected')),
-                    ))),
-                  h('button',{type:'button',className:'mcb-btn',onClick:()=>browse()},labelOf(t,'lib.browse')),
-                ),
                 ),
                 h('section', { className: 'mcb-formCard' },
-                  h('h3', null, labelOf(t, 'settings.switches')),
-                  h('div', { className: 'mcb-numRow', style:custom ? {gridTemplateColumns:'repeat(2,1fr)'} : undefined },
-                    ...[
-                      ['maxAgents', labelOf(t, 'settings.maxAgents'), 1, 8],
-                      ['variants', labelOf(t, 'settings.variants'), 1, 4],
-                      ['retries', labelOf(t, 'settings.retries'), 0, 3],
-                    ].filter(([key])=>!custom || key!=='variants').map(([key, title, min, max]) => h('div', { key },
-                      h('label', { className: 'mcb-label', htmlFor: `mcb-num-${key}` }, title),
+                  h('h3', null, labelOf(t, 'settings.presets')),
+                  help('settings.presetHint'),
+                  h('div', { className: 'mcb-presetBar' },
+                    h('div', { className: 'mcb-presetPick' },
+                      h('label', { className: 'mcb-label', htmlFor: 'mcb-preset-select' }, labelOf(t, 'settings.presets')),
+                      h('select', {
+                        id: 'mcb-preset-select', className: 'mcb-select', value: selectedPreset,
+                        onChange: e => setSelectedPreset(e.target.value),
+                      },
+                        h('option', { value: '' }, labelOf(t, 'common.none')),
+                        ...presets.map(item => h('option', { key: item.name, value: item.name }, item.name)),
+                      ),
+                    ),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', disabled: !preset || !!busy,
+                      onClick: () => doLoadPreset(selectedPreset),
+                    }, labelOf(t, 'settings.presetLoad')),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'danger',
+                      disabled: !preset || !!busy, onClick: () => doDeletePreset(selectedPreset),
+                    }, icon('trash', 12), labelOf(t, 'settings.presetDelete')),
+                  ),
+                  h('div', { className: 'mcb-presetBar', style: { marginTop: 8 } },
+                    h('div', { className: 'mcb-presetName' },
+                      h('label', { className: 'mcb-label', htmlFor: 'mcb-preset-name' }, labelOf(t, 'settings.presetName')),
                       h('input', {
-                        id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
-                        min, max, value: settings[key],
-                        onChange: e => {
-                          const n = Number(e.target.value)
-                          if (Number.isFinite(n)) patchSettings({ [key]: Math.min(max, Math.max(min, Math.round(n))) })
-                        },
+                        id: 'mcb-preset-name', className: 'mcb-input', maxLength: 40, value: presetName,
+                        placeholder: labelOf(t, 'settings.presetName'),
+                        onChange: e => setPresetName(e.target.value),
+                      }),
+                    ),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
+                      disabled: !!busy || !presetName.trim() || !!teamError, onClick: doSavePreset,
+                    }, icon('check', 12), labelOf(t, 'settings.presetSave')),
+                  ),
+                  !presets.length && help('settings.presetEmpty'),
+                ),
+                custom && h('section', { className: 'mcb-formCard mcb-teamPanel' },
+                  h('div', { className: 'mcb-teamHead' },
+                    h('h3', { style: { margin: 0 } }, labelOf(t, 'team.title')),
+                    h('div', { className: 'mcb-row' },
+                      h('button', {
+                        type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'primary',
+                        title: labelOf(t, 'team.example30Hint'),
+                        onClick: () => patchSettings({
+                          customTeam: Object.assign({}, EXAMPLE_30_TEAM),
+                          maxAgents: 8,
+                          projectLimit: Math.max(30, settings.projectLimit),
+                          autoBatch: true,
+                        }),
+                      }, icon('plus', 12), labelOf(t, 'team.example30')),
+                      h('button', {
+                        type: 'button', className: 'mcb-btn mcb-sm', disabled: automatic,
+                        onClick: () => patchSettings({ customTeam: {} }),
+                      }, labelOf(t, 'team.reset')),
+                    ),
+                  ),
+                  help('team.example30Hint'),
+                  h('div', { className: 'mcb-leadRow' },
+                    h('span', { className: 'mcb-roleName' },
+                      h('strong', null, labelOf(t, 'team.lead')),
+                      h(HelpTip, { text: labelOf(t, 'job.lead'), label: labelOf(t, 'team.lead') })),
+                    h('span', { className: 'mcb-leadFixed' }, '1')),
+                  h('div', { className: 'mcb-progress', 'aria-hidden': true },
+                    h('div', {
+                      className: 'mcb-progressFill', 'data-over': used > settings.projectLimit || undefined,
+                      style: { width: `${Math.min(100, Math.round(used / Math.max(1, settings.projectLimit) * 100))}%` },
+                    })),
+                  h('strong', { style: { fontSize: 13 }, 'aria-live': 'polite' },
+                    formatVars(labelOf(t, 'team.count'), { used, limit: settings.projectLimit })),
+                  teamError && h(React.Fragment, null,
+                    h('p', { role: 'alert', className: 'mcb-assignmentError' }, teamError),
+                    h('div', { className: 'mcb-fixRow' },
+                      teamFix && h('button', {
+                        type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'primary',
+                        onClick: () => patchSettings(teamFix.patch),
+                      }, teamFix.label),
+                      used > 1 && h('button', {
+                        type: 'button', className: 'mcb-btn mcb-sm',
+                        onClick: () => patchSettings({ customTeam: normalizeTeam({}) }),
+                      }, labelOf(t, 'team.fixZero'))),
+                  ),
+                  !teamError && !settings.research && assigned.researchers > 0
+                    && help('team.researchOffNote', true),
+                  ...STAGES.map(stage => h('div', { key: stage.id, className: 'mcb-stageBlock' },
+                    h('div', { className: 'mcb-stageHead' },
+                      h('div', null,
+                        h('span', { className: 'mcb-stageName' }, labelOf(t, `team.stage.${stage.id}`)),
+                        h('span', { className: 'mcb-hint', style: { marginLeft: 8 } }, labelOf(t, `team.stageHint.${stage.id}`))),
+                      h('span', { className: 'mcb-chip' },
+                        formatVars(labelOf(t, 'team.stageCount'), { count: sizes[stage.id] })),
+                    ),
+                    h('div', { className: 'mcb-stageRoles' },
+                      ...stage.roles.map(key => {
+                        const model = settings.roleModels[key] || {}
+                        const modelValue = roleModelKey(model)
+                        const availableModels = (modelsInfo && modelsInfo.models) || []
+                        const canChoose = !!(modelsInfo && modelsInfo.available && availableModels.length)
+                        const isOpen = openModel === key
+                        const selectedValue = availableModels.some(item => roleModelKey(item) === modelValue) ? modelValue : ''
+                        return h(React.Fragment, { key },
+                          h('div', { className: 'mcb-roleRow' },
+                            h('span', { className: 'mcb-roleName' },
+                              h('label', { htmlFor: `mcb-role-${key}` }, labelOf(t, `team.${key}`)),
+                              h(HelpTip, { text: labelOf(t, `job.${key}`), label: labelOf(t, `team.${key}`) })),
+                            h('div', { className: 'mcb-roleTools' },
+                              h('button', {
+                                type: 'button', className: 'mcb-btn mcb-sm mcb-modelBtn',
+                                'data-active': isOpen || modelValue ? true : undefined,
+                                'aria-expanded': isOpen,
+                                'aria-label': `${labelOf(t, 'settings.modelToggle')} · ${labelOf(t, `team.${key}`)}`,
+                                title: selectedValue ? labelOf(t, 'settings.modelCustom') : labelOf(t, 'settings.modelFollow'),
+                                onClick: () => setOpenModel(prev => prev === key ? '' : key),
+                              }, icon('gear', 11), labelOf(t, 'settings.modelToggle')),
+                              h('input', {
+                                id: `mcb-role-${key}`, className: 'mcb-input mcb-roleNum', type: 'number',
+                                min: 0, max: Math.max(0, settings.projectLimit - 1), value: assigned[key],
+                                'aria-label': labelOf(t, `team.${key}`),
+                                onChange: e => patchSettings({
+                                  customTeam: Object.assign({}, assigned, {
+                                    [key]: clampInt(e.target.value, 0, Math.max(0, settings.projectLimit - 1), 0),
+                                  }),
+                                }),
+                              }),
+                            ),
+                          ),
+                          isOpen && h('div', { className: 'mcb-modelEditor' },
+                            h('div', { className: 'mcb-row', style: { justifyContent: 'space-between' } },
+                              h('strong', { style: { fontSize: 12 } },
+                                labelOf(t, 'settings.models'), ' · ', labelOf(t, `team.${key}`)),
+                              h('button', {
+                                type: 'button', className: 'mcb-btn mcb-sm', disabled: !modelValue,
+                                onClick: () => patchRoleModel(key, null),
+                              }, labelOf(t, 'settings.modelClear')),
+                            ),
+                            modelValue && !selectedValue && modelsInfo && h('p',{className:'mcb-assignmentError',role:'alert'},
+                              labelOf(t,'settings.modelExpired'),model.provider,' / ',model.model),
+                            canChoose ? h('div', null,
+                              h('label', { className: 'mcb-label', htmlFor: `mcb-modelpick-${key}` }, labelOf(t, 'settings.models')),
+                              h('select', {
+                                id: `mcb-modelpick-${key}`, className: 'mcb-select', value: selectedValue,
+                                onChange: e => {
+                                  const item = availableModels.find(entry => roleModelKey(entry) === e.target.value)
+                                  patchRoleModel(key, item || null)
+                                },
+                              },
+                                h('option', { value: '' }, labelOf(t, 'settings.modelFollow')),
+                                ...availableModels.map(item => {
+                                  const value = roleModelKey(item)
+                                  return value ? h('option', { key: value, value }, `${item.provider} / ${item.label || item.model}`) : null
+                                }),
+                              ),
+                              help('settings.modelAvailable'),
+                            ) : help(modelsInfo && modelsInfo.error ? 'settings.modelError'
+                              : modelsInfo && modelsInfo.available ? 'settings.modelEmpty' : 'settings.modelUnavailable',
+                            false,
+                            modelsInfo && modelsInfo.error ? { message: modelsInfo.error } : undefined),
+                            h('button', {
+                              type: 'button', className: 'mcb-btn mcb-sm',
+                              'data-active': !(modelsInfo && modelsInfo.available) || undefined,
+                              onClick: () => void loadModels(),
+                            }, icon('refresh', 12), labelOf(t, 'settings.modelRefresh')),
+                          ),
+                        )
+                      }),
+                    ),
+                  )),
+                ),
+                h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'estimate.title')),
+                  h('div', { 'aria-live': 'polite' },
+                    teamError ? help('team.adjust') :
+                      estimateError ? h('div', null,
+                        h('p', { role: 'alert', className: 'mcb-assignmentError' },
+                          formatVars(labelOf(t, 'estimate.error'), { message: estimateError })),
+                        h('div', { className: 'mcb-fixRow' },
+                          h('button', {
+                            type: 'button', className: 'mcb-btn mcb-sm',
+                            onClick: () => setEstimateNonce(n => n + 1),
+                          }, icon('refresh', 12), labelOf(t, 'common.refresh')),
+                          custom && h('button', {
+                            type: 'button', className: 'mcb-btn mcb-sm',
+                            onClick: () => patchSettings({ autoBatch: true }),
+                          }, labelOf(t, 'team.fixBatch')))) :
+                        estimate ? estimate.map(row => {
+                          const isCustom = row.mode === 'custom'
+                          return h('div', { key: row.mode, className: 'mcb-estimateBlock' },
+                            h('div', { className: 'mcb-estimate' },
+                              h('strong', null, labelOf(t, `mode.${row.mode}`)),
+                              h('span', null,
+                                row.overBudget ? labelOf(t, 'team.adjust') : [
+                                  formatVars(labelOf(t, 'help.team'), { people: row.headcount, drafts: row.variants }),
+                                  isCustom ? null : [
+                                    row.fuse_role && labelOf(t, 'help.fusion'),
+                                    labelOf(t, row.independent_review ? 'help.reviewOn' : 'help.reviewOff'),
+                                  ].filter(Boolean).join(' · '),
+                                ].filter(Boolean).join(' · ')),
+                            ),
+                            isCustom && h('div', { className: 'mcb-estimateDetails' },
+                              h('div', null, teamText(row.team || assigned)),
+                              typeof row.batchCount === 'number' && h('div', null,
+                                formatVars(labelOf(t, 'estimate.batches'), { count: row.batchCount })),
+                              row.stageBatches && h('div', null,
+                                formatVars(labelOf(t, 'estimate.stageBatches'), row.stageBatches)),
+                              typeof row.peak === 'number' && h('div', null,
+                                formatVars(labelOf(t, 'estimate.peak'), { count: row.peak })),
+                              typeof row.tokenEstimate === 'number' && h('div', null,
+                                formatVars(labelOf(t, 'estimate.tokens'), { count: formatNumber(row.tokenEstimate) })
+                                + (row.cost && COST_KEYS[row.cost]
+                                  ? ` · ${labelOf(t, `estimate.cost.${row.cost}`)}` : '')),
+                              row.budgetExceeded && h('p', { className: 'mcb-estimateWarn' }, labelOf(t, 'estimate.exceed')),
+                            ),
+                          )
+                        }) : labelOf(t, 'common.loading')),
+                ),
+                h('div', { className: 'mcb-settingsBottom' },
+                  h('div', { className: 'mcb-stack' },
+                    h('section', { className: 'mcb-formCard' },
+                      h('h3', null, labelOf(t, 'settings.reuseTitle')),
+                      h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.reuseHint')),
+                      h('div', { className: 'mcb-choiceGrid' },
+                        ...REUSE_KEYS.map(reuse => h('button', {
+                          key: reuse, type: 'button', className: 'mcb-choice',
+                          'data-active': settings.reuse === reuse || undefined,
+                          'aria-pressed': settings.reuse === reuse,
+                          onClick: () => patchSettings({ reuse }),
+                        }, labelOf(t, `reuse.${reuse}`))),
+                      ),
+                      help(`help.${settings.reuse}`, true),
+                      settings.reuse === 'specified' && !settings.selected.length && help('help.noneSelected'),
+                      h('label', { className: 'mcb-label', style: { marginTop: 6 } }, labelOf(t, 'settings.selectionTitle')),
+                      h('div', { className: 'mcb-row' },
+                        ...SELECTION_KEYS.map(sel => h('button', {
+                          key: sel, type: 'button', className: 'mcb-btn mcb-sm',
+                          'data-active': settings.selection === sel || undefined,
+                          'aria-pressed': settings.selection === sel,
+                          onClick: () => patchSettings({ selection: sel }),
+                        }, labelOf(t, `selection.${sel}`))),
+                      ),
+                      help(`help.${settings.selection}`),
+                    ),
+                    h('section', { className: 'mcb-formCard' },
+                      h('h3', null, labelOf(t, 'settings.selected'), ' (', settings.selected.length, ')'),
+                      !settings.selected.length ? help('settings.selectedEmpty') : h('div', { className: 'mcb-selectedList' },
+                        ...settings.selected.map(key => h('div', { key, className: 'mcb-selectedRow' },
+                          h('span', { style: { overflowWrap: 'anywhere' } }, key),
+                          h('button', { type: 'button', className: 'mcb-btn mcb-sm', disabled: !!busy, onClick: () => {
+                            const [library, id] = key.split(':'); doUse({ library, id })
+                          } }, labelOf(t, 'settings.removeSelected')),
+                        ))),
+                      h('button', { type: 'button', className: 'mcb-btn', onClick: () => browse() }, labelOf(t, 'lib.browse')),
+                    ),
+                    h('section', { className: 'mcb-formCard' },
+                      h('h3', null, labelOf(t, 'settings.github')),
+                      h('input', {
+                        className: 'mcb-input', value: settings.github || '',
+                        'aria-label': labelOf(t, 'settings.github'),
+                        placeholder: labelOf(t, 'common.urlHint'),
+                        onChange: e => patchSettings({ github: e.target.value }),
+                      }),
+                      settings.github && !validUrl(settings.github) ? help('sync.invalidUrl', true) : help('help.github'),
+                    ),
+                  ),
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, labelOf(t, 'settings.switches')),
+                    h('div', { className: 'mcb-numRow' },
+                      ...[
+                        ['variants', labelOf(t, 'settings.variants'), 1, 4],
+                        ['retries', labelOf(t, 'settings.retries'), 0, 3],
+                      ].filter(([key]) => !custom || key !== 'variants').map(([key, title, min, max]) => h('div', { key },
+                        h('label', { className: 'mcb-label', htmlFor: `mcb-num-${key}` }, title),
+                        h('input', {
+                          id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
+                          min, max, value: settings[key],
+                          onChange: e => patchSettings({ [key]: clampInt(e.target.value, min, max, settings[key]) }),
+                        }),
+                      )),
+                    ),
+                    help(custom ? 'team.budgetHint' : 'help.numbers', true),
+                    custom && h('strong', { style: { fontSize: 12 } }, teamText(assigned)),
+                    ...[
+                      ['research', 'settings.research'],
+                      ['extract', 'settings.extract'],
+                      ['independentReview', 'settings.independentReview'],
+                      ['split', 'settings.split'],
+                      ['memory', 'settings.memory'],
+                    ].filter(([key]) => !custom || key !== 'independentReview').map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
+                      h('div', null, h('strong', null, labelOf(t, labelKey)), help(`help.${key}`)),
+                      h('button', {
+                        type: 'button', role: 'switch', className: 'mcb-switch',
+                        'aria-checked': !!settings[key], 'aria-label': labelOf(t, labelKey),
+                        onClick: () => patchSettings({ [key]: !settings[key] }),
                       }),
                     )),
                   ),
-                  help(custom?'team.budgetHint':'help.numbers',true),
-                  custom && assigned && h('strong',{style:{fontSize:12}},teamText(assigned)),
-                  ...[
-                    ['research', 'settings.research'],
-                    ['extract', 'settings.extract'],
-                    ['independentReview', 'settings.independentReview'],
-                    ['split', 'settings.split'],
-                    ['memory', 'settings.memory'],
-                  ].filter(([key])=>!custom || key!=='independentReview').map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
-                    h('div', null, h('strong',null,labelOf(t,labelKey)),help(`help.${key}`)),
-                    h('button', {
-                      type: 'button', role: 'switch', className: 'mcb-switch',
-                      'aria-checked': !!settings[key], 'aria-label': labelOf(t, labelKey),
-                      onClick: () => patchSettings({ [key]: !settings[key] }),
-                    }),
-                  )),
                 ),
               ),
               tab === 'settings' && h('div',{className:'mcb-saveBar'},
-                help('help.save'),
+                h('div', null, help('help.save'), !custom && teamError
+                  && h('p', { role: 'alert', className: 'mcb-assignmentError', style: { marginBottom: 0 } }, teamError)),
                 h('div',{className:'mcb-row'},settingsDirty && help('settings.unsaved'),
                   h('button',{type:'button',className:'mcb-btn','data-variant':'primary',
                     disabled:!!busy || !settingsDirty || !!teamError || !!(settings.github && !validUrl(settings.github)),onClick:doSaveSettings},

@@ -328,5 +328,281 @@ class StudioTeamTests(unittest.TestCase):
         self.assertNotEqual(h('auto'), h('facade'))
 
 
+class StudioTeamV13Tests(unittest.TestCase):
+    """13 岗位扩展团队：动态分工、分岗位模型、分批派发、施工增量与验收。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / 'v13'
+
+    def _team(self, **changes):
+        team = dict(planners=2, researchers=2, designers=6, integrators=3,
+                    builders=3, roofers=2, interiors=2, landscape=2, decorators=2,
+                    structural=1, artistic=2, access=1, reviewers=1)
+        team.update(changes)
+        return team
+
+    def _settings(self, team=None, **changes):
+        cfg = dict(mode='custom', maxAgents=8, projectLimit=30, autoBatch=True,
+                   tokenBudget=0, roleModels={}, customTeam=team if team is not None else self._team())
+        cfg.update(changes)
+        return cfg
+
+    def _make_plan(self, settings=None, **kw):
+        kw.setdefault('data_version', 5023)
+        kw.setdefault('size', (33, 24, 33))
+        return T.make_plan('临水图书馆与庭院', self.out, mode='custom',
+                           settings=settings or self._settings(), **kw)
+
+    def _draft(self, role, blocks):
+        return {'schema': T.SCHEMA_PROPOSAL, 'role': role, 'kind': 'draft',
+                'slot': 'whole', 'direction': role, 'data_version': 5023,
+                'size': [33, 24, 33], 'warnings': [],
+                'plan': {'brief': 'b', 'origin': '原创', 'revision': 'r1',
+                         'buildings': [{'name': 'h', 'box': [1, 5, 1, 8, 1, 5], 'footprint_y': [1, 5]}],
+                         'roofs': ['dark_oak_planks'], 'seeds': [[2, 2, 2]],
+                         'targets': [[3, 2, 3]], 'portals': [[2, 3, 1, 2, 3, 1]],
+                         'views': [[[16.5, 6.5, 1.5], [16.5, 7.0, 11.0]]]},
+                'blocks': blocks,
+                'files_written': [f'proposals/{role}.json', f'roles/{role}.md',
+                                  f'sketches/{role}_sketch.py']}
+
+    def test_extended_allocation_and_budget_validation(self):
+        cfg = T.settings_for_mode('custom', settings=self._settings())
+        self.assertTrue(cfg['extended'])
+        self.assertEqual(cfg['headcount'], 30)
+        self.assertEqual(cfg['subagents'], 29)
+        self.assertEqual(cfg['team'], T.normalize_team(self._team()))
+        self.assertEqual(cfg['stageSizes'], {'prepare': 4, 'design': 6, 'integrate': 3,
+                                             'build': 11, 'review': 5})
+        self.assertEqual(cfg['peak'], 8)
+        self.assertGreaterEqual(cfg['batchCount'], 5)
+        self.assertLessEqual(cfg['headcount'], cfg['projectLimit'])
+        self.assertTrue(cfg['budgetExceeded'] is False or cfg['tokenEstimate'] > 0)
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(projectLimit=29))
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(team=self._team(designers=0)))
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(team=self._team(designers=1)))
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(team=self._team(designers=8), autoBatch=False))
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(team=self._team(maxAgents=1)))
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(roleModels={'unknown': {'provider': 'p', 'model': 'm'}}))
+        with self.assertRaises(ValueError):
+            T.settings_for_mode('custom', settings=self._settings(roleModels={'designers': {'provider': 'p'}}))
+
+    def test_extended_automatic_team_and_explicit_solo(self):
+        auto = T.settings_for_mode('custom', settings=self._settings(customTeam={}, maxAgents=6))
+        self.assertTrue(auto['extended'])
+        self.assertEqual(auto['team'], T.automatic_team({'maxAgents': 6, 'projectLimit': 30,
+                                                         'variants': 3, 'independentReview': True}))
+        self.assertGreater(auto['headcount'], 1)
+        self.assertEqual(auto['headcount'], 1 + sum(auto['team'].values()))
+        solo = T.settings_for_mode('custom', settings=self._settings(customTeam={j: 0 for j in T.JOB_KEYS}))
+        self.assertEqual(solo['headcount'], 1)
+        self.assertEqual(solo['subagents'], 0)
+
+    def test_extended_plan_roles_batches_models_and_unique_files(self):
+        models = {'designers': {'provider': 'deepseek', 'model': 'deepseek-chat'},
+                  'builders': {'provider': 'openai', 'model': 'gpt-4o'}}
+        settings = self._settings(roleModels=models, research=False)
+        plan = self._make_plan(settings)
+        self.assertTrue(plan['extended'])
+        self.assertEqual(plan['stage_order'], ['prepare', 'design', 'integrate', 'build', 'review'])
+        self.assertEqual(len(plan['roles']), 10)          # 2 planners + 2 researchers + 6 designers
+        self.assertEqual(len(plan['builders']), 11)
+        self.assertEqual(len(plan['integrators']), 3)
+        self.assertEqual(len(plan['reviewers']), 5)
+        counts = {}
+        for member in plan['roles'] + plan['builders'] + plan['integrators'] + plan['reviewers']:
+            counts[member['job']] = counts.get(member['job'], 0) + 1
+            self.assertEqual(member['stage'], T.JOB_SPECS[member['job']]['stage'])
+            self.assertRegex(member['role'], r'^[a-z][a-z0-9_-]{0,31}$')
+        self.assertEqual(counts, T.normalize_team(self._team()))
+        all_members = plan['roles'] + plan['builders'] + plan['integrators'] + plan['reviewers']
+        self.assertEqual(len({m['role'] for m in all_members}), 29)
+        self.assertEqual(len({m['agent'] for m in all_members}), 29)
+        owned = [f for m in all_members for f in m['owned_files']]
+        self.assertEqual(len(owned), len(set(owned)))
+        for m in plan['builders']:
+            self.assertEqual(m['owned_files'], [f"施工/{m['role']}.json"])
+            self.assertIn('notes', m['prompt'])
+            self.assertIn('至少 1 格', m['prompt'])
+        for m in plan['roles']:
+            if m['job'] == 'researchers':
+                self.assertIn('禁止联网', m['prompt'])
+        self.assertNotIn('\\n', plan['roles'][0]['prompt'])
+        self.assertNotIn('120000 tokens', plan['roles'][0]['prompt'])
+        self.assertIn('不限', plan['roles'][0]['prompt'])
+        self.assertIn('跟随 DSH', plan['roles'][0]['prompt'])
+        designers = [m for m in plan['roles'] if m['job'] == 'designers']
+        self.assertEqual(len({m['direction'] for m in designers}), len(designers))
+        self.assertEqual(len({m['slot'] for m in designers}), len(designers))
+        staged = T.staged_dispatch(plan)
+        self.assertEqual(list(staged['stages']), list(T.EXTENDED_STAGES))
+        self.assertEqual([len(staged['stages'][s]) for s in T.EXTENDED_STAGES], [4, 6, 3, 11, 5])
+        self.assertTrue(staged['extended'])
+        self.assertIn('studio_run.py next', staged['note'])
+        self.assertEqual(staged['batchCount'], len(staged['batches']))
+        self.assertEqual(sum(len(b['calls']) for b in staged['batches']), 29)
+        slots = plan['settings']['maxAgents'] - 1
+        for stage in T.EXTENDED_STAGES:
+            for call in staged['stages'][stage]:
+                expected = {'provider', 'model'} if call['job'] in models else set()
+                self.assertEqual(set(call['args']) - {'description', 'name', 'prompt'}, expected)
+                if expected:
+                    self.assertEqual(call['args']['provider'], models[call['job']]['provider'])
+                    self.assertEqual(call['args']['model'], models[call['job']]['model'])
+        for batch in staged['batches']:
+            self.assertLessEqual(len(batch['calls']), slots)
+            self.assertEqual({c['stage'] for c in batch['calls']}, {batch['stage']})
+        # 岗位名含数字也合法（如设计师第 15 席）
+        T._store(self.out / 'proposals' / 'designers-15.json',
+                 {'schema': T.SCHEMA_PROPOSAL, 'role': 'designers-15', 'kind': 'draft',
+                  'slot': 'whole', 'data_version': 5023, 'size': [33, 24, 33],
+                  'plan': {}, 'blocks': [[1, 1, 1, 'minecraft:stone']]})
+        self.assertIn('designers-15', T.load_proposals(self.out))
+
+    def test_extended_fusion_build_incremental_and_review(self):
+        team = T.normalize_team(dict(planners=1, designers=2, integrators=2,
+                                     builders=2, roofers=1, structural=1, reviewers=1))
+        settings = self._settings(team=team, maxAgents=4, projectLimit=20)
+        plan = self._make_plan(settings)
+        T._store(self.out / '任务清单.json', plan)
+        T._store(self.out / 'proposals' / 'planners.json',
+                 {'schema': T.SCHEMA_PROPOSAL, 'role': 'planners', 'kind': 'short',
+                  'data_version': 5023, 'size': [33, 24, 33],
+                  'files_written': ['proposals/planners.json', 'roles/planners.md']})
+        T._store(self.out / 'proposals' / 'designers.json',
+                 self._draft('designers', [[1, 1, 1, 'minecraft:stone']]))
+        T._store(self.out / 'proposals' / 'designers-2.json',
+                 self._draft('designers-2', [[2, 1, 1, 'minecraft:oak_planks']]))
+        comp = T.render_comparison(self.out)
+        chk = T.check_constraints(self.out)
+        self.assertTrue(chk['ok'], chk['errors'])
+        for member in plan['integrators']:
+            T._store(self.out / member['opinion_file'],
+                     {'schema': T.SCHEMA_INTEGRATOR, 'job': 'integrators',
+                      'choice': 'whole', 'select': 'designers',
+                      'files_written': [member['opinion_file']]})
+        fusion = T.fuse(self.out)
+        self.assertTrue(fusion['ok'])
+        self.assertEqual(fusion['source_role'], 'designers')
+        self.assertEqual(fusion['integrator_opinion'], plan['integrators'][0]['opinion_file'])
+        builder, builder2, roofer = plan['builders']
+        T._store(self.out / builder['owned_files'][0],
+                 {'role': builder['role'], 'blocks': [[1, 1, 1, 'minecraft:stone']],
+                  'notes': '主体补强'})
+        T._store(self.out / roofer['owned_files'][0],
+                 {'role': roofer['role'], 'blocks': [[1, 1, 1, 'minecraft:stone'],
+                                                     [3, 1, 1, 'minecraft:oak_planks']],
+                  'notes': '屋顶同状态补强与新增'})
+        self.assertTrue(T.check_constraints(self.out)['ok'], T.check_constraints(self.out)['errors'])
+        # 不同状态覆盖与空施工均被拒绝
+        T._store(self.out / roofer['owned_files'][0],
+                 {'role': roofer['role'], 'blocks': [[1, 1, 1, 'minecraft:glass']], 'notes': '冲突'})
+        bad = T.check_constraints(self.out)
+        self.assertFalse(bad['ok'])
+        self.assertIn('build_incremental', [c['name'] for c in bad['checks'] if not c['ok']])
+        T._store(self.out / roofer['owned_files'][0],
+                 {'role': roofer['role'], 'blocks': [], 'notes': '空'})
+        self.assertFalse(T.check_constraints(self.out)['ok'])
+        T._store(self.out / roofer['owned_files'][0],
+                 {'role': roofer['role'], 'blocks': [[1, 1, 1, 'minecraft:stone'],
+                                                     [3, 1, 1, 'minecraft:oak_planks']],
+                  'notes': '恢复'})
+        self.assertTrue(T.check_constraints(self.out)['ok'], T.check_constraints(self.out)['errors'])
+        dest = self.out / '成品'
+        dest.mkdir()
+        lite = dest / '示例.litematic'
+        lite.write_bytes(b'fixture')
+        gate = dest / '交付审查报告.json'
+        T._store(gate, {'ok': True, 'sha256': T._sha256(lite)})
+        evidence = {'gate_ok': True, 'gate_sha256': T._sha256(gate),
+                    'litematic_sha256': T._sha256(lite),
+                    'comparison_sha256': comp['sheet_sha256'],
+                    'fusion_sha256': T._sha256(self.out / '融合方案.json')}
+        for member in plan['reviewers']:
+            T._store(self.out / member['opinion_file'],
+                     {'schema': T.SCHEMA_OPINION, 'job': member['job'], 'verdict': 'pass',
+                      'evidence': evidence, 'issues': [], 'files_written': [member['opinion_file']]})
+        # Review cannot pass when a builder has not delivered, even with all reviewer votes.
+        import studio_run
+        self.assertNotEqual(T.review(self.out)['verdict'],'pass')
+        with self.assertRaisesRegex(ValueError,'尚未完成施工'):studio_run.assemble(self.out)
+        T._store(self.out / builder2['owned_files'][0],
+                 {'role':builder2['role'],'blocks':[[2,1,1,'minecraft:stone']],'notes':'补齐楼板'})
+        studio_run.assemble(self.out)
+        _,meta=studio_run.build_from(self.out)
+        T._store(dest/'审计报告.json',{'plan':meta})
+        rev = T.review(self.out)
+        self.assertEqual(rev['verdict'], 'pass', rev['issues'])
+        self.assertEqual(len(rev['review_results']), 2)
+        T._store(self.out / builder2['owned_files'][0],
+                 {'role':builder2['role'],'blocks':[[2,1,1,'minecraft:glass']],'notes':'变更'})
+        self.assertNotEqual(T.review(self.out)['verdict'],'pass')
+
+    def test_extended_cli_hint_and_studio_project_limit(self):
+        team = T.normalize_team(dict(planners=1, designers=2, integrators=1,
+                                     builders=1, reviewers=1))
+        settings_file = self.out / 'ext.json'
+        T._store(settings_file, self._settings(team=team, maxAgents=4, projectLimit=15))
+        cmd = [sys.executable, '-B', '-X', 'utf8', str(S / 'studio_team.py'), 'plan',
+               '--out', str(self.out), '--brief', '扩展团队', '--mode', 'custom',
+               '--data-version', '5023', '--size', '33,24,33',
+               '--settings-file', str(settings_file)]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf8')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        plan = T._load(self.out / '任务清单.json')
+        self.assertTrue(plan['extended'])
+        self.assertEqual(plan['settings']['projectLimit'], 15)
+        d = subprocess.run([sys.executable, '-B', '-X', 'utf8', str(S / 'studio_team.py'),
+                            'dispatch', '--out', str(self.out), '--emit'],
+                           capture_output=True, text=True, encoding='utf8')
+        self.assertEqual(d.returncode, 0, d.stderr)
+        hint = json.loads(d.stdout)
+        self.assertEqual(hint['runner'], 'studio_run.py next')
+        self.assertTrue(hint['planned'])
+        self.assertNotIn('prompt', d.stdout)
+        staged = T._load(self.out / '派发指令.json')
+        self.assertTrue(staged['extended'])
+        self.assertEqual(len(staged['batches']), staged['batchCount'])
+        # --studio 同步用户 projectLimit
+        import os
+        home = self.out / 'studio_home'
+        home.mkdir(parents=True, exist_ok=True)
+        T._store(home / 'studio.json', {'settings': {'mode': 'custom', 'maxAgents': 4,
+                                                    'projectLimit': 42, 'customTeam': team}})
+        env = dict(os.environ, MC_STUDIO_HOME=str(home))
+        studio_out = self.out / 'studio_plan'
+        r2 = subprocess.run([sys.executable, '-B', '-X', 'utf8', str(S / 'studio_team.py'), 'plan',
+                             '--out', str(studio_out), '--brief', '同步', '--mode', 'custom',
+                             '--data-version', '5023', '--size', '33,24,33', '--studio'],
+                            capture_output=True, text=True, encoding='utf8', env=env)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        cfg2 = T._load(studio_out / '任务清单.json')['settings']
+        self.assertEqual(cfg2['projectLimit'], 42)
+        self.assertEqual(cfg2['maxAgents'], 4)
+
+    def test_render_comparison_caps_tiles_for_many_drafts(self):
+        team = T.normalize_team(dict(designers=20))
+        plan = T.make_plan('多方案预览', self.out, mode='custom',
+                           settings=self._settings(team=team, maxAgents=8, projectLimit=30),
+                           data_version=5023, size=(33, 24, 33))
+        T._store(self.out / '任务清单.json', plan)
+        for r in plan['roles']:
+            T._store(self.out / 'proposals' / f"{r['role']}.json",
+                     self._draft(r['role'], [[1, 1, 1, 'minecraft:stone']]))
+        comp = T.render_comparison(self.out, max_tiles=4)
+        self.assertEqual(len(comp['entries']), 20)
+        self.assertEqual(len([e for e in comp['entries'] if e['image']]), 4)
+        self.assertTrue(all(e['image'] is None for e in comp['entries'][4:]))
+        self.assertTrue(comp['sheet_sha256'])
+
+
 if __name__ == '__main__':
     unittest.main()

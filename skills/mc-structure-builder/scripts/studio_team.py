@@ -26,6 +26,9 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from studio_budget import (ROLE_KEYS as JOB_KEYS, STAGES as BUDGET_STAGES,
+                           automatic_team, normalize_team, validate_allocation, summary)
+
 SCHEMA_PLAN = "mc-studio/plan/1"
 SCHEMA_PROPOSAL = "mc-studio/proposal/1"
 SCHEMA_INTEGRATOR = "mc-studio/integrator/1"
@@ -38,6 +41,8 @@ MAX_VOLUME = 64_000_000    # X*Y*Z 体素上限，防止 OOM
 MAX_BLOCKS = 200_000       # 单份设计数据 JSON 坐标上限
 MAX_FUSED_BLOCKS = 300_000
 NATIVE_TOOLS = ["subagent", "send_message", "list_agents"]
+EXTENDED_STAGES = ("prepare", "design", "integrate", "build", "review")
+EXT_SETTING_KEYS = ("projectLimit", "autoBatch", "tokenBudget", "roleModels")
 
 # headcount 均含主管；人数 = 主管 + 设计/短任务 + 融合角色 + 独立评审角色
 MODES: dict[str, dict[str, Any]] = {
@@ -73,7 +78,68 @@ DRAFT_SPECS = [
 INTEGRATOR_SPEC = dict(role="integrator", agent="mc-integrator", kind="integrate",
                        owned_files=["融合/融合意见.json"], opinion_file="融合/融合意见.json")
 REVIEWER_SPEC = dict(role="reviewer", agent="mc-reviewer", kind="review",
-                     owned_files=["评审/独立意见.json"], opinion_file="评审/独立意见.json")
+                      owned_files=["评审/独立意见.json"], opinion_file="评审/独立意见.json")
+
+# 13 个岗位的阶段、种类与白话职责（扩展自定义团队使用）
+JOB_SPECS: dict[str, dict[str, Any]] = {
+    'planners': dict(stage='prepare', kind='short', label='场地规划', slot='constraints',
+                     direction='场地与约束核查',
+                     task='核查版本、尺寸、禁建区、步行线、入口与目标点，输出约束清单与统一机位；不写几何。'),
+    'researchers': dict(stage='prepare', kind='short', label='建筑参考调研', slot='research',
+                        direction='建筑参考与风格调研',
+                        task='调研与需求相符的建筑体量、屋顶、材质与采光参考，输出约束清单与风格建议；不写几何。'),
+    'designers': dict(stage='design', kind='draft', label='方案设计', slot='main_hall',
+                      direction='整体建筑方案',
+                      task='给出完整建筑方案，写成设计数据 JSON（必须含 blocks 非空气格与 0.8 plan 片段）。'),
+    'integrators': dict(stage='integrate', kind='integrate', label='独立融合', slot='fusion',
+                        direction='独立融合择优',
+                        task='读取同机位对比、约束检查与所有设计稿，选择整体(whole)或按部件(parts)融合。'),
+    'builders': dict(stage='build', kind='build', label='主体建筑', slot='body',
+                     direction='主体结构与墙体',
+                     task='按融合方案增量补建主体墙、地基与楼层，只写独占施工 JSON。'),
+    'roofers': dict(stage='build', kind='build', label='屋顶设计', slot='roof',
+                    direction='屋顶与檐口',
+                    task='按融合方案增量补建屋顶、屋脊与檐口，只写独占施工 JSON。'),
+    'interiors': dict(stage='build', kind='build', label='室内设计', slot='interior',
+                      direction='室内楼梯与动线',
+                      task='按融合方案增量补建楼梯、室内隔断与灯具，只写独占施工 JSON。'),
+    'landscape': dict(stage='build', kind='build', label='园林景观', slot='landscape',
+                      direction='庭院与景观',
+                      task='按融合方案增量补建庭院、铺装与景观照明，只写独占施工 JSON。'),
+    'decorators': dict(stage='build', kind='build', label='细节装饰', slot='decor',
+                       direction='立面与细节装饰',
+                       task='按融合方案增量补建门窗、装饰与构件细节，只写独占施工 JSON。'),
+    'structural': dict(stage='review', kind='review', label='结构合理性验收', slot='structural',
+                       direction='结构合理性验收',
+                       task='核对承重、接地、屋顶支撑、方块状态与 0.8+ 交付闸门证据。'),
+    'artistic': dict(stage='review', kind='review', label='建筑艺术性验收', slot='artistic',
+                     direction='建筑艺术性验收',
+                     task='核对体量比例、屋顶轮廓、材质搭配与同机位预览的视觉效果。'),
+    'access': dict(stage='review', kind='review', label='玩家通行验收', slot='access',
+                   direction='玩家通行验收',
+                   task='核对入口、楼梯净空、门洞与玩家可通行路径，报告阻塞与悬空。'),
+    'reviewers': dict(stage='review', kind='review', label='用户需求符合度验收', slot='requirements',
+                      direction='用户需求符合度验收',
+                      task='核对需求覆盖、独立评审意见、闸门摘要与整体交付是否符合用户要求。'),
+}
+
+SEAT_FOCUSES: dict[str, tuple[str, ...]] = {
+    'planners': ('场地尺寸与禁建区核查', '统一机位与步行线核查', '入口与目标点复核', '地形与接地约束复核'),
+    'researchers': ('屋顶与体量参考', '立面与材质参考', '采光与庭院参考', '地域风格与细节参考'),
+    'designers': ('整体体量与主楼布局', '屋顶轮廓与屋脊造型', '主立面与入口拱窗', '室内动线与楼梯',
+                  '庭院铺装与景观', '材质与色彩搭配', '采光与通风组织', '檐口与挑檐比例',
+                  '细节构件与灯具', '基础与接地处理', '门洞与通行净空', '侧翼与附楼衔接'),
+    'integrators': ('整体构图与轮廓', '动线与结构衔接', '材料与细节统一'),
+    'builders': ('地基与承重墙', '主楼墙体与楼层', '立面墙体与门窗洞', '结构柱梁与节点'),
+    'roofers': ('主屋顶坡面', '屋脊与檐口', '附楼屋顶与天窗', '檐下支撑与排水'),
+    'interiors': ('楼梯与楼层动线', '室内隔断与灯具', '入口门厅与廊道', '室内家具与陈设'),
+    'landscape': ('庭院铺装与路径', '景观照明与绿植', '水景与入口前场', '围墙与户外休憩'),
+    'decorators': ('门窗与雕饰', '阳台栏杆与线脚', '构件与细节装饰', '标识与灯光点缀'),
+    'structural': ('承重与接地', '屋顶支撑与连接', '体素状态与版本一致性'),
+    'artistic': ('比例与轮廓', '色彩与材质', '光影与预览效果'),
+    'access': ('入口与门洞净空', '楼梯与楼层可达', '步行线与阻塞排查'),
+    'reviewers': ('需求覆盖度', '网关与证据核对', '整体交付一致性'),
+}
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -145,6 +211,77 @@ def validate_team(team, cap=MAX_HEADCOUNT):
     return total
 
 
+def _validate_role_models(raw: Any) -> dict[str, dict[str, str]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError('roleModels 必须是岗位到模型的映射')
+    result: dict[str, dict[str, str]] = {}
+    for job, spec in raw.items():
+        if job not in JOB_KEYS:
+            raise ValueError(f'roleModels 含未知岗位: {job}')
+        if not isinstance(spec, dict) or set(spec) - {'provider', 'model'}:
+            raise ValueError(f'roleModels[{job}] 只能包含 provider 与 model')
+        provider, model = spec.get('provider'), spec.get('model')
+        if provider is None and model is None:
+            continue
+        if not isinstance(provider, str) or not provider.strip() or not isinstance(model, str) or not model.strip():
+            raise ValueError(f'roleModels[{job}] 必须成对提供 provider 与 model')
+        result[job] = {'provider': provider.strip(), 'model': model.strip()}
+    return result
+
+
+def _extended_settings(ui: dict, overrides: dict, *, reuse: str, selection: str) -> dict[str, Any]:
+    """13 键扩展团队：总人数与同时工作人数分开，按阶段自动分批。"""
+    source = {**ui, **overrides}
+    cap = _int(source.get('maxAgents', MAX_HEADCOUNT), 'maxAgents', 1, MAX_HEADCOUNT)
+    project_limit = _int(source.get('projectLimit', cap), 'projectLimit', 1, 128)
+    auto_batch = source.get('autoBatch', True)
+    if type(auto_batch) is not bool:
+        raise ValueError('autoBatch 必须是布尔开关')
+    token_budget = _int(source.get('tokenBudget', 0), 'tokenBudget', 0, 100_000_000)
+    role_models = _validate_role_models(source.get('roleModels', {}))
+    budget_cfg = {'maxAgents': cap, 'projectLimit': project_limit,
+                  'autoBatch': auto_batch, 'tokenBudget': token_budget}
+    raw_team = overrides.get('customTeam', ui.get('customTeam', {}))
+    auto_cfg = dict(budget_cfg, variants=source.get('variants', 3),
+                    independentReview=source.get('independentReview', True))
+    team = automatic_team(auto_cfg) if raw_team == {} else normalize_team(raw_team)
+    total = validate_allocation(team, budget_cfg)
+    stats = summary(team, budget_cfg)
+    base = dict(MODES['master'])
+    for key in base:
+        if key in ui:
+            base[key] = ui[key]
+        if key in overrides:
+            base[key] = overrides[key]
+    if 'independentReview' in ui:
+        base['independent_review'] = ui['independentReview']
+    if 'independentReview' in overrides:
+        base['independent_review'] = overrides['independentReview']
+    research = bool(base['research'])
+    reviewers = sum(team[j] for j in ('structural', 'artistic', 'access', 'reviewers'))
+    return dict(
+        mode='custom', reuse=reuse, selection=selection, headcount=total,
+        subagents=total - 1, maxAgents=cap, drafts=team['designers'],
+        short=bool(team['planners'] + team['researchers']),
+        fuse_role=bool(team['integrators']), independent_review=bool(reviewers),
+        downgraded=[], team=team, extended=True,
+        projectLimit=project_limit, autoBatch=auto_batch,
+        tokenBudget=token_budget, roleModels=role_models,
+        stageSizes={s: sum(team[j] for j in roles) for s, roles in BUDGET_STAGES.items()},
+        batchCount=stats['batchCount'], peak=stats['peak'],
+        tokenEstimate=stats['tokenEstimate'], cost=stats['cost'],
+        budgetExceeded=stats['budgetExceeded'],
+        variants=max(1, team['designers']),
+        retries=_int(base['retries'], 'retries', 0, 3),
+        research=research, extract=bool(base['extract']),
+        split=bool(base['split']), memory=bool(base['memory']),
+        budget=dict(max_ms=_int(base['max_ms'], 'max_ms', 10000, 3600000),
+                    max_tokens=token_budget or None),
+    )
+
+
 def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
                       selection: str = "auto", settings: dict | None = None,
                       explicit_mode: str | None = None, **overrides: Any) -> dict[str, Any]:
@@ -162,6 +299,15 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
         raise ValueError(f"未知复用策略 {reuse}")
     if selection not in SELECTIONS:
         raise ValueError(f"未知评选方式 {selection}")
+
+    explicit_team = overrides.get('customTeam', ui.get('customTeam', {}))
+    extended = (effective == 'custom' and (
+        any(k in ui or k in overrides for k in EXT_SETTING_KEYS)
+        or (isinstance(explicit_team, dict) and bool(set(explicit_team) - set(ROLE_LIMITS)))
+        or bool(overrides.get('extended'))
+    ))
+    if extended:
+        return _extended_settings(ui, overrides, reuse=reuse, selection=selection)
 
     base = dict(MODES.get(effective, MODES["master"]))  # custom 按上限从大师档位降级
     for key in ("headcount", "drafts", "short", "fuse_role", "independent_review",
@@ -191,7 +337,8 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
     if headcount == 1 or effective == 'energy':
         drafts, short, fuse_role, independent_review = 0, False, False, False
     else:
-        fuse_role = bool(base["fuse_role"]) and headcount >= 3 + int(bool(base['independent_review'])) and desired > 1
+        # Lead + at least two designers + integrator (+ an optional reviewer).
+        fuse_role = bool(base["fuse_role"]) and headcount >= 4 + int(bool(base['independent_review'])) and desired > 1
         slots = headcount - 1 - (1 if fuse_role else 0)
         independent_review = bool(base["independent_review"])
         want_reviewer = independent_review and slots >= 2
@@ -208,7 +355,7 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
         if desired > drafts:
             downgraded.append(f"设计稿角色由 {desired} 降级到 {drafts}")
     team = dict(planners=int(short), designers=drafts, integrators=int(fuse_role), reviewers=int(independent_review))
-    explicit = overrides.get('customTeam', ui.get('customTeam', {}))
+    explicit = explicit_team
     if effective == 'custom' and explicit != {}:
         validate_team(explicit, cap)
         team = dict(explicit)
@@ -297,6 +444,173 @@ def _members(plan, role):
     return plan.get(role+'s', [singular] if singular else [])
 
 
+def _extended_role_name(job: str, index: int) -> str:
+    return job if index == 0 else f'{job}-{index + 1}'
+
+
+def _seat_direction(job: str, index: int, count: int) -> str:
+    """同一岗位不同席位必须给出差异化方向，而不只是编号不同。"""
+    focuses = SEAT_FOCUSES.get(job, (JOB_SPECS[job]['direction'],))
+    base = focuses[index % len(focuses)]
+    round_no = index // len(focuses)
+    if round_no:
+        lenses = ('入口与街道衔接','主楼与配楼关系','远景天际线','近景细部','庭院和留白','高差转换',
+                  '楼层衔接','自然采光','夜间照明','屋面收口','主次动线','视线遮挡')
+        priorities = ('以通行为先','以轮廓为先','以节省方块为先','以场地融合为先')
+        return f'{base} · {lenses[(round_no-1)%len(lenses)]} · {priorities[(round_no-1)//len(lenses)%len(priorities)]}'
+    return base
+
+
+def _model_args(cfg: dict, job: str) -> dict[str, str]:
+    """仅显式配置的岗位携带 provider/model；未配置则完全省略，跟随 DSH。"""
+    spec = (cfg.get('roleModels') or {}).get(job)
+    return dict(spec) if spec else {}
+
+
+def _extended_role_prompt(spec: dict, plan: dict, cfg: dict, role: str,
+                          index: int, count: int) -> str:
+    out = Path(plan['out'])
+    owned = ', '.join(spec['owned_files'])
+    size = plan['size']
+    vol = size[0] * size[1] * size[2]
+    token_text = f"{cfg['tokenBudget']} tokens" if cfg['tokenBudget'] else '不限（0，派发预算上限不设限）'
+    model_map = cfg.get('roleModels') or {}
+    job_models = model_map.get(spec['job'])
+    model_text = (f"本岗位模型={job_models['provider']}/{job_models['model']}（宿主最终校验）"
+                  if job_models else '跟随 DSH 会话模型；主管沿用会话')
+    research_text = ('；research=false：调研仅用本地资料，禁止联网'
+                     if spec['job'] == 'researchers' and not cfg['research'] else '')
+    head = (
+        "你是 DSH 原生 subagent，参与「建筑生成」13 岗位扩展团队。只写自己的独立文件，"
+        "不得改动其他角色文件、不得使用 Git；调研岗位在 research=false 时禁止联网。\n"
+        f"阶段={spec['stage']}；岗位={spec['job']}；角色={role}；分工={spec['label']}；"
+        f"方向={spec['direction']}；独立席位 {index + 1}/{count}。\n"
+        f"需求：{plan['brief']}\n"
+        f"已确认：DataVersion={plan['data_version']}，尺寸 X,Y,Z={size}，体积={vol}。\n"
+        f"总人数={cfg['headcount']}（含主管），同时工作上限={cfg['maxAgents']}，"
+        f"项目人数上限={cfg['projectLimit']}，Token 预算={token_text}，"
+        f"复用={cfg['reuse']}，评选={cfg['selection']}。\n"
+        f"时间与模型限制：{cfg['budget']['max_ms']}ms；{model_text}{research_text}。\n"
+        f"独占文件（相对 {out}）：{owned}；只把这些文件写入 files_written。\n"
+        f"具体工作：{spec['task']}\n"
+    )
+    kind = spec['kind']
+    if kind == 'short':
+        return head + (
+            "输出要求：写入 UTF-8 JSON，schema='mc-studio/proposal/1'，字段：role、kind='short'、"
+            "slot、direction、data_version、size、notes、warnings、files_written；不写几何 blocks。"
+            + ("\nresearch=false：仅使用本地资料，禁止联网。" if spec['job'] == 'researchers' and not cfg['research'] else "")
+        )
+    if kind == 'draft':
+        return head + (
+            f"\n大场地体积={vol}（上限 {MAX_VOLUME}）：禁止手写海量坐标；请在独占草模脚本中参数化生成 blocks，"
+            "再写出设计数据 JSON；单份 blocks<=%d 条，超限即拒绝。不得提交 .litematic 叠加或自评分。" % MAX_BLOCKS
+            + "\n输出要求：写入 UTF-8 JSON，schema='mc-studio/proposal/1'，字段：role、kind='draft'、"
+              "slot、direction、data_version、size、plan（0.8 的 brief/origin/revision/buildings/roofs/"
+              "seeds/targets/portals/views 片段）、blocks（必须存在且为非空气格 [x,y,z,完整方块状态] 列表，"
+              "局部原点，无重复坐标）、warnings、files_written。设计稿必须有 blocks。"
+        )
+    if kind == 'build':
+        return head + (
+            f"\n施工阶段在 integrate / fuse 完成后进行。请读取 融合方案.json 与 方案对比.json，"
+            f"只负责「{spec['label']}」增量部分，禁止重写整栋建筑，总成品 blocks 上限 {MAX_FUSED_BLOCKS}。"
+            "\n输出要求：写入独立 UTF-8 JSON 文件（相对任务目录）："
+            f"{{role:'{role}', blocks:[[x,y,z,state],...], notes:'字符串'}}。"
+            "每人至少 1 格，blocks 必须全为非空气格、无重复坐标、不越界；"
+            "仅允许与主体已有方块同状态补强或新增空位，冲突（不同状态覆盖）会被 assemble 拒绝覆盖；"
+            "禁止提交 .litematic 叠加。"
+        )
+    if kind == 'integrate':
+        return head + (
+            "\n在 prepare / design 全部完成、主控生成 方案对比.png / 方案对比.json / 约束检查.json 后工作。"
+            "请读取所有 proposals/*.json，依据客观约束与数据质量选择整体(whole)或按部件(parts)，"
+            "禁止盲叠投影，禁止依赖任何自评分；若按部件，逐槽位指定角色并核查坐标冲突。"
+            "\n输出要求：写入 UTF-8 JSON：{schema:'mc-studio/integrator/1', job:'integrators', "
+            f"choice:'whole'|'parts', select:'role'|null, parts:{{'slot':'role'}}|null, "
+            f"rationale:'依据', conflicts:[], files_written:['{spec['opinion_file']}']}}。"
+        )
+    return head + (
+        "\n验收阶段在 build 装配与 0.8+ 交付闸门完成后进行。"
+        "请读取 成品/交付审查报告.json、成品/审计报告.json、成品/*.litematic、成品/预览/总览.png、"
+        "方案对比.png、融合方案.json、约束检查.json 与 施工/*.json，核对闸门 ok、sha256 与预览摘要是否匹配，"
+        "围绕「" + spec['label'] + "」独立给出 pass 或 rework 意见；不得自己假设通过。"
+        "\n输出要求：写入 UTF-8 JSON：{schema:'mc-studio/independent-opinion/1', "
+        f"job:'{spec['job']}', verdict:'pass'|'rework', "
+        "evidence:{gate_ok:bool, gate_sha256:'...', litematic_sha256:'...', comparison_sha256:'...', "
+        f"fusion_sha256:'...'}}, issues:[], notes:'...', files_written:['{spec['opinion_file']}']}}。"
+    )
+
+
+def _make_extended_plan(brief: str, out: str | Path, cfg: dict, sz: tuple[int, int, int],
+                        camera: dict | None, data_version: int) -> dict[str, Any]:
+    team = cfg['team']
+    base = {'brief': brief.strip(), 'out': str(Path(out).resolve()),
+            'size': sz, 'data_version': data_version}
+    roles: list[dict[str, Any]] = []
+    builders: list[dict[str, Any]] = []
+    integrators: list[dict[str, Any]] = []
+    reviewers: list[dict[str, Any]] = []
+    for job in JOB_KEYS:
+        count = team[job]
+        spec = JOB_SPECS[job]
+        for n in range(count):
+            role = _extended_role_name(job, n)
+            if spec['kind'] in ('short', 'draft'):
+                owned = [f'proposals/{role}.json', f'roles/{role}.md']
+                if spec['kind'] == 'draft':
+                    owned.append(f'sketches/{role}_sketch.py')
+            elif spec['kind'] == 'build':
+                owned = [f'施工/{role}.json']
+            elif spec['kind'] == 'integrate':
+                owned = [f'融合/{role}.json']
+            else:
+                owned = [f'评审/{role}.json']
+            member = dict(spec, job=job, role=role, agent=f'mc-{role}',
+                          owned_files=owned, index=n, count=count,
+                          direction=_seat_direction(job, n, count),
+                          slot=spec['slot'] if count == 1 else f"{spec['slot']}-{n + 1}",
+                          description=f"{spec['label']} {n + 1}/{count} · {_seat_direction(job, n, count)}")
+            if spec['kind'] in ('integrate', 'review'):
+                member['opinion_file'] = owned[0]
+            if spec['kind'] == 'short':
+                member['short_task'] = True
+            member['prompt'] = _extended_role_prompt(
+                member, base, cfg, role, n, count)
+            if spec['kind'] in ('short', 'draft'):
+                roles.append(member)
+            elif spec['kind'] == 'build':
+                builders.append(member)
+            elif spec['kind'] == 'integrate':
+                integrators.append(member)
+            else:
+                reviewers.append(member)
+    plan = {
+        "schema": SCHEMA_PLAN,
+        "out": str(Path(out).resolve()),
+        "brief": brief.strip(),
+        "data_version": data_version,
+        "size": list(sz),
+        "camera": camera or _camera_from(sz),
+        "settings": cfg,
+        "budget": {"headcount": cfg["headcount"], "subagents": cfg["subagents"],
+                   "agents": cfg["subagents"], "retries": cfg["retries"],
+                   "maxAgents": cfg["maxAgents"], "projectLimit": cfg["projectLimit"],
+                   "tokenBudget": cfg["tokenBudget"],
+                   **cfg["budget"]},
+        "roles": roles,
+        "builders": builders,
+        "integrator": integrators[0] if integrators else None,
+        "integrators": integrators,
+        "reviewer": reviewers[0] if reviewers else None,
+        "reviewers": reviewers,
+        "slots": [r["slot"] for r in roles if r["kind"] == "draft"],
+        "stage_order": list(EXTENDED_STAGES),
+        "extended": True,
+        "delivery_policy": "仅使用 0.8+ deliver.py / review_gate.py 验收最终成品，非并行整栋复制",
+    }
+    return plan
+
+
 def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
               reuse: str = "mixed", selection: str = "auto", solo: bool = False,
               settings: dict | None = None, explicit_mode: str | None = None,
@@ -311,6 +625,10 @@ def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
     cfg = settings_for_mode("energy" if solo else mode, reuse=reuse, selection=selection,
                             settings=settings,
                             explicit_mode="energy" if solo else explicit_mode, **overrides)
+    if cfg.get('extended'):
+        plan = _make_extended_plan(brief, out, cfg, sz, camera, data_version)
+        plan['batches'] = _batches(plan)
+        return plan
     roles: list[dict[str, Any]] = []
     if cfg["short"]:
         s = dict(SHORT_SPEC, stage="design")
@@ -386,8 +704,30 @@ def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
 
 
 def dispatch_calls(plan: dict, *, stage: str = "design",
-                   rework_issues: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
+                    rework_issues: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
     """按阶段生成 DSH 原生工具调用参数（不执行）。"""
+    if plan.get('extended'):
+        if stage in EXTENDED_STAGES:
+            members = plan.get('builders', []) if stage == 'build' else _members(
+                plan, 'integrator' if stage == 'integrate' else 'reviewer')
+            if stage == 'prepare':
+                members = [r for r in plan.get('roles', []) if r.get('stage') == 'prepare']
+            elif stage == 'design':
+                members = [r for r in plan.get('roles', []) if r.get('stage') == 'design']
+            cfg = plan.get('settings', {})
+            return [{"tool": "subagent", "stage": stage, "job": r['job'], "role": r['role'],
+                     "args": {"description": r['description'], "name": r['agent'],
+                              "prompt": r['prompt'], **_model_args(cfg, r['job'])}}
+                    for r in members]
+        if stage == 'rework':
+            valid = {r['role'] for r in plan.get('roles', []) if r.get('kind') == 'draft'}
+            return [{"tool": "send_message", "stage": "rework", "role": role,
+                     "args": {"agent": f"mc-{role}",
+                              "message": "有限返工，只改独占文件并更新意见/设计数据 JSON：\n- "
+                                         + "\n- ".join(issues)}}
+                    for role, issues in (rework_issues or {}).items()
+                    if issues and role in valid]
+        return []
     if stage == "design":
         return [{"tool": "subagent", "stage": "design", "role": r["role"],
                  "args": {"description": f"{r['role']}: {r['direction']}",
@@ -410,10 +750,106 @@ def dispatch_calls(plan: dict, *, stage: str = "design",
 
 
 def staged_dispatch(plan: dict) -> dict[str, Any]:
+    if plan.get('extended'):
+        batches = _batches(plan)
+        return {"native_tools": NATIVE_TOOLS,
+                "note": "扩展团队按 prepare→design→integrate→build→review 顺序受控分批派发；"
+                        "派发指令.json 仅作计划，请使用 studio_run.py next 逐批执行",
+                "sequence": plan['stage_order'],
+                "stages": {s: dispatch_calls(plan, stage=s) for s in EXTENDED_STAGES},
+                "batches": batches, "batchCount": len(batches),
+                "peak": plan['settings'].get('peak'),
+                "runner": "studio_run.py next", "extended": True}
     return {"native_tools": NATIVE_TOOLS,
             "note": "按 stage_order 分阶段派发；主控调用 subagent 后自然结束当轮等待返回，不轮询",
             "sequence": plan["stage_order"],
             "stages": {s: dispatch_calls(plan, stage=s) for s in ("design", "integrate", "review")}}
+
+
+def _batches(plan: dict) -> list[dict[str, Any]]:
+    """按同时工作上限把各阶段拆成顺序批次，供 studio_run.py next 逐批派发。"""
+    cfg = plan.get('settings', {})
+    slots = max(1, _int(cfg.get('maxAgents', MAX_HEADCOUNT), 'maxAgents', 1, MAX_HEADCOUNT) - 1)
+    batches: list[dict[str, Any]] = []
+    for stage in EXTENDED_STAGES:
+        calls = dispatch_calls(plan, stage=stage)
+        for i in range(0, len(calls), slots):
+            batches.append({"stage": stage, "index": i // slots + 1,
+                            "count": len(calls[i:i + slots]), "calls": calls[i:i + slots]})
+    return batches
+
+
+def load_build_outputs(out: str | Path, plan: dict | None = None) -> dict[str, dict]:
+    """读取施工阶段各角色独占 JSON；总块数与非空气、越界、冲突由 validate_build_outputs 检查。"""
+    out = Path(out)
+    plan = plan or _load(out / '任务清单.json')
+    builders = plan.get('builders', [])
+    result: dict[str, dict] = {}
+    for member in builders:
+        path = out / member['owned_files'][0]
+        if path.is_file():
+            result[member['role']] = _load(path)
+    return result
+
+
+def validate_build_outputs(out: str | Path, plan: dict | None = None) -> list[str]:
+    """施工产出必须是非空非空气增量，且不得与主体已有不同状态冲突覆盖。"""
+    out = Path(out)
+    plan = plan or _load(out / '任务清单.json')
+    builders = plan.get('builders', [])
+    size = plan.get('size', [])
+    fusion = _load(out / '融合方案.json') if (out / '融合方案.json').is_file() else {}
+    occupied: dict[tuple[int, int, int], str] = {}
+    if isinstance(fusion.get('blocks'), list):
+        for item in fusion['blocks']:
+            if isinstance(item, (list, tuple)) and len(item) == 4:
+                occupied[(item[0], item[1], item[2])] = item[3]
+    errors: list[str] = []
+    total = 0
+    for member in builders:
+        path = out / member['owned_files'][0]
+        if not path.is_file():
+            continue
+        try:
+            data = _load(path)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{path.name} 不是合法 JSON: {exc}")
+            continue
+        if not isinstance(data, dict) or data.get('role') != member['role']:
+            errors.append(f"{path.name} 缺少匹配的 role")
+            continue
+        if not isinstance(data.get('notes'), str):
+            errors.append(f"{path.name} notes 必须是字符串")
+        blocks = data.get('blocks')
+        if not isinstance(blocks, list) or not blocks:
+            errors.append(f"{path.name} blocks 必须是非空列表（每人至少 1 格）")
+            continue
+        seen: set[tuple[int, int, int]] = set()
+        for item in blocks:
+            if not isinstance(item, (list, tuple)) or len(item) != 4:
+                errors.append(f"{path.name} blocks 条目必须是 [x,y,z,state]")
+                continue
+            x, y, z, state = item
+            if any(isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < bound
+                   for v, bound in zip((x, y, z), size)):
+                errors.append(f"{path.name} 坐标越界或非整数: {item}")
+                continue
+            if not isinstance(state, str) or not state.strip() or state.lower().endswith('air'):
+                errors.append(f"{path.name} 只允许非空气方块状态: {state!r}")
+                continue
+            key = (x, y, z)
+            if key in seen:
+                errors.append(f"{path.name} 重复坐标: {key}")
+                continue
+            seen.add(key)
+            total += 1
+            if key in occupied and occupied[key] != state:
+                errors.append(f"{path.name} 试图覆盖不同状态 {occupied[key]} → {state} @ {key}")
+            else:
+                occupied[key] = state
+    if total > MAX_FUSED_BLOCKS:
+        errors.append(f"施工总块数 {total} 超过上限 {MAX_FUSED_BLOCKS}")
+    return errors
 
 
 # --------------------------------------------------------------------------- 设计数据 → Grid
@@ -506,8 +942,9 @@ def proposal_metrics(data: dict, plan: dict) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- 统一方案预览
 def render_comparison(out: str | Path, *, camera: dict | None = None,
-                      width: int = 240, height: int = 150) -> dict[str, Any]:
-    """同机位缩略方案比较图：逐份独立渲染，绝不叠投影。"""
+                       width: int = 240, height: int = 150, max_tiles: int = 16,
+                       max_sheet_pixels: int = 3_000_000) -> dict[str, Any]:
+    """同机位缩略方案比较图：逐份独立渲染，绝不叠投影，控制大团队峰值内存。"""
     from PIL import Image, ImageDraw
     from mcgen import render
     out = Path(out)
@@ -519,11 +956,23 @@ def render_comparison(out: str | Path, *, camera: dict | None = None,
     thumb_dir.mkdir(parents=True, exist_ok=True)
     tiles: list[Path] = []
     entries = []
+    draft_roles = [r["role"] for r in plan["roles"] if r.get("kind") == "draft"]
+    # 大量设计稿时缩小单张缩略图并限制实际渲染张数，避免同时持有大量画布/Grid
+    if len(draft_roles) > 8:
+        scale = min(1.0, math.sqrt(8.0 / max(1, len(draft_roles))))
+        width = max(96, int(width * scale))
+        height = max(60, int(height * scale))
+    rendered = 0
     for role in [r["role"] for r in plan["roles"]]:
         data = proposals.get(role)
         if not data or data.get("kind") == "short" or not isinstance(data.get("blocks"), list):
             entries.append({"role": role, "kind": "short" if data else "missing",
                             "image": None, "reason": "短任务/无几何，不参与同机位图像对比"})
+            continue
+        if rendered >= max(1, max_tiles):
+            entries.append({"role": role, "kind": "draft", "image": None,
+                            "blocks": len(data["blocks"]),
+                            "reason": f"同机位缩略图上限 {max_tiles}，仅记录客观指标"})
             continue
         g = grid_from_design(data)
         png = thumb_dir / f"{role}.png"
@@ -539,7 +988,9 @@ def render_comparison(out: str | Path, *, camera: dict | None = None,
         ImageDraw.Draw(canvas).text((6, 6), label.encode("ascii", "replace").decode("ascii"),
                                     fill=(28, 32, 38))
         canvas.save(tile)
+        del g, canvas
         tiles.append(tile)
+        rendered += 1
         entries.append({"role": role, "kind": "draft", "image": f"对比/{role}.png",
                         "tile": f"对比/tile_{role}.png", "blocks": len(data["blocks"]),
                         "sha256": _sha256(png), "direction": data.get("direction", "")})
@@ -549,10 +1000,13 @@ def render_comparison(out: str | Path, *, camera: dict | None = None,
         rows = math.ceil(len(tiles) / cols)
         with Image.open(tiles[0]) as im:
             tw, th = im.size
+        if cols * rows * tw * th * 3 > max_sheet_pixels:
+            factor = math.sqrt(max_sheet_pixels / (cols * rows * tw * th * 3))
+            tw, th = max(48, int(tw * factor)), max(32, int(th * factor))
         board = Image.new("RGB", (cols * tw, rows * th), (255, 255, 255))
         for i, tile in enumerate(tiles):
             with Image.open(tile) as im:
-                board.paste(im.convert("RGB"), ((i % cols) * tw, (i // cols) * th))
+                board.paste(im.convert("RGB").resize((tw, th)), ((i % cols) * tw, (i // cols) * th))
         board.save(sheet)
     result = {"schema": "mc-studio/comparison/1", "camera": cam, "sheet": "方案对比.png",
               "sheet_sha256": _sha256(sheet) if sheet.is_file() else None,
@@ -582,18 +1036,41 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
         f"DataVersion={plan.get('data_version')} size={plan.get('size')}")
     roles = plan.get("roles", [])
     integrators, reviewers = _members(plan,'integrator'), _members(plan,'reviewer')
-    headcount = 1 + len(roles) + len(integrators) + len(reviewers)
+    builders = plan.get('builders', [])
+    headcount = 1 + len(roles) + len(builders) + len(integrators) + len(reviewers)
     cap = cfg.get("maxAgents", MAX_HEADCOUNT)
-    add("headcount_budget", 1 <= headcount <= cap <= MAX_HEADCOUNT and headcount==cfg['headcount'],
-        f"headcount={headcount}(含主管/融合/评审) <= {cap}; energy={cfg.get('mode')=='energy'}")
+    if cfg.get('extended'):
+        try:
+            validated = validate_allocation(cfg['team'], {'maxAgents': cap,
+                'projectLimit': cfg['projectLimit'], 'autoBatch': cfg['autoBatch'],
+                'tokenBudget': cfg['tokenBudget']})
+            alloc_ok = validated == headcount == cfg['headcount']
+            alloc_detail = f"总人数={headcount} <= {cfg['projectLimit']}，同时工作上限={cap}"
+        except Exception as exc:  # noqa: BLE001
+            alloc_ok, alloc_detail = False, str(exc)
+        add("headcount_budget", alloc_ok, alloc_detail)
+        actual = {job: 0 for job in JOB_KEYS}
+        for r in roles + builders + integrators + reviewers:
+            if r.get('job') in actual:
+                actual[r['job']] += 1
+        expected = normalize_team(cfg['team'])
+        add("staged_integrator_reviewer", actual == expected
+            and bool(integrators) == bool(cfg.get('fuse_role'))
+            and bool(reviewers) == bool(cfg.get('independent_review')),
+            '13 岗位按 prepare/design/integrate/build/review 阶段独立派发')
+        model_ok = all(job in JOB_KEYS for job in (cfg.get('roleModels') or {}))
+        add('role_models_valid', model_ok, '分岗位模型限定在 13 键内，空白跟随 DSH')
+    else:
+        add("headcount_budget", 1 <= headcount <= cap <= MAX_HEADCOUNT and headcount==cfg['headcount'],
+            f"headcount={headcount}(含主管/融合/评审) <= {cap}; energy={cfg.get('mode')=='energy'}")
+        actual_team = dict(planners=sum(r['kind']=='short' for r in roles), designers=sum(r['kind']=='draft' for r in roles),
+                           integrators=len(integrators), reviewers=len(reviewers))
+        add("staged_integrator_reviewer",
+            bool(integrators) == bool(cfg.get('fuse_role')) and actual_team == cfg.get('team',actual_team)
+            and bool(reviewers) == bool(cfg.get('independent_review')),
+            "融合与独立评审按实际席位分阶段派发")
     add("energy_zero_subagents", cfg.get("mode") != "energy" or headcount == 1,
         "energy 仅主管，无子智能体" if cfg.get("mode") == "energy" else "非 energy")
-    actual_team = dict(planners=sum(r['kind']=='short' for r in roles), designers=sum(r['kind']=='draft' for r in roles),
-                       integrators=len(integrators), reviewers=len(reviewers))
-    add("staged_integrator_reviewer",
-        bool(integrators) == bool(cfg.get('fuse_role')) and actual_team == cfg.get('team',actual_team)
-        and bool(reviewers) == bool(cfg.get('independent_review')),
-        "融合与独立评审按实际席位分阶段派发")
     add("budget_retries", 0 <= cfg.get("retries", -1) <= 3, f"retries={cfg.get('retries')}")
     add("delivery_policy", "deliver.py" in plan.get("delivery_policy", "")
         and "review_gate.py" in plan.get("delivery_policy", ""),
@@ -603,7 +1080,7 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
     names: list[str] = []
     agents: list[str] = []
     iso_ok = True
-    for r in roles + integrators + reviewers:
+    for r in roles + builders + integrators + reviewers:
         names.append(r.get("role"))
         agents.append(r.get("agent"))
         for f in r.get("owned_files", []):
@@ -611,6 +1088,10 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
                 owned.append(_safe_rel(f))
             except ValueError:
                 iso_ok = False
+    if cfg.get('extended'):
+        build_errors = validate_build_outputs(out, plan)
+        add('build_incremental', not build_errors,
+            '施工文件均为非空气增量且无不同状态覆盖' if not build_errors else '; '.join(build_errors[:3]))
     add("file_isolation", iso_ok and len(set(owned)) == len(owned)
         and len(set(names)) == len(names) and len(set(agents)) == len(agents),
         f"{len(owned)} 个独立文件，{len(names)} 个角色，无重叠/越界")
@@ -695,16 +1176,26 @@ def _rank(proposals: dict[str, dict], plan: dict) -> list[str]:
 
 def _opinions(out, plan, role, schema):
     members = _members(plan, role)
-    count = plan['settings'].get('team', {}).get(role+'s', int(bool(plan.get(role))))
-    if len(members) != count:
-        raise ValueError('意见席位与计划不符')
-    template = INTEGRATOR_SPEC if role == 'integrator' else REVIEWER_SPEC
+    cfg = plan.get('settings', {})
+    if cfg.get('extended'):
+        expected = sum(cfg['team'][j] for j in JOB_SPECS
+                       if JOB_SPECS[j]['kind'] == ('integrate' if role == 'integrator' else 'review'))
+        if len(members) != expected:
+            raise ValueError('意见席位与计划不符')
+    else:
+        count = cfg.get('team', {}).get(role+'s', int(bool(plan.get(role))))
+        if len(members) != count:
+            raise ValueError('意见席位与计划不符')
+        template = INTEGRATOR_SPEC if role == 'integrator' else REVIEWER_SPEC
     for n, member in enumerate(members):
-        path = template['opinion_file'].replace('.json', f'-{n+1}.json') if n else template['opinion_file']
-        if member.get('opinion_file') != path:
-            raise ValueError('意见文件与分工不一致')
+        path = member['opinion_file']
+        if not cfg.get('extended'):
+            template = INTEGRATOR_SPEC if role == 'integrator' else REVIEWER_SPEC
+            expected_path = template['opinion_file'].replace('.json', f'-{n+1}.json') if n else template['opinion_file']
+            if path != expected_path:
+                raise ValueError('意见文件与分工不一致')
         op = _load(out/path) if (out/path).is_file() else None
-        if not isinstance(op,dict) or op.get('schema')!=schema or (count > 1 and op.get('files_written')!=[path]):
+        if not isinstance(op,dict) or op.get('schema')!=schema or (len(members) > 1 and op.get('files_written')!=[path]):
             op = None
         yield path,op
 
@@ -764,6 +1255,8 @@ def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
 
     conflicts: list[dict] = []
     warnings: list[str] = []
+    first_integrator = _members(plan, 'integrator')
+    integrator_opinion = first_integrator[0]['opinion_file'] if first_integrator else '融合/融合意见.json'
     if choice == "parts":
         parts = parts or {}
         if not parts:
@@ -813,7 +1306,7 @@ def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
                   "sources": selected, "plan": frag, "blocks": merged,
                   "data_version": plan["data_version"], "size": plan["size"],
                   "design_data_refs": {r: proposals[r]["file"] for r in selected},
-                  "integrator_opinion": "融合/融合意见.json" if opinion else None,
+                   "integrator_opinion": integrator_opinion if opinion else None,
                   "integrator_override": override,
                   "conflicts": [], "warnings": warnings, "stacking": False}
     else:
@@ -837,7 +1330,7 @@ def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
                   "data_version": d.get("data_version", plan["data_version"]),
                   "size": d.get("size", plan["size"]),
                   "design_data_refs": {chosen: d["file"]},
-                  "integrator_opinion": "融合/融合意见.json" if opinion else None,
+                   "integrator_opinion": integrator_opinion if opinion else None,
                   "integrator_override": override,
                   "conflicts": [], "warnings": warnings, "stacking": False}
     result['integrator_votes'] = votes
@@ -865,6 +1358,14 @@ def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = 
     if gate_report is None: gate_report = disk_gate
     gate_ok = bool(lite_sha and gate_report.get('ok') is True and disk_gate.get('ok') is True
                    and disk_gate.get('sha256') == lite_sha)
+    if plan.get('extended') and plan.get('builders'):
+        from studio_run import _gate, _digest
+        path=out/'装配方案.json'
+        assembled=_load(path) if path.is_file() else {}
+        gate_ok = bool(gate_ok and assembled.get('ok') and _gate(out,plan)
+                       and assembled.get('fusion_sha256')==_sha256(out/'融合方案.json')
+                       and all((out/m['owned_files'][0]).is_file() for m in plan['builders'])
+                       and assembled.get('build_sha256')==_digest(out,plan['builders']))
     sheet = out / '方案对比.png'
     sheet_ok = sheet.is_file() and _sha256(sheet) == comp.get('sheet_sha256')
     needs_independent = bool(cfg.get("independent_review"))
@@ -1148,6 +1649,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.studio:
             from studio import Studio
             settings = Studio().execute('defaults', {})
+            if 'projectLimit' in settings:
+                overrides.setdefault('projectLimit', settings['projectLimit'])
         settings = settings or {}
         size = tuple(int(v.strip()) for v in args.size.replace("x", ",").split(","))
         plan = make_plan(args.brief, out, mode=args.mode or 'ask', reuse=args.reuse or settings.get('reuse','mixed'),
@@ -1164,6 +1667,13 @@ def main(argv: list[str] | None = None) -> int:
         plan = _load(out / "任务清单.json")
         data = staged_dispatch(plan)
         _store(out / "派发指令.json", data)
+        if plan.get('extended'):
+            hint = {"planned": True, "runner": "studio_run.py next",
+                    "hint": "扩展团队分阶段分批派发请使用 studio_run.py next，本命令仅写入计划，不直接派发全部调用",
+                    "stage_order": plan['stage_order'], "batchCount": data['batchCount'],
+                    "stages": {s: len(data['stages'][s]) for s in EXTENDED_STAGES}}
+            print(json.dumps(hint, ensure_ascii=False, indent=2 if args.emit else None))
+            return 0
         if args.emit:
             print(json.dumps(data["stages"].get(args.stage, data["stages"]) if args.stage != "all"
                              else data, ensure_ascii=False, indent=2))
