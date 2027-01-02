@@ -170,6 +170,9 @@ PARAM_SPECS: dict[str, dict[str, dict]] = {
     "snapshot": {"__data__": True},
 }
 
+for _kind, _spec in PARAM_SPECS.items():
+    if _kind != 'snapshot':
+        _spec['detailed'] = _bool(False)
 KINDS = frozenset(PARAM_SPECS)
 
 
@@ -837,7 +840,11 @@ def build(component, **overrides) -> Grid:
         params = validate_params(kind, {**params, **overrides})
     gen = _gen_snapshot if kind == "snapshot" else GENERATORS[kind]
     grid = gen(params)
-    return _finalize(grid)
+    grid = _finalize(grid)
+    if params.get('detailed'):
+        from .meridian_detail import refine
+        grid = refine(kind, params, grid)
+    return grid
 
 
 def place(g: Grid, component, position=(0, 0, 0), **overrides) -> dict:

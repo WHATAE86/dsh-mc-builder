@@ -1,36 +1,38 @@
 """Deterministic generator for the original meridian component library.
 
-Run with Python 3.10+ and numpy/Pillow on sys.path (mcgen importable).
-All paths are resolved under the workspace root (no paths outside it).
-Writes only inert JSON data and PNG previews into mc-building-library/;
-the contact sheet is written to mc-builder/tools/. Never touches Git.
+Run with Python 3.10+, NumPy and Pillow. Use --out with a fresh directory.
+The meridian/ subdirectory contains only JSON and PNG. The gallery sheets
+stay outside that directory. Never overwrites an installed library.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-LIB = ROOT / "mc-building-library"
 TOOLS = Path(__file__).resolve().parent
 SCRIPTS = TOOLS.parent / "skills" / "mc-structure-builder" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from mcgen import Grid, components as C  # noqa: E402
+from mcgen import Grid, components as C, catalog  # noqa: E402
+import meridian_art
+import meridian_alpine
+import meridian_east
+import meridian_skylight
 
-LIBRARY = {"schema": 1, "id": "meridian", "name": "子午建筑库", "version": "1.0.0"}
+LIBRARY = {"schema": 1, "id": "meridian", "name": "子午建筑库", "version": "1.1.0"}
 MIN_V, MAX_V = 4189, 5023
 
 
 def item(uid, name, category, kind, params, *, status="verified", tags=(),
          description=""):
     comp = {
-        "id": uid, "name": name, "version": "1.0.0", "category": category,
+        "id": uid, "name": name, "version": LIBRARY['version'], "category": category,
         "tags": list(tags), "description": description, "status": status,
         "minDataVersion": MIN_V, "maxDataVersion": MAX_V,
-        "recipe": {"kind": kind, "params": dict(params)},
+        "recipe": {"kind": kind, "params": dict(params,detailed=True)},
     }
     C.validate(comp)
     return comp
@@ -51,13 +53,38 @@ def snapshot_demo():
     # raised stone crossing with copper balusters and a central lantern
     g.fill(0, 8, 2, 2, 4, 4, "minecraft:calcite")
     g.fill(0, 8, 1, 1, 4, 4, "minecraft:stone_bricks")
-    for x in (0, 3, 6, 8):
-        g.put(x, 3, 4, "minecraft:oxidized_copper")
-    g.put(4, 3, 4, "minecraft:lantern[hanging=false,waterlogged=false]")
+    for x in (0,8):
+        for z in (0,8):
+            g.put(x,2,z,'chiseled_stone_bricks')
+            g.put(x,3,z,'copper_bulb[lit=true,powered=false]')
+            g.put(x,4,z,'oxidized_cut_copper_slab[type=bottom,waterlogged=false]')
+        for z in (2,6): g.put(x,2,z,'potted_fern')
+        g.put(x,3,4,'air');g.put(x,4,4,'air')
+        g.put(x,2,4,'smooth_quartz_stairs[facing='+('east' if x==0 else 'west')+',half=bottom,shape=straight,waterlogged=false]')
+    for x in (2,4,6):
+        for z in (0,8): g.put(x,2,z,'moss_carpet')
+        for z in (2,6): g.put(x,0,z,'sea_lantern')
+    for x,z in ((2,6),(6,6)):
+        g.put(x,1,z,'prismarine_bricks'); g.put(x,2,z,'lantern[hanging=false,waterlogged=false]')
+    for x in (1,7): g.put(x,2,4,'chiseled_quartz_block')
     comp = C.extract(g, (0, 8, 0, 4, 0, 8), id="snapshot.courtyard",
-                     name="庭院水景快照", category="buildings",
+                     name="萤灯石桥水庭", category="buildings",
                      data_version=MAX_V, tags=("快照", "水景", "庭院"))
-    comp["status"] = "verified"
+    comp.update(status='verified',version=LIBRARY['version'],minDataVersion=MIN_V,
+                description='石桥贯通两侧阶口，海晶池底、铜角灯、苔边和盆栽围成小水庭。')
+    return comp
+
+
+def new_buildings():
+    return meridian_alpine.buildings()+meridian_skylight.buildings()+meridian_east.buildings()
+
+
+def as_snapshot(design):
+    g=design['grid']
+    comp=C.extract(g,(0,g.X-1,0,g.Y-1,0,g.Z-1),id=design['id'],name=design['name'],
+                   category='buildings',data_version=MIN_V,tags=design['tags'])
+    comp.update(description=design['description'], status='verified', version=LIBRARY['version'],maxDataVersion=MAX_V)
+    C.validate(comp)
     return comp
 
 
@@ -94,12 +121,12 @@ def all_items():
              {"size": 6, "height": 14, "material": "stone_bricks",
               "roof_material": "oxidized_copper", "balcony": True,
               "windows": True, "battlement": True}, status="featured",
-             tags=("塔楼", "雉堞", "阳台"), description="收分扶壁石塔，箭窗、悬挑木阳台与铜顶女儿墙。"),
+             tags=("塔楼", "雉堞", "阳台"), description="带双扇入口、分层梯井和挑出瞭望平台的铜冠角塔。"),
         item("towers.belfry", "尖顶钟楼", "towers", "watch_tower",
              {"size": 5, "height": 16, "material": "calcite",
               "roof_material": "deepslate_bricks", "balcony": False,
               "windows": True, "battlement": False},
-             tags=("尖顶", "方石", "高塔"), description="方石塔身配阶梯攒尖顶，适合天际线节点。"),
+             tags=("尖顶", "方石", "高塔", "钟楼"), description="金色钟面、悬钟室与尖顶山花，内设木层板和爬梯。"),
         item("windows.bay", "凸窗", "windows", "bay_window",
              {"width": 5, "height": 5, "projection": 2,
               "frame": "dark_oak_planks", "glass": "cyan_stained_glass",
@@ -108,7 +135,7 @@ def all_items():
         item("furniture.desk", "书房写字台", "furniture", "study_desk",
              {"width": 5, "depth": 3, "height": 3, "wood": "spruce_planks",
               "accent": "oxidized_copper", "drawers": 2, "lamp": True},
-             tags=("书桌", "落地抽屉", "铜灯"), description="落地抽屉柜、上墙书架格与铜制阅读灯。"),
+             tags=("书桌", "落地抽屉", "铜灯"), description="书架、卷宗桶柜与铜制阅读灯，桌面摆放讲台与蕨盆。"),
         item("lighting.post", "双臂铜灯柱", "lighting", "lantern_post",
              {"height": 6, "arm": 2, "post_material": "oxidized_copper",
               "lamp_material": "lantern", "double": True, "base": True},
@@ -140,46 +167,38 @@ def all_items():
               "material": "oak_planks", "inlay": "blue_concrete",
               "pattern": "sunburst"}, status="featured",
              tags=("影壁", "日轮", "青蓝"), description="同心日轮纹样影壁，青蓝嵌饰配橡木基座。"),
-        snapshot_demo(),
+        snapshot_demo(), *map(as_snapshot,new_buildings()),
     ]
 
 
-def write_contact_sheet(ids):
-    from PIL import Image, ImageDraw
-    cols, cw, ch = 4, 320, 270
-    rows = (len(ids) + cols - 1) // cols
-    sheet = Image.new("RGB", (cols * cw, rows * ch), "#f5f5f0")
-    draw = ImageDraw.Draw(sheet)
-    for i, cid in enumerate(sorted(ids)):
-        with Image.open(LIB / "previews" / f"{cid}.png") as src:
-            im = src.convert("RGB")
-        x, y = (i % cols) * cw, (i // cols) * ch
-        sheet.paste(im, (x, y))
-        draw.text((x + 6, y + 242), cid, fill="#222222")
-    TOOLS.mkdir(parents=True, exist_ok=True)
-    sheet.save(TOOLS / "library_contact_sheet.png")
-
-
 def main():
+    ap = argparse.ArgumentParser(description='Build the data library in a fresh staging directory.')
+    ap.add_argument('--out',type=Path,required=True)
+    opts=ap.parse_args()
+    dest=opts.out.resolve()
+    dest.mkdir(parents=True,exist_ok=False)
+    library=dest/'meridian'
     comps = all_items()
-    (LIB / "components").mkdir(parents=True, exist_ok=True)
-    (LIB / "previews").mkdir(parents=True, exist_ok=True)
-    (LIB / "library.json").write_text(
+    (library / "components").mkdir(parents=True)
+    (library / "previews").mkdir()
+    (library / "library.json").write_text(
         json.dumps(LIBRARY, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline='\n')
     index = []
     for comp in comps:
         raw = C.dumps(comp)
         cid = comp["id"]
-        (LIB / "components" / f"{cid}.json").write_bytes(raw)
-        png = C.preview(comp)
+        (library / "components" / f"{cid}.json").write_bytes(raw)
+        png = meridian_art.png(C.build(comp),cid)
         assert len(png) <= 512 * 1024, cid
-        (LIB / "previews" / f"{cid}.png").write_bytes(png)
+        (library / "previews" / f"{cid}.png").write_bytes(png)
         index.append({"id": cid, "sha256": hashlib.sha256(raw).hexdigest()})
         print(f"{cid:24s} {comp['category']:12s} {comp['status']:8s} {len(png):6d} B")
-    (LIB / "catalog.json").write_text(
+    (library / "catalog.json").write_text(
         json.dumps({"schema": 1, "items": index}, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8", newline='\n')
-    write_contact_sheet([c["id"] for c in comps])
+    catalog.scan(library)
+    meridian_art.sheet(library,comps[-6:]+comps[:-6],dest/'library_contact_sheet.png')
+    meridian_art.sheet(library,comps[-6:],dest/'new_buildings.png',featured=True)
     print("items:", len(index), "categories:", len({c["category"] for c in comps}))
 
 

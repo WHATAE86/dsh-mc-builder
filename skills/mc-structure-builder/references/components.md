@@ -1,7 +1,9 @@
 # 参数化组件与独立构件库
 
 `mcgen.components` 提供纯数据构件解释器。所有配方都是 JSON，绝不读取或执行仓库内代码；第三方只允许数据配方。
-首批独立库位于 `mc-building-library/`（`meridian` / 子午建筑库），17 件覆盖 12 类，全部经校验并附 PNG 预览。
+独立库 `mc-building-library/`（`meridian` / 子午建筑库）1.1.0 共 23 件、12 类。16 件参数化构件支持 `detailed=True` 精修样式，未指定时沿用基础样式，`detailed=False` 可显式切回。水庭及六座独立建筑为固定快照，不支持参数覆盖。请先升级插件到 1.1.1 再更新构件库。
+
+新增建筑使用 `library.place(g,'meridian:buildings.chalet',(x,y,z))`。编号末尾可换为 `forge`、`conservatory`、`observatory`、`teahouse`、`theatre`。全部以 −Z 为正面，本地 Y=0 是地板；留足进深，不要把基座挤入已有道路或其他建筑，室内空气不会自动挖空山体。复用后重新检查实际场地动线。
 
 ## 项目使用
 
@@ -38,7 +40,7 @@
 
 | kind | 典型类别 | 参数（范围 / 默认） |
 |---|---|---|
-| `stairs` | stairs | `steps 2..14/8`, `width 2..8/3`, `rise 1..2/1`, `tread 1..3/2`, `material`, `rail_material`, `rail=True`, `landing=True` |
+| `stairs` | stairs | `steps 2..14/8`, `width 2..8/3`, `tread 1..3/2`, `material`, `rail_material`, `rail=True`, `landing=True`, `stringer=True` |
 | `arch_gate` | entrances | `width 3..11/5`, `height 4..12/7`, `depth 1..4/2`, `frame`, `accent`, `open=True`, `keystone=True` |
 | `gable_roof` | roofs | `width 5..19/9`, `depth 5..19/9`, `pitch 1..4/2`, `eave 0..2/1`, `material`, `trim`, `dormer=True` |
 | `watch_tower` | towers | `size 4..10/6`, `height 8..24/14`, `material`, `roof_material`, `balcony=True`, `windows=True`, `battlement=True` |
@@ -69,7 +71,7 @@
 
 ```
 mc-building-library/
-  library.json            {"schema":1,"id":"meridian","name":"子午建筑库","version":"1.0.0"}
+  library.json            {"schema":1,"id":"meridian","name":"子午建筑库","version":"1.1.0"}
   catalog.json            {"schema":1,"items":[{"id":"stairs.open","sha256":"..."}]}
   components/<id>.json    // UTF-8 组件 JSON 原始字节，sha256 对应此文件
   previews/<id>.png       // 可选，<= 512 KiB

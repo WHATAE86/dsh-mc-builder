@@ -1,4 +1,4 @@
-# Minecraft 建筑工坊 · 1.1.0
+# Minecraft 建筑工坊 · 1.1.1
 
 「建筑生成」是 DSH 的独立 Minecraft Java 投影设计预设。每次确认版本、尺寸、布局和留白，再用 Python 生成 `.litematic`。提供可复用的弧厅、宽拱、双开门、楼梯和屋顶。设计师决定风格与空间，脚本负责校验、预览和分区。
 
@@ -26,9 +26,11 @@
 
 ## 构件库与换机
 
-[子午建筑库](https://github.com/WHATAE86/mc-building-library) 独立维护，首批 17 件、12 类，含 3 件精选。工坊自动发现和插件同级的 `mc-building-library`；其他电脑可在同步页下载 `https://github.com/WHATAE86/mc-building-library.git`，或输入本机绝对路径导入目录、ZIP。同名库只保留一个挂载。移除挂载不删文件。目录挂载直接修改该目录；ZIP 安装为副本，只有托管下载或已有 Git 工作副本才能同步。
+[子午建筑库](https://github.com/WHATAE86/mc-building-library) 1.1.0 现有 23 件、12 类。先升级工坊至 1.1.1 或更高，再更新数据。旧配方缺省保持原样；精修的参数化构件可传 `detailed=False` 切回基础造型。新增六座独立建筑是固定尺寸快照，可直接放置，入口均面向 −Z。它们不是完整城市，也不需要 AI 重新设计才能放入项目。
 
-![首批离线构件预览](tools/library_contact_sheet.png)
+工坊自动发现和插件同级的 `mc-building-library`；其他电脑可在同步页下载 `https://github.com/WHATAE86/mc-building-library.git`，或在库管理中导入目录、ZIP。同编号库只保留一个挂载。断开不删文件。目录挂载直接修改该目录；ZIP 安装为副本，只有托管下载或已有 Git 工作副本才能同步。
+
+![子午建筑库图鉴](tools/library_contact_sheet.png)
 
 - 只解释受限数据配方，不运行库中代码。工坊设置、收藏、选用和个人候选默认在 `~/.dsh/mc-builder/studio`（可指定 `MC_STUDIO_HOME`），不随 Git 同步。发布仅包含已验证/精选数据、索引和预览；停用共享构件会影响下次发布清单。检查、拉取、历史和恢复均需 Git，私有库或写入需已有授权，不要粘贴令牌到地址。冲突时先另行备份，不强推。恢复只改本地，不重写远端历史。
 - 需要 Python 3.10+、NumPy、Pillow；Windows 用 `python`，其他平台用 `python3`，可用 `MC_BUILDER_PYTHON` 指定解释器。自动识别仅处理边界清晰的小件；复杂构件需登记范围。无匹配参数配方时保存局部快照，不会自动反推出任意生成算法。

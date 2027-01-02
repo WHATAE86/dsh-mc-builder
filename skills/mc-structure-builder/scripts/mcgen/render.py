@@ -50,7 +50,7 @@ HEX = {
 def _extend_hex() -> None:
     """Approximate colours for the wider block vocabulary (shapes, fluids, plants, lights)."""
     setdefault = HEX.setdefault
-    HEX.update(allium="#b48ade", azure_bluet="#e4e8db", flowering_azalea_leaves="#748d46",
+    HEX.update(allium="#b48ade", azure_bluet="#e4e8db", flowering_azalea_leaves="#748d46",azalea_leaves="#598341",
                honeycomb_block="#edac35", polished_diorite="#c4c5c4", potted_crimson_fungus="#a24249",
                potted_fern="#5b823e", white_candle="#fadf9e")
     # 16 dye colours shared by concrete / wool / terracotta / stained glass / carpet / glazed terracotta
@@ -81,7 +81,8 @@ def _extend_hex() -> None:
         "sunflower": "#F1C531", "lilac": "#C38CC9", "rose_bush": "#B3303A", "peony": "#E7A3C4",
         "mud": "#4A3A2B", "mud_bricks": "#8C6A52", "clay": "#9EA4B0", "powder_snow": "#F4F8FB",
         "sculk": "#0D2B2B", "soul_sand": "#514135", "soul_soil": "#4C3B32", "magma_block": "#D4601E",
-        "basalt": "#4C4C52", "smooth_basalt": "#48484E", "blackstone": "#2C2830",
+        "basalt": "#4C4C52", "smooth_basalt": "#48484E", "polished_basalt": "#585765", "blackstone": "#2C2830",
+        "oxidized_cut_copper":"#489486", "exposed_cut_copper":"#A16A54", "cut_copper":"#B86D4D",
         "polished_blackstone": "#38313E", "polished_blackstone_bricks": "#33303A",
         "quartz": "#EBE6DE", "quartz_bricks": "#E9E3DA", "quartz_pillar": "#E8E1D7", "chiseled_quartz_block": "#E8E1D7",
         "purpur_block": "#A97BA9", "purpur_pillar": "#A97BA9", "end_stone": "#DDE1A2",
