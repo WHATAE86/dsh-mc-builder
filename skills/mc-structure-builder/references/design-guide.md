@@ -200,53 +200,6 @@ for dx, dz in curves.disc_offsets(5):
 
 - E5 精美度审计 detail 必须写明：艺术构图（地标焦点/非对称/分区叙事/色彩节奏）与场地融合做法（顺应环形/弧线的建筑、台地/挡土墙/台阶/坡道/露台/花坛/绿化衔接、是否还存在孤立方盒平台或直愣愣的方形草坪平台）；同时满足第 13 节去方盒化与反机械重复要求。若仍然只是“一块块方盒摆在草坪上”，必须返工再打磨。
 
-## 15. 建筑合理性：真楼梯、门/入口比例、玩家尺度（C6/C7/C8/E8）
+## 15. 成品复核
 
-审美之外，**合理性能让所有 AI 的作品都不再“违和”**。完整规则、反例→正例对照、代码示例见 `references/architecture-rationality.md`，这里给出设计时必须记住的要点：
-
-### 15.1 楼梯：真楼梯 vs 实心假楼梯
-
-- **室内/通行楼梯一律用真楼梯方块**（bottom `*_stairs`），用 `shapes.staircase` 生成：主楼梯/公共楼梯净宽 **≥3 格**（塔内服务梯 ≥2，禁止 1 格宽），每级下方有阶梯状梯梁支撑、上方至少 **2 格可通行净空**（上层楼板在楼梯投影处开楼梯井），顶层有同层平台、底层有可站立地面。
-- **禁止**用完整方块逐列加高堆出“楼梯剪影”的实心楔形/斜坡（看似楼梯实际走不上去、挡光挡路）——C7 `stair_audit` 会报 `solid_wedge_stair`。实心阶梯只允许室外纪念台地/看台/屋顶装饰等非通行造型，并用 `allow_solid_wedges` 显式登记说明。
-- 每 8–10 级设休息平台/转向；开放侧建议加栏杆/扶手，高处临空必须；不要用实心墙把楼梯围死。
-- 设计时先想清楚：**玩家从入口走到楼梯起点，再一级级走到上层平台**——这就是 C6 `walkability_audit` 验证的路径。
-
-### 15.2 门与入口：比例协调、居中对齐、显眼、连续
-
-- **大拱门不能塞小门（含大拱窗/玻璃彩窗）**：拱门/开口/大拱窗宽 ≥ 门宽+2 或门比开口窄却明显更矮时（C8 `small_door_in_large_opening`），应做同宽大门（`shapes.grand_entrance(center=..., width=..., height=..., gate="doors"|"bars"|"open", frame_base=...)` 或 `shapes.double_door(count=开口宽度)`）、敞开拱门/门廊，或在拱上部加窗棂/拱心石/雕饰/彩窗。宽门占满开口宽度时，上方可留高气窗/拱心装饰。
-- **门必须居中**：门洞中心要与所在拱门/大开口/大拱窗中心对齐（偏差 ≤0.75 格，C8 `door_misaligned_with_opening`）；用 `shapes.grand_entrance(g, center=墙面几何中心, ...)` 一步居中生成，或先算好中心再放门。偶数宽门配整数中心、奇数宽配半整数中心。
-- **门要好看大气、门是可选的**：按“怎么好看怎么来”选择敞开拱门/门廊（无门，宽大入口优先）、铁栅/闸门、双开门、宽大自定义大门；门不是必须的，由你根据建筑用途与风格判断。**不要在同一门洞并排 ≥5 扇单格门**（像栅栏/柜门，C8 `door_row_overuse`）；`shapes.grand_entrance` 宽门默认 `gate="auto"` → open（无门），想要门明确传 `gate="doors"`（建议宽 2–3）或 `"bars"`。不要机械地到处塞 2 格小门，也不要机械排门。
-- **入口与走廊同宽**：门宽 ≥ 走廊宽-1；主走廊净宽 ≥3（推荐 4）、净高 ≥3；主入口 ≥2 格宽，公共建筑建议 ≥3 或做大门。不要 4 格宽走廊配 1 格小门（C8 `narrow_entrance`）。
-- **入口要显眼**：主入口放主立面中轴/主路尽头，门前有 ≥3 格直线可视空间、台阶/门廊/灯/旗帜；角落入口允许，但必须加灯（灯笼/火把/海晶灯等）、旗帜、招牌、台阶或门廊（C8 `hidden_entrance_unmarked`）。
-- 门必须 2 高、上下成对同 facing/hinge/open、下方有实体地板；双开门用 `shapes.double_door`。
-
-### 15.2.1 不允许悬空装饰（B5）
-
-- 任何非空气方块都必须与地面/主体连通：桌面摆件放在桌面上、吊灯用灯笼或 `chain` 连到天花板、壁挂物贴墙、地毯铺在楼板上；**禁止凭空漂浮的方块/地毯/蜡烛/家具**（`audit.attachment_audit` 会报 `floating_component`）。用户同意的浮空岛/浮空平台用 `allow_floating_boxes=[(x0,x1,y0,y1,z0,z1), ...]` 或 `allow_ungrounded_large=True` 显式声明。
-
-### 15.3 玩家尺度与通行
-
-- 玩家 1×1.8：站立需支撑上方 2 格可通行；门洞 ≥2 高；主走廊净高 ≥3、净宽 ≥3（推荐 4）；家具靠墙/成组，不堵门、楼梯口、走廊；楼梯口前后留 ≥2×2 空地。
-- 每层主要房间从室外主入口可达（C3 空气连通 + C6 玩家尺度可达，`unreached=0`）。
-
-### 15.3.1 确定性去方盒化硬指标（E9）
-
-自评容易“自我感觉良好”，所以每栋主要建筑必须登记并跑 `audit.building_audit(g, buildings)`：
-- `buildings = {"主殿": (x0,x1,y0,y1,z0,z1), ...}`，bbox 紧贴该建筑自身；`y0` 取建筑自己的地基/地板层，**不要把周围地形/广场/草坪包进 bbox**（否则 footprint 会变成整块矩形）；必要时传 `footprint_y=(lo,hi)` 指定只统计某个高度区间的平面。
-- 逐栋计算：footprint 取 bbox 内非空气柱最大连通分量再填洞（排除周边树木装饰）；`rect_ratio`、`corners`、`boxy`（`(rect_ratio≥0.90 且 corners≥3)` 或 `rect_ratio≥0.97`）；**核心体量 `boxy_core`**（形态学开运算剥离角塔/凸窗/小门廊后，核心仍为纯矩形 `(core_rect_ratio≥0.95 且 core_corners≥3)` 或 `core_rect_ratio≥0.985` → FAIL，所以“长方体主体+四角圆塔/凸窗”不算去方盒化，主体本身必须改成 L/U/T/十字/八角/切角/圆弧或带真实翼楼/半圆后殿）；`facade_depth`（20%–80% 高度带内四面墙**中段 60%** 的外缘坐标变化范围，`<2` 判 `flat_facade`）；**`flat_wall`**（每面墙在该高度带内最长连续同一外缘坐标 ≥40 格（`flat_wall_run`）→ 超长平直大墙面，正常 L/U 翼墙 18–26 格不误伤；必须沿墙每隔 4–6 格做 2–3 格进深的壁柱/扶壁/凸窗/门廊/阳台/窗框/退台打破平墙）；以及与其他主建筑的归一化 footprint IoU（`≥0.90` 判 `repetitive_building_shape` 克隆模板）。
-- 硬阈值：`main_buildings≥1`、`boxy_buildings=0`、`flat_facade_buildings=0`、`repetitive_pairs=0`。纯长方体/几乎占满外接矩形的建筑直接 FAIL；L/U/T/十字/八角/切角/圆弧/带真实凸出体量（凸窗、角塔、门廊、半圆后殿、翼楼）可通过。
-- 工具：`curves.l_shape_offsets / u_shape_offsets / t_shape_offsets / cross_offsets / octagon_offsets / rect_offsets` 生成平面偏移；`shapes.footprint_floor / footprint_walls` 生成地板与外墙；`shapes.gable_roof / hip_roof`、`curves.cylinder/cone_roof/dome/layered_dome` 生成多样屋顶；`shapes.bay_window` 凸窗、`shapes.stepped_terrace` 退台增加立面进深。
-
-### 15.3.2 建筑密度与数量（E10）：在允许范围内尽量做建筑
-
-只靠草坪、广场、树木和几栋大房子不算“场地饱满”。交付前必须跑 `audit.building_density_audit(g, buildings, allowed_mask=None)`：
-- 可建陆地默认取**有非空气方块的列**（浮岛/山地按实际占用列，不依赖单一 ground_y 高度；也可传 `allowed_mask` (X,Z) 只统计用户允许的可建范围，如圆环带）。
-- **建筑占地率** `built_ratio` = 登记建筑 footprint 并集 / 可建陆地面积，**目标 ≥0.30（推荐 ≥0.40）**。
-- **主建筑数量** `building_count ≥ min_buildings`：陆地 <4000 格最少 1 栋，否则 `max(3, round(land_area / 12000))`（约每 1.2 万格陆地至少 1 栋主建筑）。
-- 不达标就**在用户设想允许范围内继续增加真实建筑体量**——配楼、殿堂、学院、工坊、仓房、民居、塔楼、门楼、亭阁、天文台、图书馆、商店、码头仓等，并让每栋形态不同（同时通过 E9）；不要只用空草坪/大广场/树林占满剩余土地；不得修改用户结构设想。
-
-### 15.4 审美量化（E8）与透视自查
-
-- 不同 AI 审美不一，用统一 **10 维评分表**（`audit.aesthetic_rubric(g, scores, evidence, building_report=geo)`）：`silhouette / massing / facade_depth / roof_artistry / material_color / window_rhythm / interior_richness / site_integration / circulation_clarity / originality_detail`，每项 1–5 分并写**具体证据**（方块/函数/位置/数量/改进前后），**单项 ≥3、均分 ≥4.0**；必须传入 E9 的 `building_report` 做**客观交叉核对**（boxy/flat/repetitive 不为 0 时 E8 不通过，且自评高分与客观矛盾会被判不一致）；闸门 G7 核对分数/证据/objective，G8 核对 E9 数据。
-- **两轮迭代法**：第一轮把 B5/C6/C7/C8 与 E9 硬指标修到 0；第二轮看 E8 最低的 2 项做具体改造（曲线体量/屋顶/立面线脚/材质配色/室内陈设/场地融合），重跑全链并更新 E8 证据与 building_report。
-- **透视预览**：用 `render.render_perspective(g, out, eye=..., target=..., width=640, height=400)` 渲染至少 3 张入口/楼梯/大厅（或走廊）的玩家视角近似图，用 `read_image` 亲自看：楼梯是不是真台阶、净空够不够、门/拱比例、入口显眼度、走廊连续性、室内空旷/拥挤；发现问题立即返工。
+0.8 按 `quick.md` 登记真实主体、入口、各层脚点与镜头，脚本统一从文件重算。先看整体和入口，再确认楼梯、转弯、房间用途。按场景修正最差的两处，不以装饰计数或自评代替。

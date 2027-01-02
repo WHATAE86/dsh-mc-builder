@@ -50,6 +50,9 @@ HEX = {
 def _extend_hex() -> None:
     """Approximate colours for the wider block vocabulary (shapes, fluids, plants, lights)."""
     setdefault = HEX.setdefault
+    HEX.update(allium="#b48ade", azure_bluet="#e4e8db", flowering_azalea_leaves="#748d46",
+               honeycomb_block="#edac35", polished_diorite="#c4c5c4", potted_crimson_fungus="#a24249",
+               potted_fern="#5b823e", white_candle="#fadf9e")
     # 16 dye colours shared by concrete / wool / terracotta / stained glass / carpet / glazed terracotta
     dye = {
         "white": "#E9ECEC", "orange": "#F07613", "magenta": "#BD44B3", "light_blue": "#3AAFD9",
@@ -363,10 +366,163 @@ def render_all(grid, outdir: str, prefix: str = "", *, colors: dict | None = Non
     return out
 
 
+def contact_sheet(paths, out, *, width=960):
+    """Fit ordered previews into two compact rows; never crop or enlarge a source."""
+    if Image is None:
+        raise RuntimeError("Pillow is required for rendering: pip install pillow")
+    paths = list(paths)
+    if not 4 <= len(paths) <= 8:
+        raise ValueError("expected 4 to 8 previews")
+    if os.path.exists(out) and any(os.path.samefile(p, out) for p in paths):
+        raise ValueError("output must not overwrite a source preview")
+    gap = max(1, width // 120)
+    cols = (len(paths) + 1) // 2
+    if width < cols + gap * (cols + 1):
+        raise ValueError("width too small for previews")
+    rows = []
+    for group in (paths[:cols], paths[cols:]):
+        cell = (width - gap * (len(group) + 1)) // len(group)
+        tiles = []
+        for path in group:
+            with Image.open(path) as src:
+                src.thumbnail((cell, cell), Image.LANCZOS)
+                tiles.append(src.convert("RGBA"))
+        h = max(tile.height for tile in tiles)
+        row = Image.new("RGB", (width, h), "#202831")
+        for i, tile in enumerate(tiles):
+            x = gap + i * (cell + gap) + (cell - tile.width) // 2
+            row.paste(tile, (x, (h - tile.height) // 2), tile)
+        rows.append(row)
+    sheet = Image.new("RGB", (width, sum(r.height for r in rows) + gap * 3), "#202831")
+    sheet.paste(rows[0], (0, gap))
+    sheet.paste(rows[1], (0, rows[0].height + 2 * gap))
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    sheet.save(out, format="PNG")
+    return out
+
+
+def _boxes(state):
+    """Local xyz bounds for non-cubes. A stair's facing points uphill."""
+    base, props = parse_state(state)
+    name = base.split(":", 1)[-1]
+    compass = ("north", "east", "south", "west")
+    facing = props.get("facing", "north")
+    direction = compass.index(facing) if facing in compass else 0
+
+    def side(d, thickness, low=0, high=1):
+        lo, hi = [0, low, 0], [1, high, 1]
+        axis = 0 if d % 2 else 2
+        if d % 4 in (1, 2):
+            lo[axis] = 1 - thickness
+        else:
+            hi[axis] = thickness
+        return lo, hi
+
+    if name.endswith("_stairs"):
+        top = props.get("half") == "top"
+        y = 0.5 if top else 0
+        step = side(direction, 0.5, 0.5 - y, 1 - y)
+        boxes = [([0, y, 0], [1, y + 0.5, 1]), step]
+        shape = props.get("shape", "straight")
+        if shape != "straight":
+            turn = side(direction + (1 if shape.endswith("right") else -1), 0.5, 0.5 - y, 1 - y)
+            if shape.startswith("inner"):
+                boxes.append(turn)
+            elif shape.startswith("outer"):
+                boxes[-1] = np.maximum(step[0], turn[0]), np.minimum(step[1], turn[1])
+        return boxes
+    if name.endswith("_slab") and props.get("type") != "double":
+        y = 0.5 if props.get("type") == "top" else 0
+        return [([0, y, 0], [1, y + 0.5, 1])]
+    if name.endswith(("_door", "_trapdoor")):
+        opened = props.get("open") == "true"
+        if name.endswith("_trapdoor") and not opened:
+            y = 13/16 if props.get("half") == "top" else 0
+            return [([0, y, 0], [1, y + 3/16, 1])]
+        if opened and name.endswith("_door"):
+            return [side(direction + (1 if props.get("hinge") == "right" else -1), 3/16)]
+        return [side(direction + 2, 3/16)]
+    if name.endswith(("_carpet", "_pressure_plate")):
+        return [([0, 0, 0], [1, 1/16, 1])]
+    if name in ("lantern", "soul_lantern"):
+        y = 6/16 if props.get("hanging") == "true" else 0
+        return [([5/16, y, 5/16], [11/16, y + 10/16, 11/16])]
+    if name.endswith('_fence'):
+        rails = [([.375,0,.375],[.625,1,.625])]
+        for i,d in enumerate(compass):
+            if props.get(d) == 'true':
+                for y in (.375,.75):
+                    lo,hi = side(i,.5,y,y+.1875)
+                    lo[i%2*2],hi[i%2*2] = .4375,.5625
+                    rails.append((lo,hi))
+        return rails
+    if name == 'candle' or name.endswith('_candle'):
+        return [([.39,0,.39],[.61,.46,.61])]
+    if name.startswith('potted_') or name == 'flower_pot':
+        return [([.29,0,.29],[.71,.4,.71])]
+    if name.endswith("_pane") or name == "iron_bars":
+        lo, hi = [7/16, 0, 7/16], [9/16, 1, 9/16]
+        links = [props.get(d) == "true" for d in compass]
+        return [([0 if links[3] else lo[0], 0, lo[2]], [1 if links[1] else hi[0], 1, hi[2]]),
+                ([lo[0], 0, 0 if links[0] else lo[2]], [hi[0], 1, 1 if links[2] else hi[2]])]
+    return []  # fast path for full blocks
+
+
+def _trace(blocks, rgb, opacity, shapes, eye, rays, max_dist, sky):
+    """Clip rays to the grid, traverse cells by DDA, composite each hit once."""
+    size = np.array((blocks.shape[1], blocks.shape[0], blocks.shape[2]))
+    inv = 1.0 / np.where(rays == 0, 1e-30, rays)
+    a, b = -eye * inv, (size - eye) * inv
+    near = np.minimum(a, b)
+    start = np.maximum(near.max(axis=1), 0.05)
+    end = np.minimum(np.maximum(a, b).min(axis=1), max_dist)
+    active = np.flatnonzero(start < end)
+    face = near.argmax(axis=1)[active]
+    cell = np.floor(eye + rays[active] * (start[active, None] + 1e-9)).astype(np.int32)
+    cell = np.clip(cell, 0, size - 1)
+    delta = np.where(inv > 0, 1, -1).astype(np.int32)
+    remain = np.ones(len(rays))
+    result = np.zeros_like(sky)
+    # Recompute crossings from integer coordinates to avoid drift along parallel edges.
+    while active.size:
+        ids = blocks[cell[:, 1], cell[:, 0], cell[:, 2]]
+        occupied = np.flatnonzero(ids)
+        if occupied.size:
+            partial = occupied[shapes[ids[occupied]].astype(bool)]
+            for state in np.unique(ids[partial]):
+                k = partial[ids[partial] == state]
+                idx = active[k]
+                origin = eye - cell[k]
+                best = np.full(len(k), np.inf)
+                for lo, hi in shapes[state]:
+                    a, b = (lo - origin) * inv[idx], (hi - origin) * inv[idx]
+                    entry = np.minimum(a, b)
+                    t = np.maximum(entry.max(axis=1), 0.05)
+                    hit = (t < best) & (t < end[idx]) & (t < np.maximum(a, b).min(axis=1))
+                    best[hit] = t[hit]
+                    face[k[hit]] = entry[hit].argmax(axis=1)
+                ids[k[np.isinf(best)]] = 0
+            k = occupied[ids[occupied] != 0]
+            idx, material, axis = active[k], ids[k], face[k]
+            shade = np.where(axis == 1, np.where(rays[idx, 1] < 0, 1.0, 0.62),
+                             np.where(axis == 0, 0.78, 0.89))
+            weight = remain[idx] * opacity[material]
+            result[idx] += rgb[material] * (weight * shade)[:, None]
+            remain[idx] -= weight
+        sign = delta[active]
+        cross = (cell + (sign > 0) - eye) * inv[active]
+        exit_t = cross.min(axis=1)
+        keep = np.flatnonzero((remain[active] > 0.02) & (exit_t < end[active]))
+        face = cross[keep].argmin(axis=1)
+        cell = cell[keep] + sign[keep] * (cross[keep] == exit_t[keep, None])
+        active = active[keep]
+    return result + sky * remain[:, None]
+
+
 def render_perspective(grid, out, *, eye, target, fov: float = 70.0, width: int = 720,
                        height: int = 460, colors: dict | None = None, max_dist: float = 70.0,
                        step: float = 0.18) -> str:
-    """First-person-like perspective preview by voxel ray marching (approximate colours).
+    """First-person preview by exact voxel traversal (step retained for compatibility).
 
     eye / target are world coordinates in block units: block (x,y,z) spans
     [x,x+1) x [y,y+1) x [z,z+1); e.g. eye=(16.5, 6.5, 2.5) stands on the ground
@@ -378,7 +534,8 @@ def render_perspective(grid, out, *, eye, target, fov: float = 70.0, width: int 
     import math
     rgb = palette_colors(grid.palette, colors)
     blocks = grid.blocks
-    Y, X, Z = blocks.shape
+    if width <= 0 or height <= 0 or not 0 < fov < 180 or step <= 0:
+        raise ValueError("positive dimensions and step, and 0 < fov < 180 required")
     eye = np.asarray(eye, dtype=np.float64)
     target = np.asarray(target, dtype=np.float64)
     fwd = target - eye
@@ -396,25 +553,16 @@ def render_perspective(grid, out, *, eye, target, fov: float = 70.0, width: int 
     up2 = np.cross(fwd, right)
     aspect = width / float(height)
     th = math.tan(math.radians(fov) / 2.0)
-    ys, xs = np.mgrid[0:height, 0:width]
-    u = (xs + 0.5) / width * 2.0 - 1.0
-    v = 1.0 - (ys + 0.5) / height * 2.0
-    dirs = (fwd[None, None, :] + right[None, None, :] * (u * aspect * th)[..., None]
-            + up2[None, None, :] * (v * th)[..., None])
-    dirs /= np.linalg.norm(dirs, axis=-1, keepdims=True)
-    dirs = dirs.reshape(-1, 3)
-    npx = width * height
     # sky gradient background
     tgrad = np.linspace(0.0, 1.0, height, dtype=np.float64)[:, None]
     top = np.array([0.55, 0.72, 0.95])
     bottom = np.array([0.93, 0.94, 0.96])
     bg = top[None, :] * (1 - tgrad) + bottom[None, :] * tgrad
-    bg = np.repeat(bg[:, None, :], width, axis=1).reshape(-1, 3)
-    img = bg.copy()
-    trans = np.ones(npx, dtype=np.float64)
     # per-palette transparency
+    shapes = np.empty(len(grid.palette), dtype=object)
     alpha_pal = np.ones(len(grid.palette), dtype=np.float64)
     for i, st in enumerate(grid.palette):
+        shapes[i] = _boxes(st)
         nm = _base_name(st)
         if nm in ("air", "cave_air", "void_air"):
             alpha_pal[i] = 0.0
@@ -428,45 +576,28 @@ def render_perspective(grid, out, *, eye, target, fov: float = 70.0, width: int 
             alpha_pal[i] = 0.65
         elif nm in ("lantern", "torch", "wall_torch", "sea_lantern", "glowstone", "shroomlight"):
             alpha_pal[i] = 0.9
-    active = np.arange(npx)
-    t = 0.05
-    while t < max_dist and active.size:
-        pos = eye[None, :] + dirs[active] * t
-        ix = np.floor(pos[:, 0]).astype(np.int64)
-        iy = np.floor(pos[:, 1]).astype(np.int64)
-        iz = np.floor(pos[:, 2]).astype(np.int64)
-        inside = (ix >= 0) & (ix < X) & (iy >= 0) & (iy < Y) & (iz >= 0) & (iz < Z)
-        keep_mask = np.ones(active.size, dtype=bool)
-        if inside.any():
-            loc = np.flatnonzero(inside)
-            gi = active[loc]
-            idx = blocks[iy[loc], ix[loc], iz[loc]]
-            hit = idx != 0
-            if hit.any():
-                hloc = loc[hit]
-                hg = gi[hit]
-                hidx = idx[hit]
-                col = rgb[hidx]
-                d = dirs[hg]
-                # face shading: which cell face did the ray enter through?
-                hp = pos[loc][hit]
-                fx = np.where(d[:, 0] > 0, hp[:, 0] - ix[loc][hit], ix[loc][hit] + 1.0 - hp[:, 0])
-                fy = np.where(d[:, 1] > 0, hp[:, 1] - iy[loc][hit], iy[loc][hit] + 1.0 - hp[:, 1])
-                fz = np.where(d[:, 2] > 0, hp[:, 2] - iz[loc][hit], iz[loc][hit] + 1.0 - hp[:, 2])
-                face_ax = np.argmin(np.stack([fx, fy, fz], axis=1), axis=1)
-                shade = np.where(face_ax == 1, np.where(d[:, 1] < 0, 1.0, 0.62),
-                                 np.where(face_ax == 0, 0.80, 0.88))
-                col = col * shade[:, None]
-                a = alpha_pal[hidx] * trans[hg]
-                img[hg] = img[hg] * (1.0 - a[:, None]) + col * a[:, None]
-                trans[hg] *= (1.0 - alpha_pal[hidx])
-                # deactivate fully opaque or almost transparent
-                dead = trans[hg] < 0.06
-                if dead.any():
-                    # remove from keep_mask by mapping back to active positions
-                    drop_positions = hloc[dead]
-                    keep_mask[drop_positions] = False
-        if not keep_mask.all():
-            active = active[keep_mask]
-        t += step
-    return _save(img.reshape(height, width, 3), out, width, height)
+
+    def sample(indices, dx=0, dy=0):
+        row, col = np.divmod(indices, width)
+        u = ((col + 0.5 + dx) * (2 / width) - 1) * aspect * th
+        v = (1 - (row + 0.5 + dy) * (2 / height)) * th
+        rays = fwd + right * u[:, None] + up2 * v[:, None]
+        rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+        return _trace(blocks, rgb, alpha_pal, shapes, eye, rays, max_dist, bg[row])
+
+    # Bound temporary ray storage, then supersample only visible discontinuities.
+    batch = 32768
+    img = np.empty((width * height, 3), dtype=np.float32)
+    for i in range(0, len(img), batch):
+        img[i:i + batch] = sample(np.arange(i, min(i + batch, len(img))))
+    view = img.reshape(height, width, 3)
+    edge = np.zeros((height, width), dtype=bool)
+    for axis in (0, 1):
+        jump = np.abs(np.diff(view, axis=axis)).max(axis=2) > 0.04
+        edge.swapaxes(0, axis)[:-1] |= jump.swapaxes(0, axis)
+        edge.swapaxes(0, axis)[1:] |= jump.swapaxes(0, axis)
+    pixels = np.flatnonzero(edge)
+    for i in range(0, len(pixels), batch):
+        p = pixels[i:i + batch]
+        img[p] = sum(sample(p, dx, dy) for dx in (-0.25, 0.25) for dy in (-0.25, 0.25)) / 4
+    return _save(view, out, width, height)

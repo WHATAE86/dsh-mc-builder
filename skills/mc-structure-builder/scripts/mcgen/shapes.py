@@ -90,8 +90,10 @@ def door_state(base: str, facing: str, *, half: str = "lower", hinge: str = "lef
     if hinge not in ("left", "right"):
         raise ValueError("hinge must be left/right")
     b = _with_suffix(base, "_door")
+    # Java doors, unlike trapdoors, have no waterlogged property.
+    extra = "" if b.startswith("minecraft:") else f",waterlogged={_bool(waterlogged)}"
     return (f"{b}[facing={facing},half={half},hinge={hinge},open={_bool(open)},"
-            f"powered={_bool(powered)},waterlogged={_bool(waterlogged)}]")
+            f"powered={_bool(powered)}{extra}]")
 
 
 def trapdoor_state(base: str, facing: str = "north", *, half: str = "top", open: bool = False,
@@ -191,7 +193,7 @@ def stair_flight(g, x: int, y: int, z: int, toward: str, steps: int, base: str, 
 def door(g, x: int, y: int, z: int, base: str, facing: str, *, hinge: str = "left",
          open: bool = False, powered: bool = False, waterlogged: bool = False) -> str:
     """Place a full two-block door: lower part at y, upper part at y+1 with identical
-    facing/hinge/open/powered/waterlogged. Returns the lower state."""
+    facing/hinge/open/powered. Vanilla doors ignore waterlogged. Returns the lower state."""
     _check_in(g, x, y, z, "door lower")
     _check_in(g, x, y + 1, z, "door upper")
     low = door_state(base, facing, half="lower", hinge=hinge, open=open, powered=powered, waterlogged=waterlogged)
@@ -229,15 +231,16 @@ TALL_PLANTS = {"sunflower", "lilac", "rose_bush", "peony", "tall_grass", "large_
 
 
 def tall_plant(g, x: int, y: int, z: int, base: str, *, waterlogged: bool = False) -> str:
-    """Place a two-block-tall plant: lower at y, upper at y+1."""
+    """Place a two-block-tall plant. Vanilla tall flowers ignore waterlogged."""
     b = _ns(base)
     name = b.rsplit(":", 1)[-1]
     if name not in TALL_PLANTS:
         raise ValueError(f"not a known two-block plant: {name}; known: {sorted(TALL_PLANTS)}")
     _check_in(g, x, y, z, "plant lower")
     _check_in(g, x, y + 1, z, "plant upper")
-    g.put(x, y, z, f"{b}[half=lower,waterlogged={_bool(waterlogged)}]")
-    g.put(x, y + 1, z, f"{b}[half=upper,waterlogged={_bool(waterlogged)}]")
+    extra = "" if b.startswith("minecraft:") else f",waterlogged={_bool(waterlogged)}"
+    g.put(x, y, z, f"{b}[half=lower{extra}]")
+    g.put(x, y + 1, z, f"{b}[half=upper{extra}]")
     return b
 
 
@@ -258,6 +261,20 @@ def pillar(g, x: int, z: int, y0: int, y1: int, base: str, *, waterlogged: bool 
 
 
 # --------------------------------------------------------------------------- architecture helpers
+def _landing_block(base: str) -> str:
+    """Convert a stair prefix or stair ID to its full-block counterpart."""
+    namespace, name = _ns(base).removesuffix("_stairs").split(":", 1)
+    if namespace == "minecraft":
+        if name in {"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove",
+                    "cherry", "pale_oak", "bamboo", "crimson", "warped"}:
+            name += "_planks"
+        elif name == "brick" or name.endswith(("_brick", "_tile")):
+            name += "s"
+        elif name in {"quartz", "purpur"}:
+            name += "_block"
+    return f"{namespace}:{name}"
+
+
 def staircase(g, x: int, y: int, z: int, toward: str, steps: int, width: int, base: str, *,
               across: str | None = None, landing_depth: int = 2, landing_base: str | None = None,
               support: str | None = None, railings: bool = False, railing_base: str = "oak_fence",
@@ -271,8 +288,9 @@ def staircase(g, x: int, y: int, z: int, toward: str, steps: int, width: int, ba
       step above the first (a stepped stringer, NOT a solid wedge wall under the whole
       flight); the lowest step relies on the existing floor at y-1;
     - `landing_depth` (>0): full-block landing at the top stair's y level, extending
-      `landing_depth` cells forward and `width` cells across (so top step -> landing is 0.5);
-    - `railings=True`: fence/wall/glass-pane style railing at y+1 on both open sides;
+      `landing_depth` cells forward and `width` cells across. Material priority:
+      landing_base, support, then the full block matching base (e.g. oak -> oak_planks);
+    - `railings=True`: add a supported rail at y+1 one cell outside each edge;
     - `clear_headroom=True`: clears the 2 cells above every stair/landing so a 1.8-tall
       player can actually walk up (use False only when you have already carved the well).
     Returns {"stairs": [...], "landing": [...], "railings": [...]}.
@@ -289,59 +307,57 @@ def staircase(g, x: int, y: int, z: int, toward: str, steps: int, width: int, ba
     ax, az = (1, 0) if across == "x" else (0, 1)
     state = stair_state(base, toward, half="bottom", shape="straight", waterlogged=waterlogged)
     stairs_cells, landing_cells, rail_cells = [], [], []
-    for i in range(steps):
-        sx, sy, sz = x + dx * i, y + i, z + dz * i
+    lb = landing_base or support or _landing_block(base)
+    for i in range(steps + max(0, landing_depth or 0)):
+        on_flight = i < steps
+        sx, sy, sz = x + dx * i, y + min(i, steps - 1), z + dz * i
+        cells = stairs_cells if on_flight else landing_cells
         for j in range(width):
-            px, py, pz = sx + ax * j, sy, sz + az * j
-            g.put(px, py, pz, state)
-            stairs_cells.append((px, py, pz))
-            if support and i > 0:
+            px, pz = sx + ax * j, sz + az * j
+            g.put(px, sy, pz, state if on_flight else lb)
+            cells.append((px, sy, pz))
+            if support and on_flight and i > 0:
                 g.put(px, sy - 1, pz, support)
             if clear_headroom:
                 for cy in (sy + 1, sy + 2):
                     g.put(px, cy, pz, "minecraft:air", skip_out_of_bounds=True)
-            if railings:
-                for side in (-1, width):
-                    rx, rz = px + ax * side, pz + az * side
-                    g.put(rx, sy + 1, rz, railing_base, skip_out_of_bounds=True)
+        if railings:
+            for side in (-1, width):
+                rx, rz = sx + ax * side, sz + az * side
+                if g.in_bounds(rx, sy + 1, rz):
+                    if g.get(rx, sy, rz) == "minecraft:air":
+                        g.put(rx, sy, rz, support or lb)
+                    g.put(rx, sy + 1, rz, railing_base)
                     rail_cells.append((rx, sy + 1, rz))
-    top_y = y + steps - 1
-    top_x, top_z = x + dx * (steps - 1), z + dz * (steps - 1)
-    if landing_depth and landing_depth > 0:
-        lb = landing_base or support or base
-        for d in range(1, landing_depth + 1):
-            lx, lz = top_x + dx * d, top_z + dz * d
-            for j in range(width):
-                px, pz = lx + ax * j, lz + az * j
-                g.put(px, top_y, pz, lb)
-                landing_cells.append((px, top_y, pz))
-                if clear_headroom:
-                    for cy in (top_y + 1, top_y + 2):
-                        g.put(px, cy, pz, "minecraft:air", skip_out_of_bounds=True)
-                if railings:
-                    for side in (-1, width):
-                        rx, rz = px + ax * side, pz + az * side
-                        g.put(rx, top_y + 1, rz, railing_base, skip_out_of_bounds=True)
-                        rail_cells.append((rx, top_y + 1, rz))
     return {"stairs": stairs_cells, "landing": landing_cells, "railings": rail_cells}
 
 
-def double_door(g, x: int, y: int, z: int, base: str, facing: str, *, axis: str = "x",
+def _door_axis(facing: str, count: int) -> str:
+    if not 1 <= count <= 4:
+        raise ValueError("use 1–4 door panels; for wider entrances use gate='open' or 'bars'")
+    dx, _ = _check_dir(facing)
+    return "z" if dx else "x"
+
+
+def double_door(g, x: int, y: int, z: int, base: str, facing: str, *, axis: str | None = None,
                 count: int = 2, open: bool = False, powered: bool = False) -> list[str]:
-    """Place a row of `count` doors (default 2 = grand double door) side by side.
+    """Place 1–4 door panels (default 2 = grand double door) side by side.
 
     axis='x': doors at (x+i, y..y+1, z); axis='z': doors at (x, y..y+1, z+i).
     The wall opening must already be cleared to at least count x 2 cells.
-    Hinges alternate left/right so a 2-wide pair reads as a proper double door.
+    By default the axis is perpendicular to facing; paired hinges sit at the outer edges.
     Returns the lower states.
     """
-    if count < 1:
-        raise ValueError("count must be >= 1")
-    if axis not in ("x", "z"):
-        raise ValueError("axis must be x or z")
+    expected_axis = _door_axis(facing, count)
+    if axis is None:
+        axis = expected_axis
+    if axis not in ("x", "z") or (count > 1 and axis != expected_axis):
+        raise ValueError("door axis must be x or z and perpendicular to facing")
+    # Looking south or west, increasing the wall coordinate goes to the player's left.
+    hinges = ("right", "left") if count > 1 and facing in ("south", "west") else ("left", "right")
     states = []
     for i in range(count):
-        hinge = "left" if i % 2 == 0 else "right"
+        hinge = hinges[i % 2]
         dx, dz = (i, 0) if axis == "x" else (0, i)
         states.append(door(g, x + dx, y, z + dz, base, facing, hinge=hinge, open=open, powered=powered))
     return states
@@ -379,7 +395,7 @@ def archway(g, x0: int, y0: int, z0: int, width: int, height: int, *, axis: str 
 
 
 def grand_entrance(g, center: float, y0: int, wall_coord: int, width: int, height: int, *,
-                   axis: str = "x", facing: str = "south", style: str = "round",
+                   axis: str = "x", facing: str | None = None, style: str = "round",
                    gate: str = "auto", door_base: str = "dark_oak", gate_base: str = "iron_bars",
                    frame_base: str | None = None, depth: int = 1, door_height: int = 2,
                    open_doors: bool = False) -> dict:
@@ -388,13 +404,12 @@ def grand_entrance(g, center: float, y0: int, wall_coord: int, width: int, heigh
     `center` is the geometric centre along the wall axis in block coordinates (block i spans
     [i, i+1)); for even widths pass an integer centre (e.g. 16.0), for odd widths a half-integer
     (e.g. 16.5). For axis='x' the wall runs along x at z=wall_coord; for axis='z' it runs along
-    z at x=wall_coord.
+    z at x=wall_coord. Default door facing is south on x walls and east on z walls.
     `gate`:
-      * "doors": place `width` door panels filling the opening width (2-high; recommended for
-        width 2-4, e.g. 2 = classic double door, 4 = wide four-panel gate);
+      * "doors": place 1–4 door panels filling the opening width (2-high);
       * "bars" / "portcullis": fill the lower `door_height` rows with gate_base (iron bars etc.);
       * "open": leave the arch as an open passage / porch;
-      * "auto" (default): doors when width <= 4, otherwise open.
+      * "auto" (default): doors when width <= 2, otherwise open.
     `frame_base`: optional block (e.g. "stone_bricks") for two side pilasters and a lintel
     around the opening.
     Returns {"opening": [...], "doors": [...], "frame": [...], "start": int}.
@@ -405,24 +420,23 @@ def grand_entrance(g, center: float, y0: int, wall_coord: int, width: int, heigh
         raise ValueError("gate must be auto/doors/open/bars/portcullis")
     if width < 1 or height < 2:
         raise ValueError("width >= 1 and height >= 2 required")
+    mode = gate
+    if mode == "auto":
+        mode = "doors" if width <= 2 else "open"
+    if mode == "doors":
+        if facing is None:
+            facing = "south" if axis == "x" else "east"
+        if _door_axis(facing, width) != axis:
+            raise ValueError("door facing must be perpendicular to the wall axis")
     start = int(round(center - width / 2.0))
     if axis == "x":
         opening = archway(g, start, y0, wall_coord, width, height, axis="x", depth=depth, style=style, fill=None)
     else:
         opening = archway(g, wall_coord, y0, start, width, height, axis="z", depth=depth, style=style, fill=None)
-    mode = gate
-    if mode == "auto":
-        # Doors are an artistic choice, not a requirement: only small openings default to doors;
-        # wide grand portals default to an open archway/porch (use gate="doors"/"bars" explicitly
-        # if you really want a gate). Avoid a row of 5+ single doors — it reads like a fence.
-        mode = "doors" if width <= 2 else "open"
     doors_cells = []
     if mode == "doors":
-        if axis == "x":
-            states = double_door(g, start, y0, wall_coord, door_base, facing, axis="x", count=width, open=open_doors)
-        else:
-            states = double_door(g, wall_coord, y0, start, door_base, facing, axis="z", count=width, open=open_doors)
-        doors_cells = [s for s in states]
+        x, z = (start, wall_coord) if axis == "x" else (wall_coord, start)
+        doors_cells = double_door(g, x, y0, z, door_base, facing, axis=axis, count=width, open=open_doors)
     elif mode in ("bars", "portcullis"):
         gh = min(int(door_height), height)
         for dy in range(gh):

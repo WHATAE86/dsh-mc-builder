@@ -275,8 +275,7 @@ def octagon_offsets(width: int, depth: int, cut: int) -> list[tuple[int, int]]:
     out = []
     for dz in range(depth):
         for dx in range(width):
-            if (dx < cut and dz < cut) or (dx >= width - cut and dz < cut) or \
-                    (dx < cut and dz >= depth - cut) or (dx >= width - cut and dz >= depth - cut):
+            if min(dx, width - 1 - dx) + min(dz, depth - 1 - dz) < cut:
                 continue
             out.append((dx, dz))
     return out

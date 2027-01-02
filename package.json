@@ -1,10 +1,10 @@
 {
   "name": "@local/dsh-mc-builder",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
-  "description": "「建筑生成」模式：开场先问清风格与 X/Y/Z 尺寸，再通过代码生成 Minecraft 结构文件（.litematic）；独立 Agent 预设 + 多风格内置技能 + 严格审查闸门。",
+  "description": "建筑生成：确认 Minecraft 版本和设计，复用造型构件，按成品复核通行与建筑布局，交付完整投影及分区。",
   "exports": {
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",

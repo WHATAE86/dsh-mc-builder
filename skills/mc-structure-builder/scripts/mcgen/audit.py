@@ -313,6 +313,8 @@ def orientation_audit(grid, allow=()) -> dict:
         if idx == 0:
             continue
         name = base.rsplit(":", 1)[-1]
+        if name not in _TALL_PLANTS and not name.endswith(("_door", "_stairs", "_bed")):
+            continue
         coords = np.argwhere(grid.blocks == idx)
         if base.endswith("_door"):
             if "facing" not in props or "half" not in props or "hinge" not in props:
@@ -536,9 +538,12 @@ def _classify_state(state: str):
     if name == "lava":
         return False, 0.0, False, False, False
     if name.endswith("_door"):
-        return True, 0.0, False, True, False
+        unlocked = name != "iron_door" or props.get("open") == "true"
+        return unlocked, 0.0, False, True, False
     if name.endswith("_trapdoor"):
-        return True, 0.0, False, False, False
+        return props.get("open") == "true", 0.0, False, False, False
+    if name in ("chain", "iron_chain", "lantern", "soul_lantern", "lightning_rod", "end_rod", "bell", "flower_pot", "candle") or name.endswith(("_candle", "_head", "_skull")):
+        return False, 0.0, False, False, False
     if name.endswith("_fence_gate"):
         return str(props.get("open", "false")).lower() == "true", 0.0, False, False, False
     if name.endswith("_stairs"):
@@ -578,7 +583,7 @@ def _grid_profiles(grid) -> dict:
 
 def passable_mask(grid) -> np.ndarray:
     """Boolean mask of cells a player body can occupy (air, doors, open gates, plants...)."""
-    return _grid_profiles(grid)["passable"]
+    return np.array([_classify_state(p)[0] for p in grid.palette], dtype=bool)[grid.blocks]
 
 
 def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float = 3.0,
@@ -598,16 +603,13 @@ def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float
     """
     from collections import deque
 
-    prof = _grid_profiles(grid)
-    passable = prof["passable"]
-    sup_h = prof["support_h"]
-    support = sup_h > 0
+    passable = passable_mask(grid)
+    heights = np.array([_classify_state(p)[1] for p in grid.palette], dtype=np.float32)
+    support = (heights > 0)[grid.blocks]
     Y, X, Z = grid.blocks.shape
-    clear1 = np.ones_like(passable)
-    clear1[:-1] = passable[1:]
-    clear2 = np.ones_like(passable)
-    clear2[:-2] = passable[2:]
-    node = support & clear1 & clear2
+    node = support
+    node[:-1] &= passable[1:]
+    node[:-2] &= passable[2:]
     if region is not None:
         x0, x1, y0, y1, z0, z1 = (int(v) for v in region)
         m = np.zeros_like(node)
@@ -618,9 +620,9 @@ def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float
 
     def feet_to_node(x, y, z):
         x, y, z = int(x), int(y), int(z)
-        for sy in (y, y - 1):
-            if 0 <= sy < Y and 0 <= x < X and 0 <= z < Z and node[sy, x, z]:
-                return (x, sy, z)
+        sy = y - 1  # exact feet position; do not silently stand ON an obstruction
+        if 0 <= sy < Y and 0 <= x < X and 0 <= z < Z and node[sy, x, z]:
+            return (x, sy, z)
         return None
 
     seeds_used = 0
@@ -633,9 +635,9 @@ def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float
     dirs = ((1, 0), (-1, 0), (0, 1), (0, -1))
     while dq:
         x, sy, z = dq.popleft()
-        s0 = sy + float(sup_h[sy, x, z])
-        lo = max(0, sy - 3)
-        hi = min(Y - 1, sy + 1)
+        s0 = sy + float(heights[grid.blocks[sy, x, z]])
+        lo = max(0, sy - int(max_drop + .5))
+        hi = min(Y - 1, sy + int(max_step + .5))
         for dx, dz in dirs:
             nx, nz = x + dx, z + dz
             if not (0 <= nx < X and 0 <= nz < Z):
@@ -643,7 +645,12 @@ def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float
             for ny in range(lo, hi + 1):
                 if not node[ny, nx, nz] or visited[ny, nx, nz]:
                     continue
-                diff = (ny + float(sup_h[ny, nx, nz])) - s0
+                diff = (ny + float(heights[grid.blocks[ny, nx, nz]])) - s0
+                # Headroom has to exist through the transition, not only at both ends.
+                if ny > sy and not passable[sy+3:ny+3, x, z].all():
+                    continue
+                if sy > ny and not passable[ny+3:sy+3, nx, nz].all():
+                    continue
                 if -max_drop - 1e-6 <= diff <= max_step + 1e-6:
                     visited[ny, nx, nz] = True
                     dq.append((nx, ny, nz))
@@ -667,7 +674,7 @@ def walkability_audit(grid, seeds, targets=None, *, region=None, max_drop: float
         "reached_targets": reached_targets,
         "unreached": len(targets) - reached_targets,
         "samples": samples,
-        "model": "player 1x1.8; step<=0.5; jump<=1.0; drop<=3; doors openable; stairs/slabs 0.5 support",
+        "model": f"two-cell clearance; rise<={max_step}; drop<={max_drop}; closed iron doors block; approximate stairs/slabs",
     }
 
 
@@ -738,14 +745,14 @@ def attachment_audit(grid, allow_floating_boxes=(), min_floating_size: int = 32,
             x0, x1 = int(sl[1].start), int(sl[1].stop - 1)
             z0, z1 = int(sl[2].start), int(sl[2].stop - 1)
             sub = labels[sl] == cid
-            idx = np.argwhere(sub)[0]
+            idx = np.unravel_index(sub.argmax(), sub.shape)
             sample = (x0 + int(idx[1]), y0 + int(idx[0]), z0 + int(idx[2]))
             comps.append((size, (x0, x1, y0, y1, z0, z1), sample))
     except Exception:  # noqa: BLE001 - pure python fallback
         from collections import deque
         seen = np.zeros_like(occ)
-        for sy, sx, sz in np.argwhere(occ):
-            sy, sx, sz = int(sy), int(sx), int(sz)
+        for sy, sx, sz in ((y, int(x), int(z)) for y in range(Y)
+                           for x, z in np.argwhere(occ[y] & ~seen[y])):
             if seen[sy, sx, sz]:
                 continue
             dq = deque([(sx, sy, sz)])
@@ -809,7 +816,7 @@ def attachment_audit(grid, allow_floating_boxes=(), min_floating_size: int = 32,
     }
 
 
-def stair_audit(grid, allow_solid_wedges=()) -> dict:
+def stair_audit(grid, allow_solid_wedges=(), *, decorative=()) -> dict:
     """Stair realism audit (C7).
 
     Checks every stair block: supported from below, >=2 passable cells headroom above
@@ -832,6 +839,7 @@ def stair_audit(grid, allow_solid_wedges=()) -> dict:
     stairs_checked = 0
     width_hist: dict[int, int] = {}
     flights_top = 0
+    ornaments = {tuple(p) for p in decorative}
 
     def add(kind, x, y, z, detail, *, warning=False):
         entry = {"kind": kind, "pos": [int(x), int(y), int(z)], "detail": detail}
@@ -846,6 +854,8 @@ def stair_audit(grid, allow_solid_wedges=()) -> dict:
 
     for y, x, z in np.argwhere(stair_mask):
         y, x, z = int(y), int(x), int(z)
+        if (x, y, z) in ornaments:
+            continue
         stairs_checked += 1
         state = grid.palette[int(blocks[y, x, z])]
         base, props = parse_state(state)
@@ -1003,10 +1013,7 @@ def entrance_audit(grid, allow=()) -> dict:
     entrances = []
     seen = np.zeros((Y, X, Z), dtype=bool)
     doors_checked = 0
-    feature = np.zeros((Y, X, Z), dtype=bool)
-    for idx, st in enumerate(grid.palette):
-        if _is_opening_fill(st):
-            feature |= (blocks == idx)
+    feature = np.array([_is_opening_fill(st) for st in grid.palette], dtype=bool)[blocks]
 
     def add(kind, pos, detail):
         nonlocal problem_count
@@ -1477,7 +1484,7 @@ def building_audit(grid, buildings) -> dict:
 
         def side_stats(values):
             if not values:
-                return 0, 0, 0
+                return 0, 0
             n = len(values)
             lo, hi = int(n * 0.2), max(int(n * 0.2) + 1, int(round(n * 0.8)))
             seg = values[lo:hi]
@@ -1491,14 +1498,14 @@ def building_audit(grid, buildings) -> dict:
                     best_run = max(best_run, cur)
                 else:
                     cur = 1
-            return max(seg) - min(seg), best_run, best_run
+            return max(seg) - min(seg), best_run
         for direction in (1, -1):  # east, west
             outer = []
             for zz in range(fz0, fz1 + 1):
                 col = np.flatnonzero(occ2[:, zz])
                 if col.size:
                     outer.append(int(col[-1]) if direction > 0 else int(col[0]))
-            d, fr, _ = side_stats(outer)
+            d, fr = side_stats(outer)
             depths.append(d)
             flat_runs.append(fr)
         for direction in (1, -1):  # south, north
@@ -1507,7 +1514,7 @@ def building_audit(grid, buildings) -> dict:
                 row = np.flatnonzero(occ2[xx, :])
                 if row.size:
                     outer.append(int(row[-1]) if direction > 0 else int(row[0]))
-            d, fr, _ = side_stats(outer)
+            d, fr = side_stats(outer)
             depths.append(d)
             flat_runs.append(fr)
         facade_depth = max(depths) if depths else 0
@@ -1624,7 +1631,7 @@ def building_density_audit(grid, buildings, *, ground_y: int | None = None, allo
         allowed = np.asarray(allowed_mask, dtype=bool)
         if allowed.shape != (X, Z):
             raise ValueError("allowed_mask must have shape (X, Z)")
-        allowed = allowed & occupied_cols
+        # A supplied site is a design constraint: empty plots must still count.
     else:
         allowed = occupied_cols
     land_area = int(allowed.sum())
@@ -1637,6 +1644,8 @@ def building_density_audit(grid, buildings, *, ground_y: int | None = None, allo
             if isinstance(it, dict) and "box" in it:
                 items.append(dict(it))
     built_mask = np.zeros((X, Z), dtype=bool)
+    building_count = 0
+    registered = set()
     for it in items:
         box = it.get("box")
         if not box or len(box) != 6:
@@ -1664,9 +1673,13 @@ def building_density_audit(grid, buildings, *, ground_y: int | None = None, allo
         fx0, fx1, fz0, fz1 = int(xs[0]), int(xs[-1]), int(zs[0]), int(zs[-1])
         sub = filled[fx0:fx1 + 1, fz0:fz1 + 1]
         target = built_mask[x0 + fx0:x0 + fx1 + 1, z0 + fz0:z0 + fz1 + 1]
+        ident = (x0 + fx0, z0 + fz0, sub.shape, np.packbits(sub).tobytes())
+        fit = allowed[x0 + fx0:x0 + fx1 + 1, z0 + fz0:z0 + fz1 + 1]
+        if ident not in registered and np.any(sub & fit):
+            building_count += 1
+            registered.add(ident)
         target |= sub
     built_area = int((built_mask & allowed).sum())
-    building_count = len(items)
     if land_area < 4000:
         min_buildings = 1
     else:
@@ -1675,11 +1688,11 @@ def building_density_audit(grid, buildings, *, ground_y: int | None = None, allo
     shortfall = max(0, int(np.ceil(target_built_ratio * land_area)) - built_area)
     missing_buildings = max(0, min_buildings - building_count)
     density_per_10k = round(building_count / (land_area / 10000.0), 2) if land_area else 0.0
-    ok = land_area > 0 and built_ratio >= target_built_ratio and building_count >= min_buildings
+    ok = land_area > 0 and shortfall == 0 and building_count >= min_buildings
     samples = []
     if land_area <= 0:
         samples.append({"kind": "no_land", "detail": "未找到可建陆地/允许区域：请检查 ground_y 或 allowed_mask"})
-    if built_ratio < target_built_ratio:
+    if shortfall:
         samples.append({"kind": "buildings_too_sparse",
                         "detail": (f"建筑占地率仅 {built_ratio:.1%}（建筑 footprint {built_area} 格 / 可建陆地 {land_area} 格），"
                                    f"低于目标 {target_built_ratio:.0%}：在用户设想允许范围内继续增加建筑体量（至少还需约 {shortfall} 格建筑 footprint）——"

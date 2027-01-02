@@ -1,0 +1,22 @@
+# 0.8 快速参考：只写设计和真实登记
+
+在脚手架 build() 中用 `g.put(x,y,z,state)`、`g.fill(x0,x1,y0,y1,z0,z1,state)`、`g.clear(同六坐标)`，闭区间。不要修改技能。预设的首问始终是本次目标版本。
+
+```python
+# 可复用片段：重叠厅室自动合出连续室内、曲面屋顶、敞开门廊。地形先铺到地板层。
+from mcgen.atelier import Bay, pavilion
+hall = pavilion(g,'星厅',[Bay(23,20,10,16,11),Bay(36,20,7,11,6,True)],
+                facing='south',ground_y=1)  # x,z,半径,檐高,顶高,是否穹顶
+# 其他造型：curves.l_shape_offsets / cross_offsets / arc_offsets → shapes.footprint_floor / footprint_walls
+# 底级坐标 + 每跑独立上坡方向；扶手占净宽外侧各一列。另留足起点、平台和楼板开口。
+shapes.staircase(g,11,5,13,'east',6,3,'spruce',support='stone_bricks',railings=True)
+# 宽拱默认敞开（>2），不要封死主通道；x 轴墙面，奇数宽用半整数中心
+shapes.grand_entrance(g,center=15.5,y0=5,wall_coord=9,width=5,height=7,axis='x')
+```
+
+- `plan` 是普通字典，坐标均为原点相对格。`brief` 保持原提示与确认条件一致，报告只存其摘要；`origin` 原创/底稿与实际来源，`revision` 本轮真实改进。`ground_y` 主要地面顶块。
+- `buildings` 每栋一个 `dict(name='星厅', box=[x0,x1,y0,y1,z0,z1], footprint_y=[下,上])`。box 从自己的基底到尖顶；footprint_y 取连续主体墙身，避开草地和出檐。`roofs` 是屋顶专用完整状态名列表，如 `['dark_prismarine','oxidized_copper']`，不要漏材质。`pavilion` 返回登记项，屋面材质见 `atelier.ROOFS`。
+- `seeds` 单一起点，如 `[[16,5,3]]`；`targets` 列出每栋每层每厅实际站立的空气格 `[x,y,z]`，脚下地板在 y-1。`portals` 每栋至少一个入口全厚无阻挡范围（与 box 同顺序，净高≥2，例 `[[15,16,5,6,8,10]]`）。纯外观项目用 `--no-interior` 初始化，不伪造通行目标。
+- `views` = `[[入口眼睛xyz,注视点xyz],[室内眼睛xyz,注视点xyz],[全景眼睛xyz,注视点xyz]]`，眼高约脚底+1.62。附加 `colors={'方块名':'#RRGGBB'}` 补未知颜色。`section_z` 指定剖面。
+- 可选 `allowed_mask` 布尔数组 `[X,Z]` 限定允许范围，不能为过审减掉可建空地。浮岛用 `floating=[box]` 和 `floating_reason`；屋檐等非通行楼梯只可单列 `ornaments=[[x,y,z],...]` 和 `ornament_reason`，不登记普通踏步。
+- 同题基准：上次认可的新版报告作 `python build.py --baseline 上次/审计报告.json --out 新目录`。基准不自动覆盖。旧项目无 plan，先补登记而非猜测位置。命令失败看 `审计报告.json` 对应编号和 samples，别整份读。特殊结构需项目专项复查。

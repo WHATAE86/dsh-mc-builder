@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcgen import validate_litematic, audit  # noqa: E402
+from mcgen import validate_litematic, audit, quality  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -41,7 +41,7 @@ def parse_size(text: str):
 
 
 def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=None,
-             preview_dir=None, require=(), no_interior=False, out=None):
+             preview_dir=None, require=(), no_interior=False, out=None, quiet=False, legacy=False):
     """Run the delivery gate. Returns the report dict; report['ok'] is the verdict."""
     lite = Path(litematic).resolve()
     audit_p = Path(audit_path).resolve() if audit_path else lite.parent / "审计报告.json"
@@ -54,7 +54,8 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
     def gate(name, ok, detail):
         ok = bool(ok)
         gate_checks.append({"name": name, "ok": ok, "detail": detail})
-        print(("[PASS] " if ok else "[FAIL] ") + name + " — " + detail)
+        if not quiet:
+            print(("[PASS] " if ok else "[FAIL] ") + name + " — " + detail)
         if not ok:
             failures.append(f"{name}: {detail}")
         return ok
@@ -97,6 +98,13 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
     # G5 required check ids
     passed_ids = {str(c.get("id")) for c in passed_checks if c.get("id") is not None}
     required = set(DEFAULT_REQUIRED) | {str(x) for x in (require or ()) if str(x)}
+    modern = isinstance(audit_rep,dict) and audit_rep.get('schema') == 'mcgen/2'
+    if modern:
+        required.add('E3')
+        if no_interior:
+            required.discard('C6')
+        else:
+            required.add('C1')
     water_present = False
     fluid_present = False
     if fmt.get("ok"):
@@ -121,7 +129,54 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
     gate("G6_previews_present", len(previews) >= 2,
          f"{len(previews)} PNG in {preview_p}" if preview_p.is_dir() else f"missing preview dir {preview_p}")
 
-    # G7 aesthetic rubric E8 must be scored honestly: all 10 dimensions, each 1..5, min>=3, avg>=4
+    if modern:
+        # Never trust summaries, a copied PASS, or the preview count alone.
+        try:
+            plan = audit_rep['plan']
+            if plan['interior'] is not (not no_interior):
+                raise ValueError('内饰设置与审计不一致')
+            hashes = audit_rep['previews']
+            if not {'总览.png','俯视平面.png','正面立面.png','右侧立面.png','透视_入口.png','透视_内部.png','透视_整体.png'} <= hashes.keys() or len(hashes)<8:
+                raise ValueError('预览证据不足')
+            for name, expected in hashes.items():
+                if Path(name).name != name or not name.endswith('.png') or quality.digest(preview_p/name) != expected:
+                    raise ValueError('预览已变化: '+name)
+            keyed = {c['id']:c for c in checks_list if isinstance(c,dict)}
+            if len(keyed)!=len(checks_list):
+                raise ValueError('重复检查编号')
+            if ('baseline' in plan) != ('REF' in keyed):
+                raise ValueError('同题对照登记与结果不一致')
+            actual = quality.replay(lite,fmt,plan,not no_interior)
+            actual = json.loads(json.dumps(actual,allow_nan=False))
+            for check in actual:
+                if not check['ok'] or keyed.get(check['id']) != check:
+                    raise ValueError(check['id']+' 与成品复算结果不符或未通过')
+            if any(not str(keyed[i]['detail']).strip() for i in ('E5','E6')):
+                raise ValueError('缺设计改动或来源说明')
+        except (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError) as exc:
+            gate('G7_replay',False,str(exc)[:240])
+        else:
+            gate('G7_replay',True,'基于主文件及登记范围复算通行、支承、入口和设计指标，预览哈希匹配')
+        result = dict(title='交付审查报告',file=str(lite),sha256=sha,ok=not failures,checks=gate_checks,
+                      failures=failures,required_check_ids=sorted(required),interior_required=not no_interior,
+                      preview_files=previews,audit_report=str(audit_p),format_validation=fmt,
+                      water_present=water_present,fluid_present=fluid_present,mode='mcgen/2')
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        quality.store(out_p,result)
+        if not quiet:
+            print('REVIEW GATE PASS' if result['ok'] else 'REVIEW GATE FAIL')
+        return result
+
+    # Pre-0.8 reports are not replayable; only explicitly requested archival checks use them.
+    if not legacy:
+        gate('G7_schema',False,'缺少 mcgen/2 计划，不能从成品复算。旧版报告仅供 --legacy 归档核对。')
+        result = dict(ok=False,checks=gate_checks,failures=failures,mode='missing-plan',file=str(lite))
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        quality.store(out_p,result)
+        return result
+    if isinstance(audit_rep,dict) and ('schema' in audit_rep or 'plan' in audit_rep or 'previews' in audit_rep):
+        gate('G7_schema',False,'无效的报告版本；请重新生成')
+    # Legacy scorecard only: this is not an independent geometry check.
     rubric_fail = []
     e8_entry = next((c for c in checks_list if isinstance(c, dict) and str(c.get("id")) == "E8"), None)
     e8_data = e8_entry.get("data") if isinstance(e8_entry, dict) else None
@@ -212,6 +267,7 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
          else "; ".join(dens_fail[:8]))
 
     report = {
+        "mode": "legacy-report-only",
         "title": "交付审查报告",
         "file": str(lite),
         "sha256": sha,
@@ -231,13 +287,15 @@ def run_gate(litematic, *, data_version=None, expected_size=None, audit_path=Non
     }
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(("REVIEW GATE PASS" if report["ok"] else "REVIEW GATE FAIL") + f" -> {out_p}")
+    if not quiet:
+        print(("LEGACY REPORT PASS" if report["ok"] else "REVIEW GATE FAIL") + f" -> {out_p}")
     return report
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="交付审查闸门：格式 + 审计证据 + 必备检查 + 预览")
     ap.add_argument("litematic")
+    ap.add_argument('--legacy', action='store_true', help='仅检查旧报告，不能替代新版交付验收')
     ap.add_argument("--data-version", type=int, default=None, help="expected MinecraftDataVersion, e.g. 5023")
     ap.add_argument("--size", type=parse_size, default=None, help="expected EnclosingSize X,Y,Z")
     ap.add_argument("--audit", default=None, help="审计报告.json (default: alongside the litematic)")
@@ -253,7 +311,7 @@ def main(argv=None) -> int:
     report = run_gate(
         args.litematic, data_version=args.data_version, expected_size=args.size,
         audit_path=args.audit, preview_dir=args.preview, require=require,
-        no_interior=args.no_interior, out=args.out,
+        no_interior=args.no_interior, out=args.out, legacy=args.legacy,
     )
     return 0 if report["ok"] else 1
 
