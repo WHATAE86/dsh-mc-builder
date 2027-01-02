@@ -7,25 +7,31 @@
 | 模式 | 总人数 | 构成（含主管） | 独立评审 |
 |---|---|---|---|
 | `energy` | 1 | 主管独立完成全部阶段 | 无子智能体，主管核读 0.8 闸门 |
-| `standard` | 3 | 主管 + 1 设计稿 + 1 独立评审 | 默认独立验收，无额外融合角色 |
-| `premium` | 6 | 主管 + 1 短任务 + 2 设计稿 + 1 独立融合 + 1 独立评审 | 有，成品后读取意见 |
-| `master` | 8 | 主管 + 1 短任务 + 4 设计稿 + 1 独立融合 + 1 独立评审 | 有，成品后读取意见 |
+| `standard` | 7 | 主管 + 1 设计 + 4 施工（主体 2、室内 1、园林 1）+ 1 验收 | 综合 1 |
+| `premium` | 20 | 主管 + 2 准备 + 3 设计 + 1 融合 + 9 施工 + 4 验收 | 结构、美术、通行、综合各 1 |
+| `master` | 33 | 主管 + 4 准备 + 5 设计 + 3 融合 + 15 施工 + 5 验收 | 结构、美术、通行各 1、综合 2 |
+| `smart` | 主管结合实际需求提案 | 强制先预览，使用原岗位锁、模型授权与预算，不修改保存的自定义模式 | 以已批准提案为准 |
 | `custom` | 项目 `projectLimit` ≤128，同时 `maxAgents` ≤8（均含主管） | `customTeam` 13 岗位按阶段分批；空对象自动分配，显式全零单建 | 按人独立验收，需全部通过且证据匹配 |
+
+以上为满配，项目人数不是并发。默认项目上限 30 人、并发 6 人。项目上限为 30 且其他预算足够时，大师缩为 30 人，仍有 15 人施工。固定团队忽略自定义人数、岗位锁和显式模型，使用宿主默认子模型；尊重资料检索、独立评审、分批与费用设置。模板不由 variants 控制。读回实际分工，不能承诺满配；原先选择同名档位也必须明确告知新增人数与预计 Token，用户确认前不派发。
 
 ### 所有多人模式：先确认建筑，再确认分工
 
 1. 建筑方案确认后，先检查委派能力，按下文对应模式生成计划或辅助预览。此时只做计划，不建造、不派人（包括调研、试派和给旧助手发任务）。`ready`、`manual`、已保存方案和「AI 全权管理」均不代表用户已批准分工。若原要求为多人而计划降为单人，先说明原因并暂停，不能自动替代。
-2. 先按 `project.md` 做需要的总体规划，再运行 `python studio_team.py roster --out D` 取得摘要 `digest`、模型、阶段、`duties` 兼任职责、`scopes` 区域和 `gaps` 缺口。辅助模式 `preview` 从预览名单按同样方式归类。正文用下面的短格式，不做六列宽表，不列内部文件路径或脚本。`showPlan` 只影响额外理由和估算。
+2. 先按 `project.md` 做需要的总体规划，再运行 `python studio_team.py roster --out D` 取得摘要 `digest`、阶段、`duties` 兼任职责、`scopes` 区域和 `gaps` 提醒。辅助模式 `preview` 从预览名单按同样方式归类。列 `construction` 实际施工人数、`tokenEstimate` 或 `summary.tokenEstimate`、`downgraded` 原因。小计仅为用量预估。正文用下面的短格式，不做六列宽表，不列内部文件路径或脚本。
+   - **缺岗先暂停**：发现 `staffing_required`、非空 `shortages` 或人为复核发现漏项，先说明缺岗和影响。用 `ask_user_question` 给四项：①主管重新推荐完整团队（本次 `propose --smart`）；②现有人数及预算内重排（加 `--within 当前总人数`）；③保留当前人数，由主管承担明确列出的缺岗；④返回修改设置或暂停。前两项重新生成提案并确认，不能解除锁、提高预算或覆盖已开工目录。第三项先展示具体补位职责，用户明确接受且确认分工后，才在 `roster --confirmed 摘要` 后加 `--accept-lead`。普通确认、跳过均不足以批准补位。多个区域未分配或越界时先修总图，不能用补位绕过区域校验。
    - **模型与人数**：首行写主管、助手、总人数和同时工作上限。用 `mc_studio runtime` 的 `leadModel` 标主管，`childDefault.expected` 标未指定岗位的预计型号，注明继承或默认；显式指定按提供方和型号分组。每个型号只列一次，附 M1/M2 编号、人数和岗位；未知仅写一次「跟随 DSH，型号待核实」。授权列表不代表已使用，预设不冒充实际回执。另计不复用的额外融合席位。
    - **执行顺序**：分阶段短标题注明并行/先后，每个成员一行「岗位 · 编号（模型代号）— 负责区域：具体任务」，同模型可省代号。区分草稿和全尺寸施工，写明同岗分界、竞争稿、复用阶段。主管承担的实际施工、室内、景观单列，不把草模作者算作施工人员。明确由谁逐一核对正门直通、各分区绿化、俯视轮廓和眼高视角。
 3. 展示后单独用 `ask_user_question` 问「是否确认这份分工并启动真实子智能体？」选项「确认分工并启动 / 调整分工 / 暂停」。跳过、空答、仅同意建筑方案均不授权，停下等待；调整后重列变更并再确认。**收到明确批准后**才运行 `python studio_team.py roster --out D --confirmed 已展示计划的digest`。辅助模式先按下文 `--confirmed` 生成清单，再核对 `roster` 与用户已批预览一致并登记摘要，不再向用户问一次。名单不变不逐批询问；增员、换模型、区域或职责变化先确认变更再更新登记。
 4. 登记只记录主管收到的确认，不会启动模型。`confirmation_required` 时不得绕过检查读取计划直接执行。按已批分工把具体区域和职责写入实际委派提示，保留原文件边界及工具参数。新成员必须调用原生 `subagent`，复用仅向真实已创建的成员 `send_message`。按工具实际返回的名称报告已启动成员和未启动岗位；缺席、拒绝、失败必须说明并暂停，不用本地 demo、主管代写或虚构回执冒充真实多人协作。
 
-### 新版自定义：必须走本节，不能用旧版全阶段派发
+### 新版多人模式：共同走分批派发，不得用旧版一次发完
 
 先确认版本、尺寸和建筑方案。主管核对 `mc_studio(action='runtime')`、`subagent`、`send_message`；共享任务板关闭不等于禁止委派。`delegation=false`、缺普通委派工具或实际拒绝：说明原因，询问「主管单建（无独立验收）/ 暂停」，不擅自开启任何权限。节能模式或确认只用主管时不派发、不伪造评审，仍做完整程序验收。保留已完成工作，换模式不要覆盖原项目。
 
-**主管组队**：`D` 必须为项目专属新目录。读 `mc_studio(action='defaults')`，13 岗位为准备 planners/researchers、设计 designers、融合 integrators、施工 builders/roofers/interiors/landscape/decorators、验收 structural/artistic/access/reviewers。缺席岗位由主管负责。`mc_studio(action='models')` 原样存 M.json，不含凭据；可用路由以宿主实时授权为准，缺少路由则跟随 DSH，不替换已锁定的选择。
+**固定团队**：D 用专属新目录。运行 `python studio_team.py plan --studio --out D --brief "完整需求和禁改项" --mode standard --data-version 已确认数字 --size X,Y,Z`（按所选档换 standard/premium/master）。生成计划后做总图、名单确认，再直接走下方 `studio_run.py next`，不再走旧版仅设计的流程。最低人数或预算不足请用户调整或明确选择单人，不能擅自改档。
+
+**智能组队和自定义**：读 `mc_studio(action='defaults')`，13 岗位为准备 planners/researchers、设计 designers、融合 integrators、施工 builders/roofers/interiors/landscape/decorators、验收 structural/artistic/access/reviewers。`smart` 无论已存管理方式如何，都按 assisted 生成提案，在下方 propose 加 `--smart`，确认时保持参数不变。`mc_studio(action='models')` 原样存 M.json，不含凭据；可用路由以宿主实时授权为准，缺少路由则跟随 DSH，不替换已锁定的选择。
 
 1. `management.mode=manual` 使用固定表格，不传提案。`auto` 和 `assisted` 需要你按真实需求写 `P.json`，不是复制固定人数：说明尺寸、体量、风格、结构难点和预算如何影响岗位；单体精简，环城重规划与通行。有锁的岗位按 `countLocks` 保持人数（含 0），`modelLocks` 保持模型（含跟随）；`autoModels=false` 时不写模型更改。只为需要的岗位选择有依据且已授权的路由，不凭模型名字虚构能力。不要替用户修改上限、范围、锁、开关或评选方式。
 2. 提案例子（替换实际内容）：`{"team":{"planners":2,"designers":3,"integrators":1,"builders":2,"access":1},"reason":"需要保留三层环带的空洞和桥口，两名规划师分别核对可建范围与道路，三稿比较后按南北两段施工，最后单独检查通行。"}`。未列岗位为 0。可选 `roleModels` 形如 `{"integrators":{"provider":"授权提供方","model":"授权模型"}}`；仅 `fusionMode=auto` 可给 `fusionPhases` 参与名单（prepare/design/build/review），不得超出允许范围。
@@ -40,17 +46,17 @@
 4. 施工每人写 `施工/<role>.json`，含 role、非空气增量 blocks、可选 fills 和 notes，不得覆盖已有不同方块。`assemble` 时执行 `python studio_run.py assemble --out D`；冲突定向返工，装配后再取批。`deliver` 时项目 build() 使用 `from studio_run import build_from` 和 `g, plan = build_from(D)` 取得已装配数据与来源摘要，补登记、预览、改进后 `python build.py --out D/成品`。缩尺稿要还原真实尺寸并保留来源摘要，不能冒充成品。
 5. 按 `project.md` 生成真实巡检，再取批完成独立验收。`review` 进入五类复核，`studio_finish.py` 会调用团队 review，避免重复扣减返工次数。缺席、否决、证据失效均不可交付。`solo` 回到单人脚手架流程。所有阶段都不要把模拟角色或本地 CLI 说成真实模型调用。
 
-### 仅常规模式与旧项目
+### 仅旧项目（任务清单无 extended 且没有施工岗位）
 
 按阶段派发且不超过实时容量。每位融合/验收智能体须按自己的 `opinion_file` 单独写文件，`files_written` 只填自己的文件。融合须明确给出整稿或部件组合；缺意见先补齐，无严格多数则展示各方建议，等用户选择再传 `--select` 或 `--parts`。多人验收逐份复核成品及摘要，缺席、否决或过期均不得交付。不要把多人意见压成一份。
 
-表中为档位示例。真实任务先运行 `python studio_team.py plan --studio --out D --brief "已确认需求和禁改项" --mode premium --data-version 5023 --size 33,24,33`（替换示例值，用新目录）。`--studio` 读取工坊，或用 `--settings-file` 传入设置。`ask` 必须先问；`--mode`、`--reuse`、`--selection`、`--max-agents`、`--variants`、`--retries` 可按本次回答覆盖，人数含主管。工坊初始上限6人、3稿；大师满配需8人4稿，人数不足时告知实际组合。总数1则不走协作流程。时间和 Token 是规划目标，不是计费上限。
+旧版草稿团队未分配施工时也须明确同意主管补位。若要改新版团队，新建项目并重新确认，不覆盖原目录。
 
 每阶段用 `dispatch --out D --stage design --emit`（后续换 integrate、review），**只把返回的 args 传入原生 subagent**。无调用则跳过该角色；多稿同批派发，须基于同一场地做不同体量和空间组织，不能只换色。角色写 JSON，主管先 check 再 preview。手选展示对比、等待用户并显式传 `--select` 或 `--parts`；意见不能替代用户。融合成功才施工。自动合并只用于互补的独立部件稿，传入的每份稿会整体参与；从整案取某个屋顶时先让对应角色拆出局部稿，再处理接口与冲突，不能直接叠楼。
 
 `build.py` 可用 `from studio_team import grid_from_design`，读取 D 下融合方案 JSON 为 `f`，以 `grid_from_design(f), f['plan']` 为起点补足终稿；比例草模只能作设计依据。超过草模上限时按比例缩小草模，brief 记真实尺寸与比例，在原尺寸实施，不缩减成品。成品输出到 `D/成品`（单个主投影），用 `python build.py --out D/成品`。评审须读真实交付、同机位对比及摘要，说明问题坐标；`review --rework` 后按需用 send_message 只退给相关角色，重新生成受影响证据，超限如实报告。不要上传团队目录。
 
-## 2. 分阶段 CLI（输出保持简短）
+## 2. 旧版非扩展 CLI 参考（不用于新团队）
 
 | 阶段 | 命令 | 产出 |
 |---|---|---|

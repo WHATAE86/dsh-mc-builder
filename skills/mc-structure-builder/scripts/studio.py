@@ -30,7 +30,7 @@ DEFAULT = dict(mode='ask', reuse='original', selection='auto', maxAgents=6, vari
                github=URL, selected=[], customTeam={})
 V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={},management={})
 V13_KEYS = frozenset(V13_DEFAULT)
-OPTIONS = {'mode':('ask','energy','standard','premium','master','custom'),
+OPTIONS = {'mode':('ask','energy','standard','premium','master','smart','custom'),
            'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
 LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3),
           'projectLimit':(1,TEAM_MAX),'tokenBudget':(0,100_000_000)}
@@ -139,6 +139,13 @@ def _preset_settings(settings):
     result['roleModels'] = _validate_role_models(result['roleModels'])
     result['customTeam'] = normalize_team(result['customTeam']) if result['customTeam'] else {}
     return result
+
+
+def _validate_saved_tier(settings):
+    # Old profiles must remain readable even when a previous cap needs adjustment.
+    from studio_tiers import TIERS, allocation
+    if settings['mode'] in TIERS:
+        allocation(settings['mode'],settings)
 
 
 def _absolute(value):
@@ -411,6 +418,7 @@ class Studio:
             overwrite = p.get('overwrite',False)
             if type(overwrite) is not bool: raise ValueError('覆盖确认无效')
             preset = dict(name=name, settings=_preset_settings(_settings(p['settings'],extended=True)))
+            _validate_saved_tier(preset['settings'])
             presets = self.data['presets']
             found = next((i for i,e in enumerate(presets) if isinstance(e,dict) and e.get('name')==name),None)
             if found is not None and not overwrite: raise ValueError('已有同名方案，请确认覆盖')
@@ -440,6 +448,7 @@ class Studio:
                                   limit=min(8,int(p.get('limit',5))),category=p.get('category') or None)
         if action=='settings':
             new=_settings(p['settings'])
+            _validate_saved_tier(new)
             new['selected'] = self.settings['selected']  # only the use action changes selection
             for key in new['selected']:
                 if not _public(self.item(*key.split(':',1))): raise ValueError('仅可选用已验证构件')
@@ -528,11 +537,26 @@ class Studio:
 
     def _estimate(self, raw):
         from studio_team import settings_for_mode
+        import studio_tiers as tiers
         extended = _extended(raw)
         settings = _settings(raw, strict_team=not extended)
         modes = ('energy','standard','premium','master','custom') if settings['mode']=='ask' else (settings['mode'],)
         result = []
         for mode in modes:
+            if mode=='smart':
+                result.append(dict(mode=mode,needsProposal=True))
+                continue
+            if mode in tiers.TIERS:
+                try:
+                    cfg=settings_for_mode(explicit_mode=mode,settings=settings)
+                except ValueError as exc:
+                    result.append(dict(mode=mode,policyError=str(exc),construction=0,
+                                       target=1+sum(tiers.TIERS[mode]),variants=0,fuse_role=False,
+                                       budgetExceeded=bool(settings.get('tokenBudget') and 'Token' in str(exc))))
+                    continue
+                result.append({k:cfg[k] for k in ('mode','headcount','team','variants','fuse_role','independent_review',
+                              'construction','target','downgraded','batchCount','stageBatches','peak','tokenEstimate','cost','budgetExceeded')})
+                continue
             if not extended:
                 if mode=='custom' and settings['mode']=='ask' and 1+sum(settings['customTeam'].values())>settings['maxAgents']:
                     result.append(dict(mode=mode,overBudget=True,team=settings['customTeam']))

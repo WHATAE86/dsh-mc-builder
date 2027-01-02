@@ -45,7 +45,7 @@ class StudioZonesTests(unittest.TestCase):
         del self.site['assignments']
         self.save()
         for mode in ('energy', 'standard', 'master'):
-            plan = team.make_plan('临水小馆', self.out, mode=mode, data_version=5023, size=self.site['size'])
+            plan = team.make_plan('临水小馆', self.out, mode=mode, data_version=5023, size=self.site['size'],_legacy_demo=True)
             self.assertEqual(zones.validate(self.out, plan), [])
             self.assertEqual(zones.scopes(self.out, plan), {'lead': ['hall', 'walk']})
             self.assertTrue(zones.gaps(plan))

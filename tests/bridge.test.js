@@ -21,7 +21,10 @@ test('owner-only channel and read-only preset share real Python settings', async
   const defaults = JSON.parse(await tool.execute({action: 'defaults'}, {}))
   assert.equal(defaults.mode, 'standard')
   assert.equal(defaults.github, undefined)
-  assert.equal((await request('estimate', {settings: {mode:'standard'}})).value[0].headcount, 3)
+  const team = (await request('estimate', {settings: {mode:'standard'}})).value[0]
+  assert.equal(team.headcount, 7)
+  assert.equal(team.construction, 4)
+  assert.deepEqual((await request('estimate', {settings: {mode:'smart'}})).value,[{mode:'smart',needsProposal:true}])
   const customTeam = {planners: 0, designers: 2, integrators: 2, reviewers: 1}
   const settings = {mode:'custom', maxAgents:6, customTeam}
   assert.equal((await request('settings', {settings})).ok, true)

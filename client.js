@@ -16,7 +16,8 @@ window.__ModuleLoader__.load({
       'furniture', 'lighting', 'landscape', 'bridges', 'walls', 'decorations',
     ]
     const STATUS_KEYS = ['featured', 'verified', 'candidate', 'retired']
-    const MODE_KEYS = ['ask', 'energy', 'standard', 'premium', 'master', 'custom']
+    const FIXED_TEAMS = ['standard', 'premium', 'master']
+    const MODE_KEYS = ['ask', 'energy', ...FIXED_TEAMS, 'smart', 'custom']
     const REUSE_KEYS = ['mixed', 'reuse', 'original', 'specified']
     const SELECTION_KEYS = ['auto', 'manual']
     const ROLE_KEYS = [
@@ -127,7 +128,6 @@ window.__ModuleLoader__.load({
         'home.start': '新建会话 → 建筑生成',
         'home.guide': '关闭工坊后，选择这个预设并描述想建的建筑。保存设置不会开工。',
         'home.mode': '建造模式',
-        'home.ask': '每次开工前再选',
         'home.selection': '谁来选稿',
         'home.auto': 'AI 选稿',
         'home.manual': '我来选',
@@ -135,13 +135,14 @@ window.__ModuleLoader__.load({
         'home.original': '从头原创',
         'home.more': '分工、模型、预算与方案',
         'home.team': '分工与模型',
-        'home.custom': '选择「自定义」后，可设置岗位分工、模型与项目预算。',
+        'home.custom': '要编辑分工、岗位模型或锁定项，请选「自定义团队」。',
         'home.cost': '多人协作和返工可能增加用量。',
         'home.limits': '项目上限 {agents} 人 · Token 预算 {tokens}',
         'home.noLimit': '不限',
         'home.over': '预计超出预算，请在进阶页核对用量。',
         'home.replace': '载入「{name}」将替换当前的分工、模型、锁定、预算和流程设置。构件偏好不变，保存后才生效。',
-        'home.leave': '切换后仍保留自定义配置，但项目人数、Token 预算和岗位锁只在自定义模式下生效。',
+        'home.leave': '自定义配置会保留。固定团队不使用自定义人数、岗位模型和锁定项，仍遵守项目人数、并发和 Token 预算。',
+        'home.masterLimit': '大师团队满配需将项目上限设为至少 33 人。',
         'home.review': '确认切换到「{mode}」？',
         'home.fix': '检查设置',
         'home.saved': '已保存，下次建造时生效。',
@@ -189,12 +190,13 @@ window.__ModuleLoader__.load({
         'status.verified': '已验证',
         'status.candidate': '候选',
         'status.retired': '已停用',
-        'mode.ask': '询问',
-        'mode.energy': '节能',
-        'mode.standard': '标准',
-        'mode.premium': '精致',
-        'mode.master': '大师',
-        'mode.custom': '自定义',
+        'mode.ask': '每次询问',
+        'mode.energy': '单人建造',
+        'mode.standard': '标准团队',
+        'mode.premium': '精品团队',
+        'mode.master': '大师团队',
+        'mode.smart': 'AI 智能组队',
+        'mode.custom': '自定义团队',
         'reuse.mixed': '混合复用',
         'reuse.reuse': '优先复用',
         'reuse.original': '原创优先',
@@ -313,16 +315,17 @@ window.__ModuleLoader__.load({
         'sync.reverted': '本机已恢复到所选版本，GitHub 未改变。',
         'sync.invalidUrl': '仓库地址需符合 https://github.com/owner/name.git',
         'settings.modeTitle': '运行模式',
-        'settings.modeHint': '想按阶段自由分配 13 个岗位、分别设置项目总人数与同时工作上限？选「自定义」。多人和返工通常会消耗更多 Token。',
+        'settings.modeHint': '固定团队不使用自定义人数、岗位模型和锁定项。各团队都受项目人数、并发、分批和 Token 预算约束。',
         'settings.reuseTitle': '复用策略',
         'settings.reuseHint': '决定建筑零件从哪里来，不改变团队人数。',
-        'settings.teamBoardHint': '不必开启 DSH 团队任务板。只用主 AI 时选「节能」；子智能体深度为 0 时不能派发子智能体。',
+        'settings.teamBoardHint': '无需开启 DSH 团队任务板。子智能体深度为 0 时，请选「单人建造」。',
         'team.zeroHint': '岗位填 0 表示不单独派 AI，由主管或相邻岗位顺带完成，不是限制。',
-        'help.ask': '每次开工前再选模式。下方对照表按当前人数和方案上限计算。',
+        'help.ask': '每次开工前再选模式。进阶页可对比当前设置下的团队用量。',
         'help.energy': '主管独立建造，不派其他 AI。适合小屋、试做和节省用量。',
-        'help.standard': '只做一稿，最多 3 人。适合日常建筑，人数足够时可另请 AI 验收。',
-        'help.premium': '最多 6 人。适合大型建筑群，可比较不同草模，再择优融合。',
-        'help.master': '最多 4 稿比选，由主管施工。要把建筑、室内或园林分给不同成员，请选「自定义」。',
+        'help.standard': '满配 7 人，其中 4 人施工。适合日常建筑。',
+        'help.premium': '满配 20 人，其中 9 人施工。适合需要分区协作的建筑群。',
+        'help.master': '满配 33 人，其中 15 人施工。默认项目上限为 30 人，满配需手动调高。',
+        'help.smart': '主管按本次需求推荐团队，你确认后再开工。沿用锁定项、岗位模型和预算，不改自定义分工与管理方式。',
         'help.custom': '主管固定 1 人；按 5 个阶段自由填写各岗位人数，总人数可超过同时工作上限并自动分批。',
         'team.title': '自定义团队分工',
         'team.lead': '主管（固定 1 人）',
@@ -363,9 +366,10 @@ window.__ModuleLoader__.load({
         'team.depth': '多人开工需要 DSH「设置 → 子智能体」中的最大递归深度至少为 1，无需开启团队任务板。',
         'team.needBatch': '单个阶段人数超过可用并发（同时工作上限减主管 1 人）。请开启「自动分批」，或减少该阶段人数。',
         'team.reset': '改回自动分配', 'team.adjust': '请先按上方提示调整人数',
-        'team.budgetHint': '项目总人数含主管，可超过同时工作上限；超出并发时按阶段自动分批。自定义时「方案数量」和「独立验收」改由分工表控制，返工 0–3 轮。',
+        'team.budgetHint': '手动分工时，方案数量与独立验收由岗位人数决定。返工 0–3 轮，0 表示不自动返工。',
+        'team.autoHint': '自动分配时可设 1–4 稿。手动填写分工后，改由方案设计人数决定。返工 0–3 轮。',
         'team.example30': '填入 30 人示例',
-        'team.example30Hint': '填入 29 名助手和 1 名主管，设为最多同时 8 人。点岗位旁的「？」看例子；保存不会启动任务。',
+        'team.example30Hint': '示例为 29 名助手和 1 名主管，保留已锁人数及现有上限。点岗位旁的「？」看例子；保存不会启动任务。',
         'team.recommendNote': '点岗位旁「？」可看通俗例子和小型 / 普通 / 大型建议人数；建议仅供参考，不是限制。',
         'team.researchOffNote': '「资料检索」已关闭：建筑参考调研岗位仅使用本地资料，不联网。',
         'team.fixLimit': '把项目总人数改为 {used}',
@@ -412,7 +416,7 @@ window.__ModuleLoader__.load({
         'settings.modelError': '模型目录读取失败：{message}；岗位保持跟随 DSH。',
         'settings.modelClear': '清除并跟随 DSH',
         'mgmt.title': '主管管理方式',
-        'mgmt.hint': '仅在「自定义」模式启用这些策略；常规档位沿用原有分工，不会静默增加费用。',
+        'mgmt.hint': '这里设置自定义团队的管理方式。AI 智能组队始终由主管推荐、你来确认，不改这里的选择。',
         'mgmt.mode.auto': 'AI 全权管理',
         'mgmt.mode.assisted': 'AI 推荐 · 我确认',
         'mgmt.mode.manual': '固定分工（手动）',
@@ -477,6 +481,10 @@ window.__ModuleLoader__.load({
         'fusion.help.hybrid': '先分工再由融合师择优统一，兼顾速度与质量。',
         'fusion.collabDefault': '默认：{name}',
         'estimate.title': '用量预估',
+        'estimate.proposal': '待主管按需求提案，确认后开工。',
+        'estimate.fixed': '当前 {people} 人 · 施工 {construction} 人',
+        'estimate.reduced': '已按当前设置缩减（满配 {target} 人）',
+        'estimate.limits': '项目 {people} 人 / 并发 {cap} 人 / 预算 {tokens}',
         'estimate.custom': '当前自定义团队',
         'estimate.batches': '分批 {count} 批',
         'estimate.peak': '峰值 {count} 人（含主管）',
@@ -496,8 +504,9 @@ window.__ModuleLoader__.load({
         'help.specified': '只从已选用清单取现成构件。收藏不等于选用。',
         'help.noneSelected': '还没有选用构件。请先到「构件库」点卡片上的「选用」。',
         'help.auto': '由 AI 对照需求选方案，你仍需确认开工。',
-        'help.manual': '先看同视角草模，再由你决定采用哪一稿。多稿对比请选精致或大师。',
-        'help.numbers': '同时工作 1–8 人（含主管）；常规模式草模 1–4 稿；返工 0–3 轮，0 表示不自动返工。自定义模式的项目总人数另设，可超过并发上限。',
+        'help.manual': '先看同视角草模，再由你决定采用哪一稿。多稿对比可选精品团队或大师团队。',
+        'help.numbers': '返工 0–3 轮，0 表示不自动返工。',
+        'help.fixed': '固定团队按模板分工。关闭资料检索或独立验收会裁减相应岗位。',
         'help.research': '允许联网查建筑参考。关闭后仅用本地知识和你提供的资料。',
         'help.extract': '验收后在项目中生成候选包。有合适的小件才会生成，不自动入库。',
         'help.independentReview': '安排未参与设计的 AI 看图复核。需要额外席位和用量；关闭不影响程序检查。',
@@ -536,7 +545,6 @@ window.__ModuleLoader__.load({
         'brief.none': '（无）',
         'brief.mode': '模式',
         'brief.reuse': '复用策略',
-        'brief.variants': '方案数',
         'toast.done': '{action} 已完成',
         'toast.error': '错误：{message}',
         'bridge.error': '桥接尚未就绪：{message}',
@@ -555,7 +563,6 @@ window.__ModuleLoader__.load({
         'home.start': 'New session → 建筑生成',
         'home.guide': 'Close the workshop, choose this preset in a new session and describe your build. Saving does not start a build.',
         'home.mode': 'Build mode',
-        'home.ask': 'Ask on each project',
         'home.selection': 'Pick the design',
         'home.auto': 'Let AI pick',
         'home.manual': 'I’ll pick',
@@ -563,13 +570,14 @@ window.__ModuleLoader__.load({
         'home.original': 'Design from scratch',
         'home.more': 'Roles, models, budget & presets',
         'home.team': 'Roles & models',
-        'home.custom': 'Choose Custom to set roles, models and a project budget.',
+        'home.custom': 'Choose Custom team to edit roles, models or locks.',
         'home.cost': 'More agents and rework can increase usage.',
         'home.limits': 'Up to {agents} agents · Token budget: {tokens}',
         'home.noLimit': 'unlimited',
         'home.over': 'Over the estimated budget. Check usage in Advanced.',
         'home.replace': 'Loading “{name}” replaces the current roles, models, locks, budget and workflow settings. Component preferences stay intact. Save to apply.',
-        'home.leave': 'Your custom setup stays saved, but project size, token budget and role locks apply only in Custom mode.',
+        'home.leave': 'Your custom settings are kept. Fixed teams ignore custom counts, role models and locks but still respect project, concurrency and token limits.',
+        'home.masterLimit': 'A full Master team needs a project limit of at least 33.',
         'home.review': 'Switch to {mode}?',
         'home.fix': 'Check settings',
         'home.saved': 'Settings saved for your next build.',
@@ -617,12 +625,13 @@ window.__ModuleLoader__.load({
         'status.verified': 'Verified',
         'status.candidate': 'Candidate',
         'status.retired': 'Retired',
-        'mode.ask': 'Ask',
-        'mode.energy': 'Energy',
-        'mode.standard': 'Standard',
-        'mode.premium': 'Premium',
-        'mode.master': 'Master',
-        'mode.custom': 'Custom',
+        'mode.ask': 'Ask every time',
+        'mode.energy': 'Solo build',
+        'mode.standard': 'Standard team',
+        'mode.premium': 'Premium team',
+        'mode.master': 'Master team',
+        'mode.smart': 'AI team setup',
+        'mode.custom': 'Custom team',
         'reuse.mixed': 'Mixed reuse',
         'reuse.reuse': 'Reuse first',
         'reuse.original': 'Original first',
@@ -741,16 +750,17 @@ window.__ModuleLoader__.load({
         'sync.reverted': 'Restored locally. GitHub was not changed.',
         'sync.invalidUrl': 'Expected https://github.com/owner/name.git',
         'settings.modeTitle': 'Operating mode',
-        'settings.modeHint': 'Choose Custom to allocate every role across five stages, with separate concurrent and project totals. More agents and rework cost extra tokens.',
+        'settings.modeHint': 'Fixed teams ignore custom counts, role models and locks. All teams respect project, concurrency, batching and token settings.',
         'settings.reuseTitle': 'Reuse strategy',
         'settings.reuseHint': 'Independent of mode; controls component reuse',
-        'settings.teamBoardHint': 'You do not need to enable the DSH team task board. Use Energy if only the main AI builds; subagents cannot be dispatched when subagent depth is 0.',
+        'settings.teamBoardHint': 'The DSH team board is optional. Choose Solo build if subagent depth is 0.',
         'team.zeroHint': '0 means no separate AI for this role — the lead or a neighbouring role covers it. It is not a cap.',
-        'help.ask': 'Decide per project. Compare plans under your current limits below.',
+        'help.ask': 'Decide before each project. Compare estimates under your current limits in Advanced.',
         'help.energy': 'One lead, no delegation. For small builds and lower usage.',
-        'help.standard': 'One draft and up to three agents for daily builds.',
-        'help.premium': 'Up to six agents comparing and combining complex designs.',
-        'help.master': 'Compare up to four drafts; the lead builds. Choose Custom for separate construction, interiors or landscaping roles.',
+        'help.standard': 'Full team: 7 agents, including 4 builders. For everyday builds.',
+        'help.premium': 'Full team: 20 agents, including 9 builders. For coordinated work across zones.',
+        'help.master': 'Full team: 33 agents, including 15 builders. Raise the default project limit of 30 manually for a full team.',
+        'help.smart': 'The lead proposes a team for this project. You confirm before work starts. Locks, role models and budget carry over without changing custom roles or management.',
         'help.custom': 'One fixed lead; fill in each role across five stages. Total agents may exceed the concurrent limit and run in automatic batches.',
         'team.title': 'Custom team allocation',
         'team.lead': 'Lead (fixed 1)',
@@ -791,9 +801,10 @@ window.__ModuleLoader__.load({
         'team.depth': 'For multiple agents, set maximum depth to at least 1 in DSH Settings → Subagents. The team board is optional.',
         'team.needBatch': 'One stage exceeds available concurrency (concurrent limit minus the lead). Enable Auto batching or reduce that stage.',
         'team.reset': 'Back to automatic', 'team.adjust': 'Fix the allocation above first',
-        'team.budgetHint': 'Project total includes the lead and may exceed the concurrent limit; extra agents run in automatic stage batches. Custom mode replaces draft count and independent review here. Rework: 0–3 rounds.',
+        'team.budgetHint': 'Manual assignments determine drafts and independent review. Rework: 0–3 rounds; zero disables automatic rework.',
+        'team.autoHint': 'Choose 1–4 drafts for automatic allocation. Manual assignments use the number of designers instead. Rework: 0–3 rounds.',
         'team.example30': 'Fill 30-agent example',
-        'team.example30Hint': 'Fill 29 helpers plus 1 lead, with up to 8 running. Click ? for examples. Saving starts no tasks.',
+        'team.example30Hint': 'Example: 29 helpers and 1 lead. Locked counts and current limits stay intact. Click ? for examples. Saving starts no tasks.',
         'team.recommendNote': 'Click ? beside each role for a plain example and small / normal / large suggested counts; suggestions are not limits.',
         'team.researchOffNote': 'Research is off: the architecture research role uses local material only, with no network lookup.',
         'team.fixLimit': 'Set project total to {used}',
@@ -840,7 +851,7 @@ window.__ModuleLoader__.load({
         'settings.modelError': 'Could not read model catalog: {message}; roles stay on Follow DSH.',
         'settings.modelClear': 'Clear and follow DSH',
         'mgmt.title': 'Supervisor management',
-        'mgmt.hint': 'Active in Custom mode only; preset modes keep their original allocation and add no silent cost.',
+        'mgmt.hint': 'Set management for your custom team. AI team setup always asks you to confirm the proposal and leaves this choice unchanged.',
         'mgmt.mode.auto': 'AI manages',
         'mgmt.mode.assisted': 'AI proposes · I confirm',
         'mgmt.mode.manual': 'Fixed allocation (manual)',
@@ -905,6 +916,10 @@ window.__ModuleLoader__.load({
         'fusion.help.hybrid': 'Split first, then integrators reconcile the best parts for speed and quality.',
         'fusion.collabDefault': 'Default: {name}',
         'estimate.title': 'Usage estimate',
+        'estimate.proposal': 'Awaiting a proposal based on your brief. Confirm before work starts.',
+        'estimate.fixed': 'Current: {people} agents · {construction} builders',
+        'estimate.reduced': 'Reduced by current settings (full team: {target})',
+        'estimate.limits': 'Project {people} / Concurrent {cap} / Budget {tokens}',
         'estimate.custom': 'Current custom team',
         'estimate.batches': '{count} batches',
         'estimate.peak': 'Peak {count} agents (incl. lead)',
@@ -924,8 +939,9 @@ window.__ModuleLoader__.load({
         'help.specified': 'Only use selected components. Favorites do not count.',
         'help.noneSelected': 'Click Use on a component card first.',
         'help.auto': 'AI picks a proposal after you approve the project.',
-        'help.manual': 'Pick from previews. Use Premium or Master for multiple drafts.',
-        'help.numbers': 'Concurrent 1–8 agents including lead, 1–4 drafts for preset modes, 0–3 rework rounds. Zero disables automatic rework.',
+        'help.manual': 'Pick from previews. Choose a Premium or Master team for multiple drafts.',
+        'help.numbers': 'Rework: 0–3 rounds. Zero disables automatic rework.',
+        'help.fixed': 'Fixed teams use templates. Disabling research or independent review removes the corresponding roles.',
         'help.research': 'Search online for references. Otherwise use local knowledge and provided material.',
         'help.extract': 'Save a candidate ZIP when suitable parts are found. No automatic import.',
         'help.independentReview': 'Uses an extra agent and tokens. Automated checks always run.',
@@ -964,7 +980,6 @@ window.__ModuleLoader__.load({
         'brief.none': '(none)',
         'brief.mode': 'Mode',
         'brief.reuse': 'Reuse',
-        'brief.variants': 'Variants',
         'toast.done': '{action} completed',
         'toast.error': 'Error: {message}',
         'bridge.error': 'Bridge not ready: {message}',
@@ -1722,6 +1737,8 @@ window.__ModuleLoader__.load({
 
           const settings = settingsDraft || normalizeSettings(data && data.settings)
           const custom = settings.mode === 'custom'
+          const smart = settings.mode === 'smart'
+          const fixed = FIXED_TEAMS.includes(settings.mode)
           const allocation = settings.customTeam || {}
           const automatic = !Object.keys(allocation).length
           const teamInput = JSON.stringify(teamPresetPayload(settings))
@@ -1729,7 +1746,8 @@ window.__ModuleLoader__.load({
           const matchingEstimate = estimate?.input === teamInput ? estimate : null
           const currentEstimate = matchingEstimate?.rows
           const estimateError = matchingEstimate?.error
-          const autoTeam = currentEstimate?.find(row => row.mode === 'custom')?.team
+          const activePreview = currentEstimate?.find(row => row.mode === settings.mode)
+          const autoTeam = custom && activePreview?.team
           const awaitingTeam = custom && automatic && !autoTeam
           const assigned = automatic ? normalizeTeam(autoTeam) : normalizeTeam(allocation)
           const sizes = stageSizes(assigned)
@@ -1778,13 +1796,16 @@ window.__ModuleLoader__.load({
           const savedRepo = data?.settings?.github ?? DEFAULT_SETTINGS.github
           const repoUrl = (paths.repoUrl ?? savedRepo).trim()
           // The brief is available even in Library. Its automatic team must not depend on the visible tab.
-          const needsEstimate = !!data && (custom || tab === 'settings') && !teamError && !matchingEstimate
+          const needsEstimate = !!data && (custom || tab === 'settings' || (tab === 'home' && (fixed || smart))) && !teamError && !matchingEstimate
           useEffect(() => {
             if (!needsEstimate) return
             let active = true
             const timer = setTimeout(async () => {
               try {
                 const rows = await call('estimate', { settings: JSON.parse(teamInput) })
+                if (!Array.isArray(rows) || (settings.mode !== 'ask' && !rows.some(row => row.mode === settings.mode))) {
+                  throw new Error(labelOf(t, 'team.unavailable'))
+                }
                 if (custom && automatic) {
                   const team = rows?.find(row => row.mode === 'custom')?.team
                   if (!team || !ROLE_KEYS.every(key => Number.isInteger(team[key]) && team[key] >= 0)) {
@@ -1797,7 +1818,7 @@ window.__ModuleLoader__.load({
               }
             }, 180)
             return () => { active = false; clearTimeout(timer) }
-          }, [needsEstimate, teamInput, custom, automatic])
+          }, [needsEstimate, teamInput, custom, automatic, settings.mode])
           function retryEstimate() {
             setEstimate(null)
           }
@@ -1806,6 +1827,23 @@ window.__ModuleLoader__.load({
               labelOf(t, estimateError ? 'team.unavailable' : 'team.pending'),
               estimateError && h('button', { type: 'button', className: 'mcb-btn mcb-sm', onClick: retryEstimate },
                 labelOf(t, 'team.retry')))
+          }
+          function fixedEstimate(row, detailed = false) {
+            if (row.policyError) return row.policyError
+            if (!row.team || !Number.isInteger(row.headcount) || !Number.isInteger(row.construction)) {
+              return labelOf(t, 'team.unavailable')
+            }
+            const reduced = row.downgraded?.length || row.headcount < row.target
+            return [
+              formatVars(labelOf(t, 'estimate.fixed'), { people: row.headcount, construction: row.construction }),
+              detailed && Number.isInteger(row.peak) && formatVars(labelOf(t, 'estimate.peak'), { count: row.peak }),
+              detailed && Number.isInteger(row.batchCount) && formatVars(labelOf(t, 'estimate.batches'), { count: row.batchCount }),
+              Number.isFinite(row.tokenEstimate) && formatVars(labelOf(t, 'estimate.tokens'), { count: formatNumber(row.tokenEstimate) }),
+              reduced && (!isEnglish() && row.downgraded?.length ? row.downgraded.join('；') :
+                formatVars(labelOf(t, 'estimate.reduced'), { target: row.target })),
+              detailed && reduced && formatVars(labelOf(t,'estimate.limits'), {people:settings.projectLimit,
+                cap:settings.maxAgents,tokens:settings.tokenBudget ? formatNumber(settings.tokenBudget) : labelOf(t,'home.noLimit')}),
+            ].filter(Boolean).join(' · ')
           }
           const loadModels = useCallback(async () => {
             try {
@@ -1894,8 +1932,8 @@ window.__ModuleLoader__.load({
           }
           function chooseMode(mode) {
             if (mode === settings.mode) return
-            // Fixed modes don't apply the custom project budget or role locks.
-            if (custom) {
+            // Smart changes only the project mode; the saved custom policy stays intact.
+            if ((custom || smart) && FIXED_TEAMS.includes(mode)) {
               confirmAction({
                 title: formatVars(labelOf(t, 'home.review'), { mode: labelOf(t, `mode.${mode}`) }),
                 message: labelOf(t, 'home.leave'),
@@ -1932,16 +1970,13 @@ window.__ModuleLoader__.load({
             const modelLocks = locked ? mg.modelLocks.filter(entry => entry !== key) : mg.modelLocks.concat(key)
             patchManagement({ modelLocks })
           }
-          function applySuggestedTeam(size, example = false) {
+          function applySuggestedTeam(size) {
             if (awaitingTeam) return
             const suggested = RECOMMENDED_TEAMS[size]
             if (!suggested) return
             const base = Object.assign({}, normalizeTeam(assigned), normalizeTeam(suggested))
             settings.management.countLocks.forEach(key => { base[key] = assigned[key] || 0 })
-            patchSettings({
-              customTeam: base,
-              ...(example ? {maxAgents:8,projectLimit:Math.max(30,settings.projectLimit),autoBatch:true} : {}),
-            })
+            patchSettings({ customTeam: base })
           }
           function toggleFusionScope(key) {
             const scopes = settings.management.fusionScopes
@@ -2069,7 +2104,7 @@ window.__ModuleLoader__.load({
             })
           }
           function doSaveSettings() {
-            if (!data || busy || loading || !settingsDirty || validationError) return
+            if (!data || busy || loading || !settingsDirty || validationError || fixedPending) return
             const revision = draftRevision.current
             setSaveError('')
             void execute(labelOf(t, 'settings.save'), () => call('settings', { settings }), {
@@ -2085,7 +2120,7 @@ window.__ModuleLoader__.load({
           }
           function doSavePreset() {
             const name = presetName.trim()
-            if (!name || teamError) return
+            if (!name || teamError || fixedError || fixedPending) return
             const payload = teamPresetPayload(settings)
             const done = () => { setPresetName(''); setSelectedPreset(name) }
             const run = overwrite => void execute(labelOf(t, 'settings.presetSave'),
@@ -2143,7 +2178,7 @@ window.__ModuleLoader__.load({
               (brief || '').trim(),
               `${labelOf(t, 'brief.mode')}: ${labelOf(t, `mode.${settings.mode}`)}`,
               `${labelOf(t, 'brief.reuse')}: ${labelOf(t, `reuse.${settings.reuse}`)}`,
-              custom && assigned ? teamText(assigned) : `${labelOf(t, 'brief.variants')}: ${settings.variants}`,
+              custom ? teamText(assigned) : smart ? labelOf(t, 'help.smart') : null,
               `${labelOf(t, 'brief.selected')}: ${chosen.length ? chosen.join(', ') : labelOf(t, 'brief.none')}`,
             ]
             const text = lines.filter(Boolean).join('\n')
@@ -2196,17 +2231,18 @@ window.__ModuleLoader__.load({
             }, icon(entry.icon, 14), entry.label)))
           }
           const invalidRepo = settings.github && !validUrl(settings.github)
-          const validationError = teamError || (invalidRepo ? labelOf(t, 'sync.invalidUrl') : '')
+          const fixedError = fixed && (estimateError || activePreview?.policyError)
+          const fixedPending = fixed && !activePreview && !estimateError
+          const validationError = teamError || fixedError || (invalidRepo ? labelOf(t, 'sync.invalidUrl') : '')
           const issue = validationError || saveError || loadError
-          const activeModeHelp = settings.mode === 'ask' ? 'home.ask' : `help.${settings.mode}`
-          const customPreview = custom && currentEstimate?.find(row => row.mode === 'custom')
-          const estimateWarning = custom && (estimateError || customPreview?.policyError ||
-            (customPreview?.budgetExceeded && labelOf(t, 'home.over')))
+          const activeModeHelp = `help.${settings.mode}`
+          const estimateWarning = (custom || fixed || smart) && (estimateError || activePreview?.policyError ||
+            (activePreview?.budgetExceeded && labelOf(t, 'home.over')))
           function quickField(key, options) {
             const title = labelOf(t, `home.${key}`)
             const selected = settings[key]
             const isPair = key === 'selection'
-            const caption = value => labelOf(t, isPair || value === 'ask' || value === 'original'
+            const caption = value => labelOf(t, isPair || value === 'original'
               ? `home.${value}` : `${key}.${value}`)
             const tip = labelOf(t, key === 'mode' ? activeModeHelp : `help.${selected}`)
             return h('div', { className: 'mcb-homeField' },
@@ -2291,10 +2327,14 @@ window.__ModuleLoader__.load({
                   quickField('selection', SELECTION_KEYS),
                   quickField('reuse', REUSE_KEYS),
                 ),
-                custom && h('p', { className: 'mcb-hint', role: 'status' }, labelOf(t, `mgmt.mode.${mgmt.mode}`), ' · ',
+                (custom || smart) && h('p', { className: 'mcb-hint', role: 'status' },
+                  custom ? labelOf(t, `mgmt.mode.${mgmt.mode}`) : labelOf(t, 'estimate.proposal'), ' · ',
                   formatVars(labelOf(t, 'home.limits'), { agents: settings.projectLimit,
                     tokens: settings.tokenBudget ? formatNumber(settings.tokenBudget) : labelOf(t, 'home.noLimit') })),
-                !custom && settings.mode !== 'ask' && help(activeModeHelp),
+                settings.mode === 'energy' && help(activeModeHelp),
+                fixed && !matchingEstimate && teamStatus(),
+                fixed && activePreview && !activePreview.policyError && h('p', { className: 'mcb-hint', role: 'status' }, fixedEstimate(activePreview)),
+                settings.mode === 'master' && settings.projectLimit < 33 && help('home.masterLimit'),
                 settings.reuse === 'specified' && !settings.selected.length && help('help.noneSelected'),
                 h('div', { className: 'mcb-row mcb-homeLinks' },
                   h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'ghost',
@@ -2735,14 +2775,14 @@ window.__ModuleLoader__.load({
                     help(`help.${settings.mode}`, true),
                     help('settings.teamBoardHint'),
                   ),
-                  h('section', { className: 'mcb-formCard' },
+                  h('section', { className: 'mcb-formCard', 'data-section':'budget', tabIndex:-1 },
                     h('h3', null, labelOf(t, 'settings.budgetTitle')),
                     h('div', { className: 'mcb-budgetGrid' },
                       ...[
                         ['projectLimit', 'settings.projectLimit', 'help.projectLimit', 1, 128],
                         ['maxAgents', 'settings.maxAgents', 'help.maxAgents', 1, 8],
                         ['tokenBudget', 'settings.tokenBudget', 'help.tokenBudget', 0, 100000000],
-                      ].filter(([key])=>custom || key==='maxAgents').map(([key, title, hintKey, min, max]) => h('div', { key },
+                      ].map(([key, title, hintKey, min, max]) => h('div', { key },
                         h('span', { className: 'mcb-label' },
                           h('label', { htmlFor: `mcb-num-${key}` }, labelOf(t, title)),
                           h(HelpTip, { text: labelOf(t, hintKey), label: labelOf(t, title) })),
@@ -2753,7 +2793,7 @@ window.__ModuleLoader__.load({
                         }),
                       )),
                     ),
-                    custom && h('div', { className: 'mcb-switchRow' },
+                    h('div', { className: 'mcb-switchRow' },
                       h('div', null,
                         h('strong', null, labelOf(t, 'settings.autoBatch'),
                           h(HelpTip, { text: labelOf(t, 'help.autoBatch'), label: labelOf(t, 'settings.autoBatch') })),
@@ -2764,7 +2804,7 @@ window.__ModuleLoader__.load({
                         onClick: () => patchSettings({ autoBatch: !settings.autoBatch }),
                       }),
                     ),
-                    custom ? help('settings.budgetNote', true) : help('help.numbers'),
+                    help('settings.budgetNote', true),
                   ),
                 ),
                 custom && h('section', { className: 'mcb-formCard' },
@@ -2845,7 +2885,7 @@ window.__ModuleLoader__.load({
                     ),
                     h('button', {
                       type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
-                      disabled: !!busy || !presetName.trim() || !!teamError, onClick: doSavePreset,
+                      disabled: !!busy || !presetName.trim() || !!teamError || !!fixedError || fixedPending, onClick: doSavePreset,
                     }, icon('check', 12), labelOf(t, 'settings.presetSave')),
                   ),
                   !presets.length && help('settings.presetEmpty'),
@@ -2857,7 +2897,7 @@ window.__ModuleLoader__.load({
                       h('button', {
                         type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'primary',
                         title: labelOf(t, 'team.example30Hint'), disabled: awaitingTeam,
-                        onClick: () => applySuggestedTeam('large',true),
+                        onClick: () => applySuggestedTeam('large'),
                       }, icon('plus', 12), labelOf(t, 'team.example30')),
                       h('button', {
                         type: 'button', className: 'mcb-btn mcb-sm', disabled: automatic || !!mgmt.countLocks.length,
@@ -3129,25 +3169,33 @@ window.__ModuleLoader__.load({
                             type: 'button', className: 'mcb-btn mcb-sm',
                             onClick: retryEstimate,
                           }, icon('refresh', 12), labelOf(t, 'common.refresh')),
-                          custom && h('button', {
+                          !settings.autoBatch && h('button', {
                             type: 'button', className: 'mcb-btn mcb-sm',
                             onClick: () => patchSettings({ autoBatch: true }),
                           }, labelOf(t, 'team.fixBatch')))) :
                         currentEstimate ? currentEstimate.map(row => {
+                          if (row.policyError || row.needsProposal || row.mode === 'smart' || FIXED_TEAMS.includes(row.mode)) {
+                            const summary = row.policyError || (row.needsProposal || row.mode === 'smart'
+                              ? labelOf(t, 'estimate.proposal') : fixedEstimate(row, true))
+                            return h('div', { key: row.mode, className: 'mcb-estimateBlock' },
+                              h('div', { className: 'mcb-estimate' },
+                                h('strong', null, labelOf(t, `mode.${row.mode}`)),
+                                h('span', null, summary)),
+                              !row.policyError && row.budgetExceeded && h('p', { className: 'mcb-estimateWarn' }, labelOf(t, 'estimate.exceed')))
+                          }
                           const isCustom = row.mode === 'custom'
-                          const preview = localFusionPreview(normalizeTeam(row.team || assigned), mgmt)
-                          const extraSeats = typeof row.extraSeats === 'number' ? row.extraSeats : preview.extraSeats
+                          const extraSeats = row.extraSeats ?? (isCustom ? localFusionPreview(normalizeTeam(row.team || assigned), mgmt).extraSeats : 0)
                           return h('div', { key: row.mode, className: 'mcb-estimateBlock' },
                             h('div', { className: 'mcb-estimate' },
                               h('strong', null, labelOf(t, `mode.${row.mode}`)),
                               h('span', null,
-                                row.policyError || (row.overBudget ? labelOf(t, 'team.adjust') : [
+                                row.overBudget ? labelOf(t, 'team.adjust') : [
                                   formatVars(labelOf(t, 'help.team'), { people: row.headcount, drafts: row.variants }),
                                   isCustom ? null : [
                                     row.fuse_role && labelOf(t, 'help.fusion'),
                                     labelOf(t, row.independent_review ? 'help.reviewOn' : 'help.reviewOff'),
                                   ].filter(Boolean).join(' · '),
-                                ].filter(Boolean).join(' · '))),
+                                ].filter(Boolean).join(' · ')),
                             ),
                             isCustom && h('div', { className: 'mcb-estimateDetails' },
                               h('div', null, teamText(row.team || assigned)),
@@ -3225,7 +3273,7 @@ window.__ModuleLoader__.load({
                       ...[
                         ['variants', labelOf(t, 'settings.variants'), 1, 4],
                         ['retries', labelOf(t, 'settings.retries'), 0, 3],
-                      ].filter(([key]) => !custom || key !== 'variants').map(([key, title, min, max]) => h('div', { key },
+                      ].filter(([key]) => key !== 'variants' || (custom && automatic)).map(([key, title, min, max]) => h('div', { key },
                         h('label', { className: 'mcb-label', htmlFor: `mcb-num-${key}` }, title),
                         h('input', {
                           id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
@@ -3234,7 +3282,8 @@ window.__ModuleLoader__.load({
                         }),
                       )),
                     ),
-                    help(custom ? 'team.budgetHint' : 'help.numbers', true),
+                    help(custom ? (automatic ? 'team.autoHint' : 'team.budgetHint') : 'help.numbers', true),
+                    (fixed || settings.mode === 'ask') && help('help.fixed'),
                     custom && !awaitingTeam && h('strong', { style: { fontSize: 12 } }, teamText(assigned)),
                     ...[
                       ['research', 'settings.research'],
@@ -3242,7 +3291,7 @@ window.__ModuleLoader__.load({
                       ['independentReview', 'settings.independentReview'],
                       ['split', 'settings.split'],
                       ['memory', 'settings.memory'],
-                    ].filter(([key]) => !custom || key !== 'independentReview').map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
+                    ].filter(([key]) => !custom || automatic || key !== 'independentReview').map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
                       h('div', null, h('strong', null, labelOf(t, labelKey)), help(`help.${key}`)),
                       h('button', {
                         type: 'button', role: 'switch', className: 'mcb-switch',
@@ -3257,8 +3306,8 @@ window.__ModuleLoader__.load({
                 h('div', null, issue ? h('div', { role: 'alert', className: 'mcb-assignmentError' },
                   issue, ' ', (validationError || saveError) && h('button', {
                     type: 'button', className: 'mcb-btn mcb-sm',
-                    onClick: () => showSettings(teamError ? 'team' : invalidRepo ? 'github' : custom ? 'team' : 'mode'),
-                  }, labelOf(t, 'home.fix'))) :
+                    onClick: () => fixed && estimateError ? retryEstimate() : showSettings(fixedError ? 'budget' : teamError ? 'team' : invalidRepo ? 'github' : custom ? 'team' : 'mode'),
+                  }, labelOf(t, fixed && estimateError ? 'team.retry' : 'home.fix'))) :
                   tab === 'settings' ? help('help.save') : awaitingTeam ? teamStatus() : estimateWarning ?
                     h('div', { role: 'status', className: 'mcb-assignmentError' }, estimateWarning, ' ',
                       h('button', { type: 'button', className: 'mcb-btn mcb-sm', onClick: () => showSettings('estimate') },
@@ -3267,7 +3316,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'mcb-row' },
                   h('button', { type: 'button', className: 'mcb-btn', onClick: closeWorkshop }, labelOf(t, 'common.close')),
                   h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
-                    disabled: !!busy || loading || !data || !settingsDirty || !!validationError, onClick: doSaveSettings },
+                    disabled: !!busy || loading || !data || !settingsDirty || !!validationError || fixedPending, onClick: doSaveSettings },
                     icon('check', 14), labelOf(t, 'settings.save'))),
               ),
             ),

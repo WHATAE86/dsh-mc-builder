@@ -123,9 +123,9 @@ class FinishTests(unittest.TestCase):
         self.assertEqual(F.finish(self.out, self.delivery)['verdict'], 'pause')
 
     def test_team_veto_and_old_roster_cannot_be_skipped(self):
-        task = T.make_plan(example_house.scene()[1]['brief'], self.out, data_version=5023, size=(33,24,33))
+        task = T.make_plan(example_house.scene()[1]['brief'], self.out, data_version=5023, size=(33,24,33),_legacy_demo=True)
         store(self.out / '任务清单.json', task)
-        T.roster(self.out, task, confirmed=T.roster(self.out, task)['digest'])
+        T.roster(self.out, task, confirmed=T.roster(self.out, task)['digest'],accept_lead=True)
         image = self.out / '方案对比.png'
         image.write_bytes((self.delivery / '预览/总览.png').read_bytes())
         store(self.out / '方案对比.json', dict(sheet_sha256=digest(image), entries=task['roles']))

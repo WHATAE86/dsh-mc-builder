@@ -39,6 +39,9 @@ def automatic_team(settings):
     if cap<=1: return team
     team['designers']=1
     remaining=cap-2
+    if remaining:
+        team['builders']=1
+        remaining-=1
     if remaining and settings.get('independentReview',True):
         team['reviewers']=1
         remaining-=1

@@ -90,8 +90,9 @@ class StudioFlow(unittest.TestCase):
 
     def test_estimate_matches_workflow_without_saving(self):
         estimates=self.call('estimate',settings=dict(mode='ask',maxAgents=6,variants=3,retries=2))
-        self.assertEqual([x['headcount'] for x in estimates],[1,3,6,6,6])
-        self.assertEqual([x['variants'] for x in estimates],[1,1,3,3,3])
+        self.assertEqual([x['headcount'] for x in estimates],[1,7,20,30,6])
+        self.assertEqual([x['variants'] for x in estimates],[1,1,3,4,2])
+        self.assertEqual([x['construction'] for x in estimates[1:4]],[4,9,15])
         self.assertFalse(estimates[0]['independent_review'])
         self.assertTrue(estimates[2]['fuse_role'])
         self.assertFalse(self.home.exists())

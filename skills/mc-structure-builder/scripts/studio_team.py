@@ -29,6 +29,7 @@ if str(SCRIPTS) not in sys.path:
 from studio_budget import (ROLE_KEYS as JOB_KEYS, STAGES as BUDGET_STAGES,
                            automatic_team, normalize_team, validate_allocation, summary)
 from studio_policy import normalize_management, management_summary
+import studio_tiers as tiers
 
 SCHEMA_PLAN = "mc-studio/plan/1"
 SCHEMA_PROPOSAL = "mc-studio/proposal/1"
@@ -45,7 +46,7 @@ NATIVE_TOOLS = ["subagent", "send_message", "list_agents"]
 EXTENDED_STAGES = ("prepare", "design", "integrate", "build", "review")
 EXT_SETTING_KEYS = ("projectLimit", "autoBatch", "tokenBudget", "roleModels", "management")
 
-# headcount 均含主管；人数 = 主管 + 设计/短任务 + 融合角色 + 独立评审角色
+# Legacy draft-only defaults for old fixtures and the offline demo. New teams use tiers.
 MODES: dict[str, dict[str, Any]] = {
     "energy": dict(headcount=1, drafts=0, short=False, fuse_role=False,
                    independent_review=False, retries=0, research=False, extract=False,
@@ -301,6 +302,8 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
     if ui.get("mode") == "ask" and not explicit_mode:
         raise ValueError("UI mode=ask 需先向用户确认，并由明确 --mode 覆盖")
     effective = explicit_mode or ui.get("mode") or raw
+    if effective=='smart':
+        raise ValueError('AI 智能组队必须先运行 studio_manager.py propose --smart，展示提案并确认')
     if effective not in MODES and effective != "custom":
         raise ValueError(f"未知模式 {effective}，可用 energy/standard/premium/master/custom")
     if reuse not in REUSES:
@@ -308,11 +311,22 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
     if selection not in SELECTIONS:
         raise ValueError(f"未知评选方式 {selection}")
 
+    if effective in tiers.TIERS and not overrides.get('_legacy_demo'):
+        source={**ui,**overrides}
+        source.setdefault('projectLimit',30)
+        source.setdefault('maxAgents',6)
+        team,notes=tiers.allocation(effective,source)
+        source.update(customTeam=team,roleModels={},management={'mode':'manual'})
+        cfg=_extended_settings(source,{},reuse=reuse,selection=selection)
+        cfg.update(mode=effective,target=1+sum(tiers.TIERS[effective]),construction=tiers.crew(team),downgraded=notes,
+                   stageBatches=management_summary(team,source)['stageBatches'])
+        return cfg
     explicit_team = overrides.get('customTeam', ui.get('customTeam', {}))
     extended = (effective == 'custom' and (
         any(k in ui or k in overrides for k in EXT_SETTING_KEYS)
         or (isinstance(explicit_team, dict) and bool(set(explicit_team) - set(ROLE_LIMITS)))
         or bool(overrides.get('extended'))
+        or explicit_team=={}
     ))
     if extended:
         return _extended_settings(ui, overrides, reuse=reuse, selection=selection)
@@ -777,7 +791,7 @@ def dispatch_calls(plan: dict, *, stage='design', rework_issues=None):
     return calls
 
 
-def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
+def roster(out: Path, plan: dict, confirmed: str | None = None, *, accept_lead=False) -> dict:
     """Summarize the plan without tool arguments. Only the lead records user assent."""
     cfg = plan['settings']
     import studio_zones as zones
@@ -788,14 +802,18 @@ def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
     digest = hashlib.sha256(json.dumps(frozen, ensure_ascii=False, sort_keys=True,
                                       separators=(',', ':')).encode('utf8')).hexdigest()
     receipt = out / '分工确认.json'
+    gaps=tiers.shortages(plan,_load(site) if site.is_file() else None)
+    if accept_lead and not confirmed:
+        raise ValueError('须在用户明确接受主管补位后，同时提供已展示的分工摘要')
     if confirmed is not None:
         if confirmed != digest:
             raise ValueError('分工与展示的计划不一致，请重新展示并确认')
-        if cfg['subagents']:
-            _store(receipt, dict(digest=digest))
-    approved = receipt.is_file() and _load(receipt).get('digest') == digest
+        if cfg['subagents'] and (not gaps or accept_lead):
+            _store(receipt, dict(digest=digest,acceptedGaps=gaps))
+    prior = _load(receipt) if receipt.is_file() else {}
+    approved = prior.get('digest')==digest and (not gaps or prior.get('acceptedGaps')==gaps)
     status = ('solo' if not cfg['subagents'] else
-              'confirmed' if approved else 'confirmation_required')
+              'confirmed' if approved else 'staffing_required' if gaps else 'confirmation_required')
     groups = {'short':'planners', 'draft':'designers', 'integrate':'integrators', 'review':'reviewers'}
     rows = []
     for group in ('roles','integrators','builders','reviewers'):
@@ -817,6 +835,10 @@ def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
         row['modelCode'] = bucket['code']
         by_stage.setdefault(row['stage'],[]).append(row['agent'])
     return dict(status=status, digest=digest, calls=[], team=cfg['team'],
+                construction=len(plan.get('builders',[])),shortages=gaps,
+                choices=tiers.CHOICES if status=='staffing_required' else [],
+                target=cfg.get('target'),downgraded=cfg.get('downgraded',[]),
+                tokenEstimate=cfg.get('tokenEstimate'),tokenBudget=cfg.get('tokenBudget'),
                 duties=zones.duties(plan),gaps=zones.gaps(plan),scopes=zones.scopes(out,plan),
                 modelGroups=list(by_model.values()), stageGroups=by_stage,
                 headcount=cfg['headcount'] + cfg.get('extraSeats',0), lead=1,
@@ -1520,7 +1542,7 @@ def run_demo(out: str | Path, *, gate: bool = True, mode: str = "master",
               for y in range(g.Y) for x in range(g.X) for z in range(g.Z)
               if (code := int(g.blocks[y, x, z])) != 0]
     size = [g.X, g.Y, g.Z]
-    plan = make_plan(base_plan["brief"], out, mode=mode, selection="auto",
+    plan = make_plan(base_plan["brief"], out, mode=mode, selection="auto",_legacy_demo=True,
                      data_version=5023, size=size, camera=_camera_from(size))
     plan["simulated_roles"] = True
     for r in plan["roles"] + [x for x in (plan.get("integrator"), plan.get("reviewer")) if x]:
@@ -1656,7 +1678,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("plan", parents=[common])
     p.add_argument("--brief", required=True)
-    p.add_argument("--mode", choices=[*MODES, "custom", "ask"])
+    p.add_argument("--mode", choices=[*MODES, "custom", "smart", "ask"])
     p.add_argument("--reuse", choices=REUSES)
     p.add_argument("--selection", choices=SELECTIONS)
     p.add_argument("--solo", action="store_true", help="等价 energy，总人数 1，无子智能体")
@@ -1671,6 +1693,7 @@ def main(argv: list[str] | None = None) -> int:
 
     roster_cmd = sub.add_parser('roster', parents=[common])
     roster_cmd.add_argument('--confirmed', metavar='DIGEST', help='仅在用户明确批准已展示的名单后登记该计划摘要')
+    roster_cmd.add_argument('--accept-lead',action='store_true',help='仅在用户明确接受主管承担全部缺岗时登记')
     d = sub.add_parser("dispatch", parents=[common])
     d.add_argument("--stage", default="all", choices=["all", "design", "integrate", "review"])
     d.add_argument("--emit", action="store_true")
@@ -1722,17 +1745,18 @@ def main(argv: list[str] | None = None) -> int:
         _store(out / "任务清单.json", plan)
         _store(out / "派发指令.json", staged_dispatch(plan))
         short({"headcount": plan["settings"]["headcount"],
+               'construction':len(plan.get('builders',[])),
                "subagents": plan["settings"]["subagents"],
                "stage_order": plan["stage_order"], "downgraded": plan["settings"]["downgraded"]})
         return 0
     if args.cmd == 'roster':
-        short(roster(out, _load(out / '任务清单.json'), args.confirmed))
+        short(roster(out, _load(out / '任务清单.json'), args.confirmed,accept_lead=args.accept_lead))
         return 0
     if args.cmd == "dispatch":
         plan = _load(out / "任务清单.json")
         if args.emit and not plan.get('extended'):
             listing = roster(out, plan)
-            if listing['status'] == 'confirmation_required':
+            if listing['status'] not in ('confirmed','solo'):
                 short(listing)
                 return 0
         data = staged_dispatch(plan)

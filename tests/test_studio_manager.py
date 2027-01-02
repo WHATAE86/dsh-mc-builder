@@ -168,6 +168,21 @@ class PolicyAndSummary(ManagerCase):
 
 
 class ProposeFlow(ManagerCase):
+    def test_smart_shortcut_requires_approval_without_rewriting_manual_preferences(self):
+        self.write_settings(mode='smart',customTeam=team(),management=management(mode='manual',countLocks=['builders']))
+        original=self.settings_file.read_bytes()
+        self.write_proposal(team=team(builders=3))
+        self.assertEqual(self.propose()[0],1)
+        self.write_proposal(team=team())
+        self.assertEqual(self.propose(confirmed=True)[0],1)
+        code,preview=self.propose()
+        self.assertEqual(code,0,self.last_stderr)
+        self.assertEqual(preview['status'],'preview')
+        self.assertFalse((self.out/M.PLAN_FILE).exists())
+        self.assertEqual(self.propose(confirmed=True)[1]['status'],'confirmed')
+        self.assertEqual(self.settings_file.read_bytes(),original)
+        self.assertEqual(R.next_batch(self.out,limit=8,running=1)['status'],'confirmation_required')
+
     def test_omitted_models_preserve_every_user_lock(self):
         locked={'integrators':dict(provider='mock',model='alpha')}
         self.write_settings(customTeam=team(),roleModels=locked,

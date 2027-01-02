@@ -27,7 +27,7 @@ def _save(path, value):
 def _plan(out):
     plan = T._load(out/'任务清单.json')
     if not plan.get('extended') or plan.get('schema') != T.SCHEMA_PLAN:
-        raise ValueError('请用新版自定义分工生成项目；普通档位沿用 studio_team.py')
+        raise ValueError('新版施工团队使用分批执行；旧版非扩展任务请先核对分工')
     if Path(plan['out']).resolve() != out:
         raise ValueError('项目目录已改变，请在新目录重新规划')
     cfg=plan['settings']
@@ -237,7 +237,7 @@ def next_batch(folder, *, limit, running, spent=0, usage=None, resume=False, del
             return {'status':'unavailable','calls':[],'choices':['solo','pause'],
                     'message':'当前不能派发子智能体。可确认改由主管单人建造（无独立验收）或暂停，已有成果保留。'}
         listing=T.roster(out,plan)
-        if listing['status']=='confirmation_required':return listing
+        if listing['status'] not in ('confirmed','solo'):return listing
         state=T._load(path) if path.exists() else dict(plan=stamp,spent=0,reserved=LEAD_ESTIMATE,pending=[],waves=0)
         if state['plan']!=stamp:raise ValueError('分工已更改，请另建项目目录')
         if usage is not None:

@@ -227,6 +227,15 @@ def propose(args):
         raise ValueError('brief 不能为空')
     size = T.check_volume([int(v) for v in args.size.split(',')])
     settings, mgmt_raw, had_management = _load_settings(args)
+    smart = settings.get('mode')=='smart' or getattr(args,'smart',False)
+    within = getattr(args,'within',None)
+    if within is not None:
+        if not smart or not 1<=within<=settings['projectLimit']:
+            raise ValueError('仅智能组队可指定不超过原项目上限的重排人数')
+        settings = {**settings,'projectLimit':within}
+    if smart:
+        # This is a per-project override. Do not mutate the saved manual team or locks.
+        mgmt_raw=normalize_management({**mgmt_raw,'mode':'assisted'})
     mode = mgmt_raw['mode']
     proposal = _clean_proposal(T._load(Path(args.proposal)) if args.proposal else {}, manual=(mode == 'manual'))
     models = _load_models(args.models)
@@ -250,6 +259,8 @@ def propose(args):
         fusion_phases = _validate_fusion_phases(proposal.get('fusionPhases'), mgmt_raw)
         mgmt = normalize_management({**mgmt_raw, **({'fusionPhases': fusion_phases} if fusion_phases else {})})
         team = normalize_team(proposal.get('team'))
+        if smart and not any(team.values()):
+            raise ValueError('智能组队不能悄悄退回单人建造，请重新提案或明确选择单人建造')
         _validate_locks(team, mgmt, settings)
         existing_models = settings.get('roleModels', {})
         role_models = _clean_role_models(proposal.get('roleModels'), models, mgmt, existing_models,
@@ -298,12 +309,13 @@ def propose(args):
         status = 'manual'
 
     write_plan = status in ('confirmed', 'ready', 'manual')
-    plan = None
+    plan = _plan_with_management(brief.strip(), out, merged_settings, team, size, args.data_version)
+    gaps=T.tiers.shortages(plan)
     if write_plan:
-        plan = _plan_with_management(brief.strip(), out, merged_settings, team, size, args.data_version)
         _save(out / PLAN_FILE, plan)
         _save(out / DISPATCH_FILE, T.staged_dispatch(plan))
     result = dict(status=status, mode=mode, digest=digest, team=team, roleModels=role_models,
+                  construction=len(plan['builders']),shortages=gaps,choices=T.tiers.CHOICES if gaps else [],
                   reason=reason, summary=summary, settings=merged_settings,
                   proposalFile=PROPOSAL_FILE,
                   taskList=PLAN_FILE if write_plan else None,
@@ -493,6 +505,8 @@ def main(argv=None):
     pr.add_argument('--proposal', type=Path)
     pr.add_argument('--models', type=Path)
     pr.add_argument('--confirmed', action='store_true')
+    pr.add_argument('--smart',action='store_true',help='本次选择智能组队，强制提案预览与确认，不改个人设置')
+    pr.add_argument('--within',type=int,help='仅本次重排时限制总人数，不能提高项目上限')
     ad = sub.add_parser('adjust', help='动态调整未派发工作')
     ad.add_argument('--out', type=Path, required=True)
     ad.add_argument('--proposal', type=Path, required=True)

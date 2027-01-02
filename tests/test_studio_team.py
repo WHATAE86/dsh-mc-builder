@@ -28,24 +28,24 @@ class StudioTeamTests(unittest.TestCase):
         self.assertEqual(e['subagents'], 0)
         self.assertFalse(e['fuse_role'])
         s = T.settings_for_mode('standard')
-        self.assertIn(s['headcount'], (2, 3))
+        self.assertEqual((s['headcount'],s['construction']), (7,4))
         self.assertTrue(s['independent_review'])
         for cap in range(1, 9):
-            for mode in (*T.MODES, 'custom'):
+            for mode in ('energy','custom'):
                 cfg = T.settings_for_mode(mode, maxAgents=cap)
                 self.assertLessEqual(cfg['headcount'], cap)
         self.assertEqual(T.settings_for_mode('master', explicit_mode='energy', settings={'mode':'premium'})['subagents'], 0)
         p = T.settings_for_mode('premium')
-        self.assertTrue(4 <= p['headcount'] <= 6)
+        self.assertEqual((p['headcount'],p['construction']),(20,9))
         self.assertTrue(p['independent_review'])
         m = T.settings_for_mode('master')
-        self.assertTrue(7 <= m['headcount'] <= 8)
+        self.assertEqual(m['headcount'],30)
         c = T.settings_for_mode('custom', settings={'maxAgents': 8})
-        self.assertEqual(c['headcount'], 8)
-        self.assertEqual(c['subagents'], 7)
+        self.assertGreaterEqual(c['team']['builders'],1)
+        self.assertEqual(c['subagents'],c['headcount']-1)
         self.assertEqual(T.NATIVE_TOOLS, ['subagent', 'send_message', 'list_agents'])
         d = T.settings_for_mode('master', maxAgents=4)
-        self.assertLessEqual(d['headcount'], 4)
+        self.assertLessEqual(d['peak'], 4)
         self.assertTrue(d['downgraded'])
         with self.assertRaisesRegex(ValueError, 'ask'):
             T.settings_for_mode('ask', settings={'mode': 'ask'})
@@ -55,7 +55,7 @@ class StudioTeamTests(unittest.TestCase):
                                              settings={'independentReview': False})['independent_review'])
 
     def test_plan_staged_dispatch_and_opinion_files(self):
-        plan = self._plan(mode='premium')
+        plan = self._plan(mode='premium',_legacy_demo=True)
         T._store(self.out / '任务清单.json', plan)
         self.assertEqual(len(plan['roles']), 3)
         self.assertEqual(plan['integrator']['opinion_file'], '融合/融合意见.json')
@@ -115,7 +115,7 @@ class StudioTeamTests(unittest.TestCase):
         return d
 
     def _setup_design(self, mode='premium'):
-        plan = self._plan(mode=mode, selection='auto')
+        plan = self._plan(mode=mode, selection='auto',_legacy_demo=True)
         T._store(self.out / '任务清单.json', plan)
         for r in plan['roles']:
             if r['kind'] == 'short':
@@ -282,14 +282,15 @@ class StudioTeamTests(unittest.TestCase):
                                 *args, '--out', str(self.out)], capture_output=True, text=True, encoding='utf8')
             self.assertEqual(r.returncode, 0, r.stderr)
             return json.loads(r.stdout)
-        plan = self._plan(mode='premium')
+        plan = self._plan(mode='premium',_legacy_demo=True)
         T._store(self.out / '任务清单.json', plan)
         listing = run('roster')
-        self.assertEqual(listing['status'], 'confirmation_required')
+        self.assertEqual(listing['status'], 'staffing_required')
         self.assertEqual(run('dispatch','--stage','design','--emit'), listing)
         self.assertEqual(listing['calls'], [])
         self.assertNotIn('prompt', str(listing))
-        self.assertEqual(run('roster','--confirmed',listing['digest'])['status'], 'confirmed')
+        self.assertEqual(run('roster','--confirmed',listing['digest'])['status'], 'staffing_required')
+        self.assertEqual(run('roster','--confirmed',listing['digest'],'--accept-lead')['status'], 'confirmed')
         for stage in ('design','integrate','review'):
             self.assertEqual(run('dispatch','--stage',stage,'--emit'), T.dispatch_calls(plan,stage=stage))
         self.assertEqual(T.roster(self.out, self._plan(mode='energy'))['status'], 'solo')
@@ -319,7 +320,11 @@ class StudioTeamTests(unittest.TestCase):
         r2 = subprocess.run([sys.executable, '-B', str(S / 'studio_team.py'), 'dispatch',
                              '--out', str(self.out), '--stage', 'integrate'],
                             capture_output=True, text=True, encoding='utf8')
-        self.assertEqual(json.loads(r2.stdout)['calls'], 1)
+        self.assertEqual(r2.returncode,0,r2.stderr)
+        hint = json.loads(r2.stdout)
+        self.assertEqual(hint['runner'],'studio_run.py next')
+        self.assertEqual(hint['stages']['integrate'],1)
+        self.assertEqual(hint['stages']['build'],1)
         self.assertLess(len(r.stdout), 200)  # CLI 输出简短
 
     def test_demo_simulated_roles_gate_and_fusion_drives_final_build(self):

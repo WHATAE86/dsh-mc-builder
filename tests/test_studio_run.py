@@ -93,11 +93,24 @@ class ProjectBatches(unittest.TestCase):
     def test_same_three_integrators_used_in_four_stages(self):
         self.exercise(True)
 
-    def exercise(self,shared):
-        plan=self.plan(**(dict(management=dict(fusionMode='always',fusionScopes=list(policy.SCOPES)),
+    def test_fixed_presets_reach_full_scale_build_and_review(self):
+        for mode,workers in [('standard',4),('premium',9),('master',15)]:
+            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as d:
+                self.out=Path(d).resolve()
+                self.exercise(False,mode,workers)
+
+    def exercise(self,shared,mode=None,workers=None):
+        if mode:
+            plan=t.make_plan('住宅，精细内饰与完整园林',self.out,mode=mode,settings=dict(maxAgents=8,projectLimit=33),size=[33,24,33],data_version=5023)
+            t._store(self.out/'任务清单.json',plan)
+            listing=t.roster(self.out,plan)
+            self.assertEqual(listing['construction'],workers)
+            self.assertEqual(t.roster(self.out,plan,listing['digest'])['status'],'confirmed')
+        else:
+            plan=self.plan(**(dict(management=dict(fusionMode='always',fusionScopes=list(policy.SCOPES)),
                      roleModels={'roofers':dict(provider='test',model='roof-model'),
                                  'integrators':dict(provider='test',model='panel-model')}) if shared else {}))
-        self.assertEqual(b.summary(TEAM,plan['settings'])['tokenEstimate'],159500)
+            self.assertEqual(b.summary(TEAM,plan['settings'])['tokenEstimate'],159500)
         source,meta=example_house.scene()
         blocks=[[int(x),int(y),int(z),source.get(x,y,z)] for y,x,z in zip(*source.blocks.nonzero())]
         patch={r['role']:blocks.pop() for r in plan['builders']}
@@ -115,7 +128,7 @@ class ProjectBatches(unittest.TestCase):
                         self.assertEqual(args['agent'],'mc-'+role);reused.append(args['agent'])
                     else:
                         self.assertNotIn(args['name'],names);names.add(args['name'])
-                    if call['job']=='roofers': self.assertEqual(args['model'],'roof-model')
+                    if not mode and call['job']=='roofers': self.assertEqual(args['model'],'roof-model')
                     elif shared and call['job']=='integrators' and call['tool']=='subagent':
                         self.assertEqual(args['model'],'panel-model')
                     else:self.assertNotIn('model',args)
@@ -147,7 +160,7 @@ class ProjectBatches(unittest.TestCase):
                 t._store(file,dict(original,blocks=[[*blocks[0][:3],'minecraft:diamond_block']]))
                 with self.assertRaises(ValueError):run.assemble(self.out)
                 t._store(file,original)
-                self.assertEqual(run.assemble(self.out)['workers'],11)
+                self.assertEqual(run.assemble(self.out)['workers'],workers or 11)
             elif status=='deliver':
                 path=self.out/'装配方案.json';assembled=t._load(path);g,metadata=run.build_from(self.out)
                 self.assertEqual(len(assembled['blocks']),source.stats()['non_air'])
@@ -161,6 +174,12 @@ class ProjectBatches(unittest.TestCase):
                 r=t.review(self.out);self.assertEqual(r['verdict'],'pass',r['issues']);break
             else:self.fail(status)
         else:self.fail('workflow did not finish')
+        if mode:
+            self.assertEqual(len(names),plan['settings']['subagents'])
+            self.assertEqual(sum(n for stage,n in waves if stage=='build'),workers)
+            self.assertLessEqual(max(n for stage,n in waves),7)
+            self.assertEqual(len(waves),plan['settings']['batchCount'])
+            return
         self.assertEqual(len(names),29)
         self.assertEqual([w for w in waves if not w[0].startswith('fusion-')],
                          [('prepare',4),('design',6),('integrate',3),('build',7),('build',4),('review',5)])
