@@ -40,18 +40,22 @@ def main(argv=None):
 import sys
 sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
 from mcgen import Grid, shapes, curves, atelier
+from studio import Library
 import deliver
 
 SIZE = {args.size!r}
 
 def build():
     g = Grid(*SIZE)
+    library = Library({args.data_version})  # 可传 reuse 和 selected 覆盖本项目选项
+    # library.place(g, 'meridian:stairs.open', (x,y,z), steps=6)；检查覆盖数和楼板开口
     # 只在用户允许区域建造。用 shapes.staircase，宽拱用 grand_entrance。不要照抄示例坐标。
     # box 和 portals 均为闭区间 [x0,x1,y0,y1,z0,z1]；脚点是站立空气格，不是地板。
     plan = dict(brief='', ground_y=0, buildings=[],  # 原提示词和确认条件；每栋填 dict(name=...,box=[...],footprint_y=[低,高])
                 roofs=[],  # 屋面专用完整状态名列表；不要混用做墙或家具
                 seeds=[], targets=[], portals=[],  # 一个室外脚点、各层各厅脚点、入口净空盒
                 views=[],  # 三个 [眼睛xyz,目标xyz]：入口、室内/楼梯、全景
+                used_components=library.used, candidates=[],
                 origin='原创设计；未联网', revision='')  # 看草稿后记实际改进
     return g, plan
 

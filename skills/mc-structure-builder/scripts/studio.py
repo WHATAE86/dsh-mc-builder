@@ -1,0 +1,307 @@
+"""MC Studio local state, owner UI actions and compact agent-facing queries.
+
+The shared library is data only. User preferences, favourites, and unpublished
+candidates never live in the plugin checkout or in the public repository.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import uuid
+
+from mcgen import catalog, components, repository
+
+PLUGIN = Path(__file__).resolve().parents[3]
+URL = 'https://github.com/WHATAE86/mc-building-library.git'
+DEFAULT = dict(mode='ask', reuse='mixed', selection='auto', maxAgents=6, variants=3, retries=1,
+               research=True, extract=True, independentReview=True, split=True, memory=True,
+               github=URL, selected=[])
+OPTIONS = {'mode':('ask','energy','standard','premium','master','custom'),
+           'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
+LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3)}
+
+
+def home():
+    return Path(os.environ.get('MC_STUDIO_HOME') or Path(os.environ.get('DSH_HOME') or Path.home()/'.dsh')/'mc-builder'/'studio').resolve()
+
+
+def _settings(raw):
+    if not isinstance(raw,dict) or set(raw)-DEFAULT.keys():
+        raise ValueError('未知工坊设置')
+    settings = {**DEFAULT, 'selected':[], **raw}
+    for key, default in DEFAULT.items():
+        v = settings[key]
+        if type(v) is not type(default) or (key in OPTIONS and v not in OPTIONS[key]):
+            raise ValueError('设置无效：'+key)
+        if key in LIMITS and not LIMITS[key][0] <= v <= LIMITS[key][1]:
+            raise ValueError('设置超限：'+key)
+    if settings['github']:
+        repository._validate_url(settings['github'])
+    if len(settings['selected']) > 64 or any(not isinstance(key,str) or len(key)>129 or key.count(':')!=1 for key in settings['selected']):
+        raise ValueError('最多选 64 件，标识为 库:构件')
+    return settings
+
+
+def _absolute(value):
+    if not isinstance(value,str) or not Path(value).is_absolute() or value.startswith(('\\\\','//')):
+        raise ValueError('请输入本机绝对路径')
+    return Path(value)
+
+
+def _public(record):
+    return record['status'] in ('verified','featured')
+
+
+def _preview(root, cid):
+    p = root/'previews'/(cid+'.png')
+    if not p.is_file() or p.is_symlink() or p.stat().st_size>524288:
+        return ''
+    return 'data:image/png;base64,'+base64.b64encode(p.read_bytes()).decode('ascii')
+
+
+class Studio:
+    def __init__(self, store=None, plugin=PLUGIN):
+        self.home = Path(store or home()).resolve()
+        self.plugin = Path(plugin).resolve()
+        self.file = self.home/'studio.json'
+        self.data = {'mounts':[], 'ignored':[], 'favorites':[], 'settings':{}}
+        if self.file.exists():
+            self.data.update(json.loads(self.file.read_text(encoding='utf8')))
+        self.settings = _settings(self.data['settings'])
+        self.personal = self.home/'personal'
+        self.roots = {}
+        self.libs = {}
+        self.warnings = []
+
+    def save(self):
+        self.data['settings'] = self.settings
+        self.home.mkdir(parents=True,exist_ok=True)
+        catalog._atomic_write(self.file, json.dumps(self.data,ensure_ascii=False,indent=2).encode())
+
+    def discover(self):
+        roots = [self.personal, *map(Path,self.data['mounts']), self.plugin.parent/'mc-building-library']
+        portable = self.plugin/'libraries'
+        if portable.is_dir():
+            roots += [portable,*sorted(portable.iterdir())]
+        for root in roots:
+            if str(root) in self.data['ignored'] or not (root/'library.json').is_file():
+                continue
+            try:
+                data = catalog.scan(root)
+                key = data['id']
+                if root!=self.personal and key=='personal':
+                    raise ValueError('personal 是本机保留库名')
+                if key in self.libs:
+                    continue
+                self.libs[key],self.roots[key]=data,root
+            except (ValueError,OSError) as e:
+                self.warnings.append(str(e)[:240])
+        return self
+
+    def item(self, lib, cid):
+        for item in self.libs[lib]['items']:
+            if item['id']==cid:
+                return item
+        raise ValueError('构件不存在或已移除')
+
+    def describe(self, lib, item, full=False):
+        key = lib+':'+item['id']
+        result = {k:v for k,v in item.items() if k!='recipe'}
+        result.update(library=lib,favorite=key in self.data['favorites'],selected=key in self.settings['selected'],
+                      preview=_preview(self.roots[lib],item['id']))
+        if full:
+            recipe=item['recipe']
+            result['recipe'] = recipe if recipe['kind']!='snapshot' else {'kind':'snapshot','params':{'size':recipe['params'].get('size'),'blocks':len(recipe['params'].get('blocks',[]))}}
+        return result
+
+    def state(self,p):
+        all_items = [(k,i) for k,lib in self.libs.items() for i in lib['items']]
+        tokens = str(p.get('query','')).strip().lower().split()
+        def match(lib,item):
+            if p.get('library') and lib!=p['library']:
+                return False
+            for field in ('status','category'):
+                if p.get(field) and p[field]!=item[field]:
+                    return False
+            text = ' '.join([lib,item['id'],item['name'],item['category'],item['description'],*item['tags']]).lower()
+            return all(t in text for t in tokens) and (not p.get('favorite') or lib+':'+item['id'] in self.data['favorites'])
+        hits = [(k,i) for k,i in all_items if match(k,i)]
+        start,limit=max(0,int(p.get('offset',0))),max(1,min(int(p.get('limit',24)),48))
+        return dict(settings=self.settings,warnings=self.warnings, total=len(hits),
+                    counts=dict(all=len(all_items), **{s:sum(i['status']==s for _,i in all_items) for s in components.STATUSES}),
+                    libraries=[dict(id=k,name=v['name'],version=v['version'],root=str(self.roots[k]),
+                                    count=len(v['items']),writable=os.access(self.roots[k],os.W_OK),
+                                    synced=(self.roots[k]/'.mc-sync.json').exists() or (self.roots[k]/'.git').is_dir())
+                               for k,v in self.libs.items()],
+                    categories=sorted({i['category'] for _,i in all_items}),
+                    items=[self.describe(k,i) for k,i in hits[start:start+limit]])
+
+    def mount(self, path):
+        info=catalog.scan(path)
+        key=info['id']
+        if key=='personal' or key in self.libs and self.roots[key]!=path:
+            raise ValueError(f'同名库 {key} 已挂载，请先移除旧挂载（不会删除原文件）')
+        self.data['mounts']=list(dict.fromkeys([*self.data['mounts'],str(path)]))
+        self.data['ignored']=[m for m in self.data['ignored'] if m!=str(path)]
+        self.save()
+        return {'message':f"已挂载 {info['name']} · {len(info['items'])} 件"}
+
+    def collect(self, path):
+        with tempfile.TemporaryDirectory(dir=self.home) as work:
+            source=catalog.import_archive(path,Path(work)/'drafts')
+            items=catalog.scan(source)['items']
+            present=self.libs['personal']['items']
+            recipes=[i['recipe'] for i in present]
+            used={i['id'] for i in present}
+            accepted=[]
+            for i in items:
+                if i['recipe'] in recipes:
+                    continue
+                if i['id'] in used:
+                    raise ValueError('候选编号已被占用：'+i['id'])
+                accepted.append(i)
+                recipes.append(i['recipe'])
+            for i in accepted:
+                png=source/'previews'/(i['id']+'.png')
+                catalog.put(self.personal,i,png if png.exists() else None)
+            return {'message':f'已收集 {len(accepted)} 件待审核，跳过 {len(items)-len(accepted)} 件重复项'}
+
+    def execute(self,action,p):
+        if action=='defaults':
+            return {k:v for k,v in self.settings.items() if k!='github'}
+        if action not in ('search','info') and not self.personal.exists():
+            catalog.init(self.personal,'personal','个人候选库')
+        self.discover()
+        lib,cid=p.get('library',''),p.get('id','')
+        if action=='state': return self.state(p)
+        if action=='search':
+            return catalog.search(self.roots.values(),str(p.get('query',''))[:160],data_version=p.get('data_version'),
+                                  limit=min(8,int(p.get('limit',5))),category=p.get('category') or None)
+        if action=='settings':
+            new=_settings(p['settings'])
+            new['selected'] = self.settings['selected']  # only the use action changes selection
+            for key in new['selected']:
+                if not _public(self.item(*key.split(':',1))): raise ValueError('仅可选用已验证构件')
+            self.settings=new
+            self.save()
+            return {'message':'设置已保存，下次任务读取'}
+        if action in ('import','clone'):
+            if action=='import':
+                path=_absolute(p['path'])
+                if path.is_dir(): return self.mount(path)
+                if path.suffix.lower()!='.zip': raise ValueError('请选择库目录或 ZIP')
+            dest=self.home/'libraries'/uuid.uuid4().hex
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+                stage=Path(tmp)/'library'
+                if action=='clone': repository.clone(p['url'],stage)
+                else: catalog.import_archive(path,stage)
+                key=catalog.scan(stage)['id']
+                if key in self.libs or key=='personal': raise ValueError('同名库已挂载，请先移除旧挂载')
+                stage.rename(dest)
+            return self.mount(dest)
+        if action=='collect': return self.collect(_absolute(p['path']))
+        if lib not in self.libs: raise ValueError('请选择一个可用的构件库')
+        root=self.roots[lib]
+        if action=='export':
+            path=_absolute(p['path'])
+            if path.suffix.lower()!='.zip' or path.exists(): raise ValueError('请指定不存在的 .zip 文件路径')
+            catalog.export_archive(root,path)
+            return {'message':f'已导出已审核构件到 {path}'}
+        if action in ('check','pull','publish','history','restore','remove'):
+            if lib=='personal': raise ValueError('个人候选库不能移除或直接同步；请先审核并转入独立库')
+            if action=='remove':
+                self.data['mounts']=[m for m in self.data['mounts'] if m!=str(root)]
+                self.data['ignored'].append(str(root))
+                self.settings['selected']=[k for k in self.settings['selected'] if not k.startswith(lib+':')]
+                self.save()
+                return {'message':'已移除挂载，原文件未删除'}
+            if action=='history': return repository.history(root)
+            if action=='restore': return repository.restore(root,p['revision'])
+            return getattr(repository,action)(root,p.get('url') or self.settings['github'])
+        key=lib+':'+cid
+        if action=='use' and key in self.settings['selected']:
+            self.settings['selected'].remove(key)
+            self.save()
+            return {'message':'已取消选用：'+cid}
+        item=self.item(lib,cid)
+        if action in ('detail','info'):
+            if action=='info' and not _public(item): raise ValueError('仅能查询已审核构件')
+            result=self.describe(lib,item,True)
+            if action=='info': result.pop('preview')
+            return result
+        if action in ('favorite','use'):
+            values=self.data['favorites'] if action=='favorite' else self.settings['selected']
+            if key in values: values.remove(key)
+            else:
+                if action=='use' and not _public(item): raise ValueError('候选或淘汰构件不能用于正式建造')
+                if action=='use' and len(values)>=64: raise ValueError('最多同时选用 64 件')
+                values.append(key)
+            self.save()
+            return {'message':'已更新：'+item['name']}
+        if action=='review':
+            status=p['status']
+            if status in ('verified','featured'): components.build(item)
+            catalog.review(root,cid,status)
+            if status not in ('verified','featured') and key in self.settings['selected']:
+                self.settings['selected'].remove(key);self.save()
+            return {'message':'已修改构件状态：'+item['name']}
+        if action=='promote':
+            if not _public(item) or p['target'] in (lib,'personal'): raise ValueError('请先审核，选择另一个独立库')
+            target=self.roots[p['target']]
+            if any(i['recipe']==item['recipe'] for i in self.libs[p['target']]['items']):
+                raise ValueError('目标库已有相同配方')
+            png=root/'previews'/(cid+'.png')
+            catalog.put(target,item,png if png.exists() else components.preview(item))
+            catalog.review(target,cid,item['status'])
+            return {'message':'已转入目标库，尚未上传 GitHub'}
+        raise ValueError('未知工坊操作')
+
+
+class Library:
+    """Build-side access; never writes global state, never loads library code."""
+    def __init__(self,data_version,*,reuse=None,selected=None,studio=None):
+        self.studio=(studio or Studio()).discover()
+        self.version=data_version
+        self.reuse=reuse or self.studio.settings['reuse']
+        if self.reuse not in OPTIONS['reuse']: raise ValueError('未知复用策略')
+        self.selected=set(self.studio.settings['selected'] if selected is None else selected)
+        self.used=[]
+
+    def place(self,g,key,position,**params):
+        if self.reuse=='original' or self.reuse=='specified' and key not in self.selected:
+            raise ValueError('本次复用策略不允许该构件')
+        item=self.studio.item(*key.split(':',1))
+        if not _public(item) or not item['minDataVersion'] <= self.version <= item['maxDataVersion']:
+            raise ValueError('未审核或不兼容本次版本')
+        result=components.place(g,item,position,**params)
+        if not result['ok']: raise ValueError(result['message'])
+        self.used.append(dict(key=key,version=item['version'],position=list(position),params=params))
+        return result
+
+
+def main(argv=None):
+    ap=argparse.ArgumentParser(description='只读建筑工坊查询，管理操作在侧边栏执行')
+    ap.add_argument('action',choices=['defaults','search','info','bridge'])
+    ap.add_argument('query',nargs='?',default='')
+    ap.add_argument('--category');ap.add_argument('--data-version',type=int);ap.add_argument('--limit',type=int,default=5)
+    args=ap.parse_args(argv)
+    try:
+        if args.action=='bridge':
+            request=json.load(sys.stdin)
+            result=Studio().execute(request['action'],request['payload'])
+        elif args.action=='info':
+            lib,cid=args.query.split(':',1)
+            result=Studio().execute('info',dict(library=lib,id=cid))
+        else:result=Studio().execute(args.action,vars(args))
+        print(json.dumps(result,ensure_ascii=False,separators=(',',':')))
+        return 0
+    except (OSError,KeyError,ValueError,TypeError,RuntimeError) as e:
+        print(str(e)[:480],file=sys.stderr);return 1
+
+if __name__=='__main__': sys.exit(main())

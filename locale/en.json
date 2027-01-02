@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Building generation mode",
-    "description": "Design Minecraft schematics with reusable components, compact previews, same-brief comparisons and file-based validation. Keep the full build alongside labelled tiles.",
-    "detail": "docs/DETAIL.md"
+    "description": "Manage local parts, settings and GitHub sync in MC Studio. Use the building preset for complete schematics. Teams cost extra tokens. Candidates stay local. Requires Python, NumPy and Pillow; offline checks are not in-game tests. Disabling removes the entry and preset, not your data."
   }
 }

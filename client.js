@@ -1,0 +1,1596 @@
+/* MC Studio 1.0 — DSH Client half.
+ * Registers a sidebar footer action that opens a native modal architecture workshop
+ * in the frame-wide shell.overlay slot. All data comes from the Host bridge `call`.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/dsh-mc-builder',
+  factory(require) {
+    const React = require('react')
+    const { useState, useEffect, useRef, useCallback, useMemo } = React
+    const h = React.createElement
+
+    const NS = 'mc-builder'
+    const GITHUB_RE = /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.git$/
+    const CATEGORY_KEYS = [
+      'buildings', 'stairs', 'entrances', 'roofs', 'towers', 'windows',
+      'furniture', 'lighting', 'landscape', 'bridges', 'walls', 'decorations',
+    ]
+    const STATUS_KEYS = ['featured', 'verified', 'candidate', 'retired']
+    const MODE_KEYS = ['ask', 'energy', 'standard', 'premium', 'master', 'custom']
+    const REUSE_KEYS = ['mixed', 'reuse', 'original', 'specified']
+    const SELECTION_KEYS = ['auto', 'manual']
+
+    const DEFAULT_SETTINGS = {
+      mode: 'ask',
+      reuse: 'mixed',
+      selection: 'auto',
+      maxAgents: 6,
+      variants: 3,
+      retries: 1,
+      research: true,
+      extract: true,
+      independentReview: true,
+      split: true,
+      memory: true,
+      github: 'https://github.com/WHATAE86/mc-building-library.git',
+      selected: [],
+    }
+
+    const DICT = {
+      zh: {
+        'app.title': '子午建筑工坊',
+        'app.subtitle': '参数化构件库 · 多智能体设计工作室',
+        'trigger': '建筑工坊',
+        'trigger.aria': '打开子午建筑工坊',
+        'tab.library': '构件库',
+        'tab.libraries': '库管理',
+        'tab.sync': '同步与备份',
+        'tab.settings': '设置',
+        'common.refresh': '刷新',
+        'common.close': '关闭',
+        'common.cancel': '取消',
+        'common.confirm': '确认',
+        'common.save': '保存',
+        'common.loading': '读取中…',
+        'common.empty': '暂无内容',
+        'common.all': '全部',
+        'common.search': '检索构件名称、标签或说明…',
+        'common.pathHint': '输入宿主绝对路径（非浏览器文件名）',
+        'common.urlHint': '仅支持 https://github.com/owner/name.git',
+        'common.yes': '是',
+        'common.no': '否',
+        'common.count': '{count} 件',
+        'common.page': '第 {page} / {total} 页',
+        'common.prev': '上一页',
+        'common.next': '下一页',
+        'common.writable': '可写',
+        'common.readonly': '只读',
+        'common.none': '未选择',
+        'common.apply': '执行',
+        'common.error': '操作失败',
+        'common.done': '已完成',
+        'cat.buildings': '建筑',
+        'cat.stairs': '楼梯',
+        'cat.entrances': '入口',
+        'cat.roofs': '屋顶',
+        'cat.towers': '塔楼',
+        'cat.windows': '窗',
+        'cat.furniture': '家具',
+        'cat.lighting': '照明',
+        'cat.landscape': '景观',
+        'cat.bridges': '桥梁',
+        'cat.walls': '墙体',
+        'cat.decorations': '装饰',
+        'status.featured': '精选',
+        'status.verified': '已验证',
+        'status.candidate': '候选',
+        'status.retired': '已停用',
+        'mode.ask': '询问',
+        'mode.energy': '节能',
+        'mode.standard': '标准',
+        'mode.premium': '精致',
+        'mode.master': '大师',
+        'mode.custom': '自定义',
+        'reuse.mixed': '混合复用',
+        'reuse.reuse': '优先复用',
+        'reuse.original': '原创优先',
+        'reuse.specified': '指定构件',
+        'selection.auto': '自动评选',
+        'selection.manual': '人工评选',
+        'lib.active': '当前库',
+        'lib.all': '全部库',
+        'lib.target': '发布目标库',
+        'lib.filter': '筛选库',
+        'lib.count': '构件 {count} 件',
+        'lib.version': '版本 {version}',
+        'lib.empty': '尚未挂载任何构件库',
+        'lib.add': '挂载 / 导入',
+        'lib.unmount': '移除挂载',
+        'lib.personal': '内置私有库',
+        'counts.all': '全部 {count}',
+        'counts.featured': '精选 {count}',
+        'counts.candidate': '候选 {count}',
+        'item.use': '选用',
+        'item.used': '已选用',
+        'item.favorite': '收藏',
+        'item.favorited': '已收藏',
+        'item.detail': '详情',
+        'item.review': '审核',
+        'item.promote': '发布到目标库',
+        'item.promoteHint': '将精选或已验证构件复制到选定 Git 库（默认 meridian）',
+        'item.dataVersion': '数据版本 {min}–{max}',
+        'item.noPreview': '暂无缩略图',
+        'detail.title': '构件详情',
+        'detail.recipe': '配方',
+        'detail.noRecipe': '无配方数据',
+        'detail.tags': '标签',
+        'detail.library': '所属库',
+        'detail.id': '标识',
+        'detail.category': '类别',
+        'detail.status': '状态',
+        'detail.version': '版本',
+        'detail.loading': '读取构件详情…',
+        'review.title': '审核构件',
+        'review.message': '确认将 {id} 的状态变更为 {status}？此操作会同步更新索引。',
+        'promote.title': '发布到 Git 库',
+        'promote.message': '确认将 {id} 从 {library} 复制到可写 Git 库 {target}？',
+        'promote.noTarget': '请先选择一个可写的目标库',
+        'remove.title': '移除挂载',
+        'remove.message': '确认从工作区移除库 {library}？仅移除挂载，不会删除磁盘文件。',
+        'publish.title': '发布到 GitHub',
+        'publish.message': '确认将库 {library} 的已验证白名单文件推送到 {url}？不会强制推送。',
+        'restore.title': '恢复历史版本',
+        'restore.message': '确认将库 {library} 恢复到 {revision}？不会丢失本地用户工作。',
+        'confirm.danger': '此操作需要二次确认',
+        'sync.import': '导入 ZIP / 目录',
+        'sync.importPath': '宿主 ZIP 或目录绝对路径',
+        'sync.collect': '收集交付候选',
+        'sync.collectPath': '交付候选 ZIP 绝对路径',
+        'sync.export': '导出 ZIP',
+        'sync.exportPath': '导出目标 ZIP 绝对路径',
+        'sync.check': '检查远端',
+        'sync.clone': '克隆数据仓库',
+        'sync.pull': '拉取快进',
+        'sync.publish': '发布推送',
+        'sync.history': '查看历史',
+        'sync.restore': '恢复该版本',
+        'sync.revisions': '版本历史',
+        'sync.noRevisions': '暂无历史版本',
+        'sync.repo': 'GitHub 仓库地址',
+        'sync.library': '操作库',
+        'sync.hosted': '克隆目标由宿主托管，仅填写 URL',
+        'sync.guide': '先从 GitHub 克隆建立托管库，再执行 pull / publish / restore；publish / restore 前需二次确认',
+        'sync.invalidUrl': '仓库地址需符合 https://github.com/owner/name.git',
+        'settings.modeTitle': '运行模式',
+        'settings.modeHint': '主流程需用户选择，默认询问；决定建造深度与智能体协作规模',
+        'settings.reuseTitle': '复用策略',
+        'settings.reuseHint': '与运行模式相互独立，控制构件复用方式',
+        'settings.selectionTitle': '评选方式',
+        'settings.maxAgents': '最多智能体',
+        'settings.variants': '方案数量',
+        'settings.retries': '返工次数',
+        'settings.switches': '流程开关',
+        'settings.research': '资料检索',
+        'settings.extract': '构件提炼',
+        'settings.independentReview': '独立验收',
+        'settings.split': '自动分区（完整版始终保留）',
+        'settings.memory': '工作记忆',
+        'settings.github': '默认 GitHub 仓库',
+        'settings.selected': '已选用构件',
+        'settings.selectedEmpty': '尚未选用构件',
+        'settings.removeSelected': '取消选用',
+        'settings.save': '保存设置',
+        'settings.unsaved': '有未保存的更改',
+        'brief.title': '本次建造需求',
+        'brief.toggle': '建造需求',
+        'brief.label': '描述本次要建造的内容',
+        'brief.placeholder': '例如：建造一座带拱廊、螺旋楼梯与玻璃温室的三层山地图书馆…',
+        'brief.copy': '复制建造需求',
+        'brief.copied': '建造需求已复制到剪贴板',
+        'brief.copyFailed': '复制失败，请手动选择文本复制',
+        'brief.selected': '已选用构件',
+        'brief.none': '（无）',
+        'brief.mode': '模式',
+        'brief.reuse': '复用策略',
+        'brief.variants': '方案数',
+        'toast.done': '{action} 已完成',
+        'toast.error': '错误：{message}',
+        'bridge.error': '桥接尚未就绪：{message}',
+      },
+      en: {
+        'app.title': 'Meridian Atelier',
+        'app.subtitle': 'Parametric component library · Multi-agent design studio',
+        'trigger': 'MC Studio',
+        'trigger.aria': 'Open Meridian Atelier',
+        'tab.library': 'Library',
+        'tab.libraries': 'Repositories',
+        'tab.sync': 'Sync & Backup',
+        'tab.settings': 'Settings',
+        'common.refresh': 'Refresh',
+        'common.close': 'Close',
+        'common.cancel': 'Cancel',
+        'common.confirm': 'Confirm',
+        'common.save': 'Save',
+        'common.loading': 'Loading…',
+        'common.empty': 'Nothing here',
+        'common.all': 'All',
+        'common.search': 'Search name, tag, or description…',
+        'common.pathHint': 'Enter an absolute host path, not a browser file name',
+        'common.urlHint': 'Only https://github.com/owner/name.git is accepted',
+        'common.yes': 'Yes',
+        'common.no': 'No',
+        'common.count': '{count} items',
+        'common.page': 'Page {page} / {total}',
+        'common.prev': 'Previous',
+        'common.next': 'Next',
+        'common.writable': 'Writable',
+        'common.readonly': 'Read-only',
+        'common.none': 'None',
+        'common.apply': 'Run',
+        'common.error': 'Action failed',
+        'common.done': 'Done',
+        'cat.buildings': 'Buildings',
+        'cat.stairs': 'Stairs',
+        'cat.entrances': 'Entrances',
+        'cat.roofs': 'Roofs',
+        'cat.towers': 'Towers',
+        'cat.windows': 'Windows',
+        'cat.furniture': 'Furniture',
+        'cat.lighting': 'Lighting',
+        'cat.landscape': 'Landscape',
+        'cat.bridges': 'Bridges',
+        'cat.walls': 'Walls',
+        'cat.decorations': 'Decorations',
+        'status.featured': 'Featured',
+        'status.verified': 'Verified',
+        'status.candidate': 'Candidate',
+        'status.retired': 'Retired',
+        'mode.ask': 'Ask',
+        'mode.energy': 'Energy',
+        'mode.standard': 'Standard',
+        'mode.premium': 'Premium',
+        'mode.master': 'Master',
+        'mode.custom': 'Custom',
+        'reuse.mixed': 'Mixed reuse',
+        'reuse.reuse': 'Reuse first',
+        'reuse.original': 'Original first',
+        'reuse.specified': 'Specified only',
+        'selection.auto': 'Auto review',
+        'selection.manual': 'Manual review',
+        'lib.active': 'Active library',
+        'lib.all': 'All libraries',
+        'lib.target': 'Publish target',
+        'lib.filter': 'Library filter',
+        'lib.count': '{count} components',
+        'lib.version': 'Version {version}',
+        'lib.empty': 'No component library mounted yet',
+        'lib.add': 'Mount / Import',
+        'lib.unmount': 'Unmount',
+        'lib.personal': 'Internal private library',
+        'counts.all': 'All {count}',
+        'counts.featured': 'Featured {count}',
+        'counts.candidate': 'Candidate {count}',
+        'item.use': 'Use',
+        'item.used': 'Used',
+        'item.favorite': 'Favorite',
+        'item.favorited': 'Favorited',
+        'item.detail': 'Details',
+        'item.review': 'Review',
+        'item.promote': 'Publish to target',
+        'item.promoteHint': 'Copy a featured or verified component into the selected Git library (default: meridian)',
+        'item.dataVersion': 'Data version {min}–{max}',
+        'item.noPreview': 'No preview',
+        'detail.title': 'Component details',
+        'detail.recipe': 'Recipe',
+        'detail.noRecipe': 'No recipe data',
+        'detail.tags': 'Tags',
+        'detail.library': 'Library',
+        'detail.id': 'Identifier',
+        'detail.category': 'Category',
+        'detail.status': 'Status',
+        'detail.version': 'Version',
+        'detail.loading': 'Loading component details…',
+        'review.title': 'Review component',
+        'review.message': 'Change status of {id} to {status}? The index will be updated.',
+        'promote.title': 'Publish to Git library',
+        'promote.message': 'Copy {id} from {library} into writable Git library {target}?',
+        'promote.noTarget': 'Choose a writable target library first',
+        'remove.title': 'Unmount library',
+        'remove.message': 'Unmount {library} from the workspace? Files on disk are kept.',
+        'publish.title': 'Publish to GitHub',
+        'publish.message': 'Push verified whitelist files of {library} to {url}? No force push.',
+        'restore.title': 'Restore revision',
+        'restore.message': 'Restore {library} to {revision}? Local user work is preserved.',
+        'confirm.danger': 'This action requires a second confirmation',
+        'sync.import': 'Import ZIP / directory',
+        'sync.importPath': 'Absolute host path to ZIP or directory',
+        'sync.collect': 'Collect delivery candidates',
+        'sync.collectPath': 'Absolute host path to candidate ZIP',
+        'sync.export': 'Export ZIP',
+        'sync.exportPath': 'Absolute host path for output ZIP',
+        'sync.check': 'Check remote',
+        'sync.clone': 'Clone repository',
+        'sync.pull': 'Fast-forward pull',
+        'sync.publish': 'Publish push',
+        'sync.history': 'History',
+        'sync.restore': 'Restore revision',
+        'sync.revisions': 'Revision history',
+        'sync.noRevisions': 'No revisions yet',
+        'sync.repo': 'GitHub repository URL',
+        'sync.library': 'Target library',
+        'sync.hosted': 'Clone destination is managed by the host; URL only',
+        'sync.guide': 'Clone from GitHub first to create a managed library, then pull / publish / restore; publish / restore require confirmation',
+        'sync.invalidUrl': 'Expected https://github.com/owner/name.git',
+        'settings.modeTitle': 'Operating mode',
+        'settings.modeHint': 'Main flow requires user choice, default Ask; controls build depth and agent scale',
+        'settings.reuseTitle': 'Reuse strategy',
+        'settings.reuseHint': 'Independent of mode; controls component reuse',
+        'settings.selectionTitle': 'Selection',
+        'settings.maxAgents': 'Max agents',
+        'settings.variants': 'Variants',
+        'settings.retries': 'Reworks',
+        'settings.switches': 'Workflow switches',
+        'settings.research': 'Research',
+        'settings.extract': 'Component extraction',
+        'settings.independentReview': 'Independent review',
+        'settings.split': 'Auto partition (full build is always kept)',
+        'settings.memory': 'Working memory',
+        'settings.github': 'Default GitHub repository',
+        'settings.selected': 'Selected components',
+        'settings.selectedEmpty': 'No components selected',
+        'settings.removeSelected': 'Deselect',
+        'settings.save': 'Save settings',
+        'settings.unsaved': 'Unsaved changes',
+        'brief.title': 'Build brief',
+        'brief.toggle': 'Build brief',
+        'brief.label': 'Describe what to build this time',
+        'brief.placeholder': 'e.g. A three-storey hillside library with arcades, a spiral stair, and a glass conservatory…',
+        'brief.copy': 'Copy build brief',
+        'brief.copied': 'Build brief copied to clipboard',
+        'brief.copyFailed': 'Copy failed; please select and copy manually',
+        'brief.selected': 'Selected components',
+        'brief.none': '(none)',
+        'brief.mode': 'Mode',
+        'brief.reuse': 'Reuse',
+        'brief.variants': 'Variants',
+        'toast.done': '{action} completed',
+        'toast.error': 'Error: {message}',
+        'bridge.error': 'Bridge not ready: {message}',
+      },
+    }
+
+    const CSS = `
+.mcb-foot{position:relative;flex:1 1 auto;min-width:0;display:flex;align-items:center;height:42px;margin:8px 0 0}
+.mcb-foot.mcb-rail{width:36px;height:36px;margin:0;justify-content:center}
+.mcb-trigger{display:inline-flex;align-items:center;gap:8px;width:calc(100% + 4px);height:42px;margin:0 -2px;padding:0 10px;border:0;border-radius:12px;background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:14px;line-height:1;cursor:pointer;overflow:hidden;transition:background .15s ease,color .15s ease}
+.mcb-trigger:hover,.mcb-trigger[data-active]{background:var(--dsw-alias-interactive-bg-hover)}
+.mcb-trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.mcb-trigger.mcb-rail{justify-content:center;width:36px;height:36px;padding:0;border-radius:50%;corner-shape:round}
+.mcb-trigger .mcb-triggerText{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcb-trigger .mcb-triggerGlyph{display:inline-flex;flex:none;color:var(--dsw-alias-brand-primary)}
+.mcb-trigger.mcb-rail .mcb-triggerGlyph{font-size:18px}
+.mcb-dialog{position:fixed;inset:0;width:min(1220px,96vw);height:min(860px,92vh);max-width:96vw;max-height:92vh;margin:auto;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent);font-family:inherit;overflow:hidden}
+.mcb-dialog::backdrop{background:color-mix(in srgb,var(--dsw-alias-bg-base) 74%,transparent);backdrop-filter:blur(6px)}
+.mcb-dialog:focus{outline:none}
+.mcb-shell{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;background:linear-gradient(180deg,var(--dsw-alias-bg-layer-1),var(--dsw-alias-bg-overlay))}
+.mcb-header{flex:none;display:flex;align-items:center;gap:14px;padding:16px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.mcb-brand{display:flex;align-items:center;gap:11px;min-width:0}
+.mcb-brandMark{display:grid;place-items:center;width:40px;height:40px;flex:none;border:1px solid var(--dsw-alias-border-l2);border-radius:11px;background:linear-gradient(145deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-bg-layer-2)),var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-brand-primary)}
+.mcb-brandText{min-width:0}
+.mcb-title{margin:0;font-size:16px;font-weight:650;letter-spacing:.2px;line-height:1.25}
+.mcb-subtitle{margin:2px 0 0;color:var(--dsw-alias-label-secondary);font-size:11.5px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcb-headerActions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
+.mcb-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11.5px;white-space:nowrap}
+.mcb-chip strong{color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums}
+.mcb-tabs{flex:none;display:flex;align-items:center;gap:4px;padding:0 20px;border-bottom:1px solid var(--dsw-alias-border-l1);overflow-x:auto}
+.mcb-tab{display:inline-flex;align-items:center;gap:7px;padding:10px 13px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.mcb-tab:hover{color:var(--dsw-alias-label-primary)}
+.mcb-tab[data-active]{color:var(--dsw-alias-brand-primary);border-bottom-color:var(--dsw-alias-brand-primary)}
+.mcb-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.mcb-toast{display:flex;align-items:center;gap:8px;margin:10px 20px 0;padding:9px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);font-size:12.5px;line-height:1.4}
+.mcb-toast[data-tone=error]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.mcb-toast[data-tone=success]{border-color:var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary)}
+.mcb-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;padding:5px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,transform .1s}
+.mcb-btn:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-interactive-bg-hover)}
+.mcb-btn:active:not(:disabled){transform:translateY(1px)}
+.mcb-btn:disabled{opacity:.48;cursor:not-allowed}
+.mcb-btn[data-variant=primary]{border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
+.mcb-btn[data-variant=ghost]{border-color:transparent;background:transparent}
+.mcb-btn[data-variant=danger]{border-color:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary)}
+.mcb-btn[data-active]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
+.mcb-btn.mcb-sm{min-height:26px;padding:3px 8px;font-size:11.5px;border-radius:7px}
+.mcb-btn.mcb-iconBtn{width:31px;min-height:31px;padding:0}
+.mcb-input,.mcb-select,.mcb-textarea{width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:12.5px;line-height:1.45;outline:none}
+.mcb-input:focus,.mcb-select:focus,.mcb-textarea:focus{border-color:var(--dsw-alias-brand-primary)}
+.mcb-input::placeholder,.mcb-textarea::placeholder{color:var(--dsw-alias-label-secondary)}
+.mcb-textarea{min-height:96px;resize:vertical}
+.mcb-label{display:block;margin:0 0 5px;color:var(--dsw-alias-label-secondary);font-size:11.5px;font-weight:500}
+.mcb-hint{margin:5px 0 0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.4}
+.mcb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mcb-stack{display:flex;flex-direction:column;gap:8px}
+.mcb-scroll{flex:1;min-height:0;overflow:auto;padding:0 20px 20px}
+.mcb-scroll::-webkit-scrollbar{width:8px;height:8px}
+.mcb-scroll::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:8px}
+.mcb-sectionTitle{margin:0 0 10px;font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-primary);letter-spacing:.3px;text-transform:uppercase}
+.mcb-sectionHint{margin:-5px 0 12px;color:var(--dsw-alias-label-secondary);font-size:11.5px}
+.mcb-panel{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-libraryView{display:flex;flex:1;min-height:0}
+.mcb-filterRail{flex:none;width:212px;display:flex;flex-direction:column;gap:14px;padding:16px 14px 20px 20px;border-right:1px solid var(--dsw-alias-border-l1);overflow:auto}
+.mcb-catList{display:flex;flex-direction:column;gap:3px}
+.mcb-catBtn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 9px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.mcb-catBtn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.mcb-catBtn[data-active]{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-weight:600}
+.mcb-mainCol{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.mcb-toolbar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 20px 12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.mcb-search{flex:1;min-width:180px;max-width:340px}
+.mcb-selectWrap{min-width:146px;max-width:220px}
+.mcb-counts{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.mcb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(202px,1fr));gap:13px;align-content:start;padding:16px 20px}
+.mcb-card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;transition:border-color .15s,transform .15s,box-shadow .15s}
+.mcb-card:hover{border-color:var(--dsw-alias-brand-primary);box-shadow:var(--dsw-elevation-prominent);transform:translateY(-1px)}
+.mcb-card[data-selected]{border-color:var(--dsw-alias-brand-primary)}
+.mcb-thumb{position:relative;display:grid;place-items:center;height:126px;background:linear-gradient(145deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-base));border-bottom:1px solid var(--dsw-alias-border-l1);overflow:hidden}
+.mcb-thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.mcb-thumbGrid{position:absolute;inset:0;background-image:linear-gradient(var(--dsw-alias-border-l1) 1px,transparent 1px),linear-gradient(90deg,var(--dsw-alias-border-l1) 1px,transparent 1px);background-size:18px 18px;opacity:.55}
+.mcb-thumbPlaceholder{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary)}
+.mcb-thumbPlaceholder strong{font-size:12px;letter-spacing:.4px;color:var(--dsw-alias-label-secondary)}
+.mcb-thumbBadges{position:absolute;top:7px;left:7px;right:7px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.mcb-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-secondary);font-size:10.5px;line-height:1.4;white-space:nowrap}
+.mcb-badge[data-status=featured]{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
+.mcb-badge[data-status=verified]{color:var(--dsw-alias-state-success-primary);border-color:var(--dsw-alias-state-success-primary)}
+.mcb-badge[data-status=candidate]{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+.mcb-badge[data-status=retired]{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
+.mcb-cardBody{display:flex;flex:1;flex-direction:column;gap:5px;padding:10px 11px 9px;min-width:0}
+.mcb-cardTitle{margin:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcb-cardMeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--dsw-alias-label-secondary);font-size:10.5px}
+.mcb-cardDesc{margin:0;color:var(--dsw-alias-label-secondary);font-size:11.5px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mcb-tags{display:flex;gap:4px;flex-wrap:wrap}
+.mcb-tag{padding:1px 6px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:10px}
+.mcb-cardActions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:8px 10px 10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.mcb-cardActions .mcb-btn{flex:1}
+.mcb-pagination{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 20px 14px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:12px}
+.mcb-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:180px;padding:28px;color:var(--dsw-alias-label-secondary);font-size:13px;text-align:center}
+.mcb-libList{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-content:start;padding:16px 20px}
+.mcb-libCard{display:flex;flex-direction:column;gap:9px;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-libHead{display:flex;align-items:flex-start;gap:10px}
+.mcb-libTitle{margin:0;font-size:14px;font-weight:650}
+.mcb-libRoot{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);word-break:break-all}
+.mcb-formGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;align-content:start;padding:16px 20px}
+.mcb-formCard{display:flex;flex-direction:column;gap:9px;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-formCard h3{margin:0;font-size:13.5px;font-weight:650}
+.mcb-inlineForm{display:flex;gap:7px;align-items:flex-end;flex-wrap:wrap}
+.mcb-inlineForm>div{flex:1;min-width:170px}
+.mcb-revList{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;padding:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base)}
+.mcb-revRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-revId{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-primary)}
+.mcb-revTitle{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mcb-settingsGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-content:start;padding:16px 20px}
+.mcb-choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:7px}
+.mcb-choice{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;text-align:left;cursor:pointer}
+.mcb-choice:hover{color:var(--dsw-alias-label-primary)}
+.mcb-choice[data-active]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-weight:600}
+.mcb-numRow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.mcb-switchRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:12.5px}
+.mcb-switchRow:last-child{border-bottom:0}
+.mcb-switch{position:relative;flex:none;width:34px;height:19px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);cursor:pointer;transition:background .15s}
+.mcb-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+.mcb-switch::after{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--dsw-alias-label-primary);content:'';transition:transform .15s}
+.mcb-switch[aria-checked=true]::after{transform:translateX(15px);background:var(--dsw-alias-bg-base)}
+.mcb-selectedList{display:flex;flex-direction:column;gap:5px;max-height:160px;overflow:auto}
+.mcb-selectedRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-base);font-size:11.5px}
+.mcb-code{margin:0;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.5;overflow:auto;max-height:220px;white-space:pre-wrap;word-break:break-word}
+.mcb-detailBackdrop{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:20px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 58%,transparent)}
+.mcb-detail{display:flex;flex-direction:column;width:min(640px,100%);max-height:88%;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-overlay);overflow:hidden;box-shadow:var(--dsw-elevation-prominent)}
+.mcb-detailHead{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.mcb-detailBody{display:flex;flex-direction:column;gap:13px;padding:16px;overflow:auto}
+.mcb-detailTop{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.mcb-detailThumb{flex:none;width:168px;height:144px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;overflow:hidden;display:grid;place-items:center;background:var(--dsw-alias-bg-base)}
+.mcb-detailThumb img{width:100%;height:100%;object-fit:contain}
+.mcb-detailMeta{flex:1;min-width:190px;display:flex;flex-direction:column;gap:6px}
+.mcb-kv{display:flex;justify-content:space-between;gap:12px;font-size:12px}
+.mcb-kv span:first-child{color:var(--dsw-alias-label-secondary)}
+.mcb-kv span:last-child{color:var(--dsw-alias-label-primary);text-align:right;word-break:break-all}
+.mcb-confirmBackdrop{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--dsw-alias-bg-base) 65%,transparent)}
+.mcb-confirm{width:min(420px,100%);padding:18px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent)}
+.mcb-confirm h3{margin:0 0 8px;font-size:15px}
+.mcb-confirm p{margin:0 0 14px;color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:1.55}
+.mcb-brief{margin:10px 20px 0;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+@media (max-width: 860px){
+  .mcb-dialog{width:100vw;height:96vh;max-width:100vw;max-height:96vh;border-radius:0}
+  .mcb-filterRail{width:164px;padding:12px 10px 16px 12px}
+  .mcb-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));padding:12px}
+  .mcb-toolbar,.mcb-header,.mcb-tabs{padding-left:12px;padding-right:12px}
+  .mcb-subtitle{display:none}
+}
+@media (max-width: 620px){
+  .mcb-libraryView{flex-direction:column}
+  .mcb-filterRail{width:100%;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+  .mcb-catList{flex-direction:row;flex-wrap:wrap}
+  .mcb-catBtn{width:auto}
+  .mcb-grid{grid-template-columns:1fr}
+  .mcb-headerActions .mcb-chip{display:none}
+}
+`
+
+    function icon(name, size) {
+      const s = size || 15
+      const paths = {
+        blueprint: ['M4 4h16v16H4z', 'M4 9h16', 'M9 4v16', 'M13 13h4v4h-4z'],
+        search: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'M21 21l-4.35-4.35'],
+        refresh: ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'],
+        close: ['M18 6 6 18', 'M6 6l12 12'],
+        star: ['M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z'],
+        check: ['M20 6 9 17l-5-5'],
+        plus: ['M12 5v14', 'M5 12h14'],
+        eye: ['M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+        shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
+        folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
+        sync: ['M17 2l4 4-4 4', 'M3 11V9a4 4 0 0 1 4-4h14', 'M7 22l-4-4 4-4', 'M21 13v2a4 4 0 0 1-4 4H3'],
+        gear: ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', 'M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1-2 2-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21h-3v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1-2-2 .1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3v-3h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1 2-2 .1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3h3v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1 2 2-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21v3h-.1a1.6 1.6 0 0 0-1.5 1z'],
+        copy: ['M8 8h12v12H8z', 'M16 8V4H4v12h4'],
+        clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 7v5l3 2'],
+        upload: ['M12 16V3', 'M7 8l5-5 5 5', 'M4 16v4h16v-4'],
+        download: ['M12 3v13', 'M7 11l5 5 5-5', 'M4 16v4h16v-4'],
+        trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13'],
+        arrowUp: ['M12 19V5', 'M6 11l6-6 6 6'],
+      }
+      return h('svg', {
+        viewBox: '0 0 24 24', width: s, height: s, fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      }, ...(paths[name] || paths.blueprint).map((d, i) => h('path', { key: i, d })))
+    }
+
+    function formatVars(text, vars) {
+      if (!vars) return text
+      return String(text).replace(/\{(\w+)\}/g, (_, key) => (
+        vars[key] === undefined || vars[key] === null ? '' : String(vars[key])
+      ))
+    }
+
+    const uiStore = {
+      open: false,
+      listeners: new Set(),
+      getSnapshot() { return this.open },
+      setOpen(value) {
+        if (this.open === value) return
+        this.open = value
+        this.listeners.forEach(fn => fn(this.open))
+      },
+      subscribe(fn) {
+        this.listeners.add(fn)
+        return () => { this.listeners.delete(fn) }
+      },
+    }
+
+    return {
+      inject: ['slots', 'locale', 'connection'],
+      apply(ctx) {
+        // Remote-only loopback studio: never expose the entry on remote clients.
+        if (ctx.connection && ctx.connection.isLoopback === false) return
+
+        async function call(action, payload = {}) {
+          const result = await ctx.connection.rpc.call('/mc-builder', 'studio', { action, payload })
+          if (!result.ok) throw new Error(result.error.message)
+          return result.value
+        }
+
+        if (ctx.locale && typeof ctx.locale.register === 'function') {
+          ctx.effect(() => ctx.locale.register(NS, DICT), 'mc-builder: locale')
+        }
+
+        function localeId() {
+          const snap = ctx.locale && typeof ctx.locale.getLocale === 'function'
+            ? ctx.locale.getLocale()
+            : null
+          return snap && (snap.active || snap.locale || snap.id || '')
+        }
+        function isEnglish() {
+          return /^en\b/i.test(String(localeId()))
+        }
+        function fallbackT(key, vars) {
+          const source = (isEnglish() ? DICT.en : DICT.zh)[key] || DICT.en[key] || key
+          return formatVars(source, vars)
+        }
+        function makeT(props) {
+          return props && typeof props.t === 'function' ? props.t : fallbackT
+        }
+        function useOpenState() {
+          const [open, setLocal] = useState(() => uiStore.getSnapshot())
+          useEffect(() => {
+            setLocal(uiStore.getSnapshot())
+            return uiStore.subscribe(setLocal)
+          }, [])
+          return [open, useCallback(value => uiStore.setOpen(value), [])]
+        }
+        function normalizeSettings(input) {
+          return Object.assign({}, DEFAULT_SETTINGS, input || {}, {
+            selected: Array.isArray(input && input.selected) ? input.selected.slice() : [],
+          })
+        }
+        function validUrl(url) {
+          return GITHUB_RE.test(String(url || '').trim())
+        }
+        function labelOf(t, key) {
+          const translated = t(key)
+          return !translated || translated === key || translated === `${NS}.${key}` ? fallbackT(key) : translated
+        }
+
+        function FooterAction(props) {
+          const [open] = useOpenState()
+          const wide = props.wide !== false
+          const t = makeT(props)
+          return h('div', { className: `mcb-foot${wide ? '' : ' mcb-rail'}` },
+            h('style', null, CSS),
+            h('button', {
+              type: 'button',
+              className: `mcb-trigger${wide ? '' : ' mcb-rail'}`,
+              'data-active': open || undefined,
+              'aria-label': labelOf(t, 'trigger.aria'),
+              'aria-expanded': open,
+              title: labelOf(t, 'trigger.aria'),
+              onClick: () => uiStore.setOpen(!uiStore.getSnapshot()),
+            },
+              h('span', { className: 'mcb-triggerGlyph' }, icon('blueprint', wide ? 16 : 18)),
+              wide && h('span', { className: 'mcb-triggerText' }, labelOf(t, 'trigger')),
+            ),
+          )
+        }
+
+        function StudioDialog(props) {
+          const [open, setOpen] = useOpenState()
+          const dialogRef = useRef(null)
+          useEffect(() => {
+            const el = dialogRef.current
+            if (!el) return
+            if (open && !el.open) {
+              if (typeof el.showModal === 'function') el.showModal()
+              else el.setAttribute('open', '')
+            } else if (!open && el.open && typeof el.close === 'function') {
+              el.close()
+            }
+          }, [open])
+          if (!open) return null
+          const t = makeT(props)
+          return h('dialog', {
+            ref: dialogRef,
+            className: 'mcb-dialog',
+            'aria-label': labelOf(t, 'app.title'),
+            onCancel: (event) => { event.preventDefault(); setOpen(false) },
+            onClick: (event) => { if (event.target === dialogRef.current) setOpen(false) },
+          },
+            h('style', null, CSS),
+            h(Studio, Object.assign({}, props, { t, close: () => setOpen(false) })),
+          )
+        }
+
+        function Studio(props) {
+          const { t, close } = props
+          const [tab, setTab] = useState('library')
+          const [data, setData] = useState(null)
+          const [loading, setLoading] = useState(true)
+          const [loadError, setLoadError] = useState('')
+          const [filters, setFilters] = useState({ query: '', category: '', status: '', library: '' })
+          const [page, setPage] = useState(0)
+          const [pageSize] = useState(24)
+          const [debouncedQuery, setDebouncedQuery] = useState('')
+          const requestSeq = useRef(0)
+          const [settingsDraft, setSettingsDraft] = useState(null)
+          const [settingsDirty, setSettingsDirty] = useState(false)
+          const settingsDirtyRef = useRef(false)
+          const [detail, setDetail] = useState(null)
+          const [busy, setBusy] = useState('')
+          const [toast, setToast] = useState(null)
+          const [confirm, setConfirm] = useState(null)
+          const [history, setHistory] = useState(null)
+          const [syncLibrary, setSyncLibrary] = useState('')
+          const [targetLibrary, setTargetLibrary] = useState('meridian')
+          const [brief, setBrief] = useState('')
+          const [showBrief, setShowBrief] = useState(false)
+          const [paths, setPaths] = useState({
+            import: '', collect: '', export: '', repoUrl: null,
+          })
+          const toastTimer = useRef(null)
+
+          const notify = useCallback((text, tone) => {
+            setToast({ text, tone: tone || 'success' })
+            if (toastTimer.current) clearTimeout(toastTimer.current)
+            toastTimer.current = setTimeout(() => setToast(null), 4600)
+          }, [])
+          useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current) }, [])
+
+          useEffect(() => {
+            const timer = setTimeout(() => setDebouncedQuery(filters.query.trim()), 220)
+            return () => clearTimeout(timer)
+          }, [filters.query])
+
+          const requestKey = JSON.stringify([
+            debouncedQuery, filters.category, filters.library, filters.status, filters.favorite, page,
+          ])
+
+          const refresh = useCallback(async () => {
+            const seq = ++requestSeq.current
+            setLoading(true)
+            setLoadError('')
+            try {
+              const result = await call('state', {
+                query: debouncedQuery,
+                category: filters.category,
+                library: filters.library,
+                status: filters.status,
+                favorite: !!filters.favorite,
+                offset: page * pageSize,
+                limit: pageSize,
+              })
+              if (seq !== requestSeq.current) return
+              setData(result || {})
+              if (!settingsDirtyRef.current) {
+                setSettingsDraft(normalizeSettings(result && result.settings))
+              } else {
+                setSettingsDraft(prev => ({ ...prev, selected: result.settings.selected }))
+              }
+              const libs = (result && result.libraries) || []
+              setTargetLibrary(prev => {
+                if (prev && prev !== 'personal' && libs.some(lib => lib.id === prev && lib.writable)) return prev
+                const meridian = libs.find(lib => lib.id === 'meridian' && lib.writable)
+                if (meridian) return meridian.id
+                const first = libs.find(lib => lib.writable && lib.id !== 'personal')
+                return first ? first.id : ''
+              })
+            } catch (error) {
+              if (seq !== requestSeq.current) return
+              setLoadError(error && error.message ? error.message : String(error))
+            } finally {
+              if (seq === requestSeq.current) setLoading(false)
+            }
+          }, [requestKey, debouncedQuery, filters.category, filters.library, filters.status, filters.favorite, page, pageSize])
+
+          useEffect(() => { void refresh() }, [refresh])
+
+          const settings = settingsDraft || normalizeSettings(data && data.settings)
+          const repoUrl = (paths.repoUrl ?? settings.github).trim()
+          const libraries = (data && data.libraries) || []
+          const syncTarget = libraries.find(lib => lib.id === syncLibrary)
+          useEffect(() => {
+            if (syncLibrary && !syncTarget) { setSyncLibrary(''); setHistory(null) }
+            if (filters.library && data && !libraries.some(lib => lib.id === filters.library)) updateFilter('library', '')
+          }, [data, filters.library, syncLibrary])
+          const promoteTargets = libraries.filter(lib => lib.writable && lib.id !== 'personal')
+          const items = (data && data.items) || []
+          const total = typeof (data && data.total) === 'number' ? data.total : items.length
+          const counts = (data && data.counts) || { all: total, featured: 0, candidate: 0 }
+          const categories = (data && data.categories && data.categories.length)
+            ? data.categories
+            : CATEGORY_KEYS
+          const selectedKeys = useMemo(() => {
+            const keys = new Set(Array.isArray(settings.selected) ? settings.selected : [])
+            items.forEach(item => { if (item.selected) keys.add(`${item.library}:${item.id}`) })
+            return keys
+          }, [settings.selected, items])
+
+          const totalPages = Math.max(1, Math.ceil(total / pageSize))
+          const safePage = Math.min(page, totalPages - 1)
+          const visible = items
+          useEffect(() => {
+            if (page > totalPages - 1) setPage(totalPages - 1)
+          }, [page, totalPages])
+
+          function updateFilter(key, value) {
+            setFilters(prev => Object.assign({}, prev, { [key]: value }))
+            setPage(0)
+          }
+          function setPath(key, value) {
+            setPaths(prev => Object.assign({}, prev, { [key]: value }))
+          }
+          function patchSettings(partial) {
+            settingsDirtyRef.current = true
+            setSettingsDirty(true)
+            setSettingsDraft(prev => Object.assign({}, normalizeSettings(prev || (data && data.settings)), partial))
+          }
+
+          const execute = useCallback(async (name, fn, options) => {
+            if (options && options.confirm) {
+              setConfirm({
+                title: options.confirm.title,
+                message: options.confirm.message,
+                danger: options.confirm.danger,
+                run: () => execute(name, fn),
+              })
+              return
+            }
+            setBusy(name)
+            try {
+              const result = await fn()
+              if (result && result.message) notify(result.message, 'success')
+              else notify(formatVars(labelOf(t, 'toast.done'), { action: name }), 'success')
+              if (options && options.after) await options.after(result)
+              if (detail) setDetail(null)
+              await refresh()
+            } catch (error) {
+              const message = error && error.message ? error.message : String(error)
+              notify(formatVars(labelOf(t, 'toast.error'), { message }), 'error')
+            } finally {
+              setBusy('')
+            }
+          }, [notify, refresh, t, detail])
+
+          function openDetail(item) {
+            setDetail({ loading: true, error: '', item })
+            void (async () => {
+              try {
+                const full = await call('detail', { library: item.library, id: item.id })
+                setDetail(prev => prev?.item === item ? { loading: false, error: '', item: Object.assign({}, item, full || {}) } : prev)
+              } catch (error) {
+                setDetail(prev => prev?.item === item ? {
+                  loading: false,
+                  error: error && error.message ? error.message : String(error),
+                  item,
+                } : prev)
+              }
+            })()
+          }
+
+          function confirmAction(spec) {
+            setConfirm(spec)
+          }
+          function runConfirm() {
+            const job = confirm
+            setConfirm(null)
+            if (job && typeof job.run === 'function') void job.run()
+          }
+
+          function doFavorite(item) {
+            void execute(labelOf(t, 'item.favorite'), () => call('favorite', { library: item.library, id: item.id }))
+          }
+          function doUse(item) {
+            void execute(labelOf(t, 'item.use'), () => call('use', { library: item.library, id: item.id }))
+          }
+          function doReview(item, status) {
+            confirmAction({
+              title: labelOf(t, 'review.title'),
+              message: formatVars(labelOf(t, 'review.message'), { id: item.id, status: labelOf(t, `status.${status}`) }),
+              danger: true,
+              run: () => execute(labelOf(t, 'item.review'), () => call('review', {
+                library: item.library, id: item.id, status,
+              })),
+            })
+          }
+          function doPromote(item) {
+            if (!targetLibrary || targetLibrary === 'personal'
+              || (item.status !== 'featured' && item.status !== 'verified')) {
+              notify(labelOf(t, 'promote.noTarget'), 'error')
+              return
+            }
+            confirmAction({
+              title: labelOf(t, 'promote.title'),
+              message: formatVars(labelOf(t, 'promote.message'), {
+                id: item.id, library: item.library, target: targetLibrary,
+              }),
+              danger: false,
+              run: () => execute(labelOf(t, 'item.promote'), () => call('promote', {
+                library: item.library, id: item.id, target: targetLibrary,
+              })),
+            })
+          }
+          function doSaveSettings() {
+            void execute(labelOf(t, 'settings.save'), () => call('settings', { settings }), {
+              after: () => {
+                settingsDirtyRef.current = false
+                setSettingsDirty(false)
+              },
+            })
+          }
+          function doCopyBrief() {
+            const chosen = Array.from(selectedKeys).sort()
+            const lines = [
+              (brief || '').trim(),
+              `${labelOf(t, 'brief.mode')}: ${labelOf(t, `mode.${settings.mode}`)}`,
+              `${labelOf(t, 'brief.reuse')}: ${labelOf(t, `reuse.${settings.reuse}`)}`,
+              `${labelOf(t, 'brief.variants')}: ${settings.variants}`,
+              `${labelOf(t, 'brief.selected')}: ${chosen.length ? chosen.join(', ') : labelOf(t, 'brief.none')}`,
+            ]
+            const text = lines.filter(Boolean).join('\n')
+            const done = () => notify(labelOf(t, 'brief.copied'), 'success')
+            const fail = () => notify(labelOf(t, 'brief.copyFailed'), 'error')
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              navigator.clipboard.writeText(text).then(done, fail)
+            } else {
+              fail()
+            }
+          }
+          async function doHistory(library) {
+            setSyncLibrary(library)
+            setTab('sync')
+            setHistory(null)
+            setBusy(labelOf(t, 'sync.history'))
+            try {
+              const result = await call('history', { library })
+              setHistory({ library, revisions: (result && result.revisions) || [] })
+              if (result && result.message) notify(result.message, 'success')
+            } catch (error) {
+              notify(formatVars(labelOf(t, 'toast.error'), {
+                message: error && error.message ? error.message : String(error),
+              }), 'error')
+            } finally {
+              setBusy('')
+            }
+          }
+
+          const tabs = [
+            { id: 'library', label: labelOf(t, 'tab.library'), icon: 'blueprint' },
+            { id: 'libraries', label: labelOf(t, 'tab.libraries'), icon: 'folder' },
+            { id: 'sync', label: labelOf(t, 'tab.sync'), icon: 'sync' },
+            { id: 'settings', label: labelOf(t, 'tab.settings'), icon: 'gear' },
+          ]
+
+          return h('div', { className: 'mcb-shell', 'data-mc-studio': true },
+            h('header', { className: 'mcb-header' },
+              h('div', { className: 'mcb-brand' },
+                h('span', { className: 'mcb-brandMark' }, icon('blueprint', 22)),
+                h('div', { className: 'mcb-brandText' },
+                  h('h2', { className: 'mcb-title' }, labelOf(t, 'app.title')),
+                  h('p', { className: 'mcb-subtitle' }, labelOf(t, 'app.subtitle')),
+                ),
+              ),
+              h('div', { className: 'mcb-headerActions' },
+                h('span', { className: 'mcb-chip' },
+                  labelOf(t, 'brief.selected'), ' ',
+                  h('strong', null, selectedKeys.size),
+                ),
+                h('button', {
+                  type: 'button',
+                  className: 'mcb-btn',
+                  'data-active': showBrief || undefined,
+                  onClick: () => setShowBrief(v => !v),
+                }, icon('copy', 14), labelOf(t, 'brief.toggle')),
+                h('button', {
+                  type: 'button', className: 'mcb-btn mcb-iconBtn', title: labelOf(t, 'common.refresh'),
+                  'aria-label': labelOf(t, 'common.refresh'), disabled: !!busy, onClick: () => { void refresh() },
+                }, icon('refresh', 15)),
+                h('button', {
+                  type: 'button', className: 'mcb-btn mcb-iconBtn', title: labelOf(t, 'common.close'),
+                  'aria-label': labelOf(t, 'common.close'), onClick: close,
+                }, icon('close', 15)),
+              ),
+            ),
+            h('nav', { className: 'mcb-tabs', role: 'tablist' },
+              ...tabs.map(entry => h('button', {
+                key: entry.id, type: 'button', role: 'tab',
+                'aria-selected': tab === entry.id,
+                'data-active': tab === entry.id || undefined,
+                className: 'mcb-tab',
+                onClick: () => setTab(entry.id),
+              }, icon(entry.icon, 14), entry.label)),
+            ),
+            toast && h('div', { className: 'mcb-toast', 'data-tone': toast.tone, role: 'status' },
+              icon(toast.tone === 'error' ? 'close' : 'check', 14), toast.text,
+            ),
+            data?.warnings?.length > 0 && h('div', { className: 'mcb-toast', 'data-tone': 'error', role: 'alert' }, data.warnings[0]),
+            showBrief && h('div', { className: 'mcb-brief' },
+              h('label', { className: 'mcb-label', htmlFor: 'mcb-brief-text' }, labelOf(t, 'brief.label')),
+              h('textarea', {
+                id: 'mcb-brief-text', className: 'mcb-textarea', value: brief,
+                placeholder: labelOf(t, 'brief.placeholder'),
+                onChange: e => setBrief(e.target.value),
+              }),
+              h('div', { className: 'mcb-row', style: { marginTop: 8 } },
+                h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'primary', onClick: doCopyBrief },
+                  icon('copy', 14), labelOf(t, 'brief.copy')),
+                h('span', { className: 'mcb-hint', style: { margin: 0 } },
+                  `${labelOf(t, 'brief.selected')}: ${Array.from(selectedKeys).sort().join(', ') || labelOf(t, 'brief.none')}`,
+                ),
+              ),
+            ),
+            h('div', { className: 'mcb-body' },
+              tab === 'library' && h('div', { className: 'mcb-libraryView' },
+                h('aside', { className: 'mcb-filterRail' },
+                  h('div', null,
+                    h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'lib.active')),
+                    h('select', {
+                      className: 'mcb-select', 'aria-label': labelOf(t, 'lib.filter'),
+                      value: filters.library, onChange: e => updateFilter('library', e.target.value),
+                    },
+                      h('option', { value: '' }, labelOf(t, 'lib.all')),
+                      ...libraries.map(lib => h('option', { key: lib.id, value: lib.id },
+                        `${lib.name || lib.id}${lib.writable ? ` · ${labelOf(t, 'common.writable')}` : ''}`,
+                      )),
+                    ),
+                  ),
+                  h('div', null,
+                    h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'tab.library')),
+                    h('div', { className: 'mcb-catList' },
+                      h('button', {
+                        type: 'button', className: 'mcb-catBtn',
+                        'data-active': !filters.category || undefined,
+                        onClick: () => updateFilter('category', ''),
+                      }, labelOf(t, 'common.all'),
+                        h('span', null, counts.all || items.length)),
+                      ...categories.map(cat => h('button', {
+                        key: cat, type: 'button', className: 'mcb-catBtn',
+                        'data-active': filters.category === cat || undefined,
+                        onClick: () => updateFilter('category', cat),
+                      }, labelOf(t, `cat.${cat}`) === `cat.${cat}` ? cat : labelOf(t, `cat.${cat}`))),
+                    ),
+                  ),
+                  h('div', null,
+                    h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'detail.status')),
+                    h('div', { className: 'mcb-catList' },
+                      h('button', { type: 'button', className: 'mcb-catBtn',
+                        'aria-pressed': !!filters.favorite, 'data-active': filters.favorite || undefined,
+                        onClick: () => updateFilter('favorite', !filters.favorite),
+                      }, icon('star', 14), labelOf(t, 'item.favorited')),
+                      ...['', ...STATUS_KEYS].map(status => h('button', {
+                        key: status || 'all', type: 'button', className: 'mcb-catBtn',
+                        'data-active': filters.status === status || undefined,
+                        onClick: () => updateFilter('status', status),
+                      }, status ? labelOf(t, `status.${status}`) : labelOf(t, 'common.all'),
+                        status ? counts[status] : counts.all)),
+                    ),
+                  ),
+                ),
+                h('div', { className: 'mcb-mainCol' },
+                  h('div', { className: 'mcb-toolbar' },
+                    h('div', { className: 'mcb-search' },
+                      h('input', {
+                        type: 'search', className: 'mcb-input', value: filters.query,
+                        placeholder: labelOf(t, 'common.search'),
+                        'aria-label': labelOf(t, 'common.search'),
+                        onChange: e => updateFilter('query', e.target.value),
+                      }),
+                    ),
+                    h('div', { className: 'mcb-selectWrap' },
+                      h('label', { className: 'mcb-label' }, labelOf(t, 'lib.target')),
+                      h('select', {
+                        className: 'mcb-select', value: targetLibrary,
+                        'aria-label': labelOf(t, 'lib.target'),
+                        onChange: e => setTargetLibrary(e.target.value),
+                      },
+                        h('option', { value: '' }, labelOf(t, 'common.none')),
+                        ...promoteTargets.map(lib => h('option', { key: lib.id, value: lib.id },
+                          `${lib.name || lib.id} (${lib.id})`,
+                        )),
+                      ),
+                    ),
+                    h('div', { className: 'mcb-counts' },
+                      h('span', { className: 'mcb-chip' }, formatVars(labelOf(t, 'common.count'), { count: total })),
+                    ),
+                  ),
+                  loading && !data
+                    ? h('div', { className: 'mcb-empty' }, icon('refresh', 20), labelOf(t, 'common.loading'))
+                    : loadError
+                      ? h('div', { className: 'mcb-empty', role: 'alert' },
+                        icon('close', 20), formatVars(labelOf(t, 'toast.error'), { message: loadError }),
+                        h('button', { type: 'button', className: 'mcb-btn', onClick: () => { void refresh() } },
+                          labelOf(t, 'common.refresh')),
+                      )
+                      : visible.length === 0
+                        ? h('div', { className: 'mcb-empty' }, icon('blueprint', 22), labelOf(t, 'common.empty'))
+                        : h('div', { className: 'mcb-grid' },
+                          ...visible.map(item => {
+                            const key = `${item.library}:${item.id}`
+                            const used = selectedKeys.has(key)
+                            const isPreview = typeof item.preview === 'string' && item.preview.startsWith('data:image/png;base64,')
+                            const statusLabel = labelOf(t, `status.${item.status}`)
+                            const catLabel = labelOf(t, `cat.${item.category}`)
+                            return h('article', {
+                              key, className: 'mcb-card', 'data-selected': used || undefined,
+                            },
+                              h('div', { className: 'mcb-thumb' },
+                                h('span', { className: 'mcb-thumbGrid', 'aria-hidden': true }),
+                                isPreview
+                                  ? h('img', { src: item.preview, alt: item.name || item.id, loading: 'lazy' })
+                                  : h('div', { className: 'mcb-thumbPlaceholder' },
+                                    icon('blueprint', 26),
+                                    h('strong', null, catLabel === `cat.${item.category}` ? item.category : catLabel),
+                                    h('span', null, labelOf(t, 'item.noPreview')),
+                                  ),
+                                h('div', { className: 'mcb-thumbBadges' },
+                                  item.status && h('span', {
+                                    className: 'mcb-badge', 'data-status': item.status,
+                                  }, statusLabel === `status.${item.status}` ? item.status : statusLabel),
+                                  used && h('span', { className: 'mcb-badge' }, icon('check', 10), labelOf(t, 'item.used')),
+                                  item.favorite && h('span', { className: 'mcb-badge' }, icon('star', 10)),
+                                ),
+                              ),
+                              h('div', { className: 'mcb-cardBody' },
+                                h('h4', { className: 'mcb-cardTitle', title: item.name || item.id }, item.name || item.id),
+                                h('div', { className: 'mcb-cardMeta' },
+                                  h('span', null, item.library),
+                                  h('span', null, '·'),
+                                  h('span', null, catLabel === `cat.${item.category}` ? item.category : catLabel),
+                                  item.version && h('span', null, `v${item.version}`),
+                                ),
+                                item.description && h('p', { className: 'mcb-cardDesc', title: item.description }, item.description),
+                                item.minDataVersion !== undefined && item.maxDataVersion !== undefined
+                                  && h('div', { className: 'mcb-cardMeta' },
+                                    formatVars(labelOf(t, 'item.dataVersion'), {
+                                      min: item.minDataVersion, max: item.maxDataVersion,
+                                    }),
+                                  ),
+                                Array.isArray(item.tags) && item.tags.length > 0
+                                  && h('div', { className: 'mcb-tags' },
+                                    ...item.tags.slice(0, 4).map(tag => h('span', { key: tag, className: 'mcb-tag' }, tag)),
+                                  ),
+                              ),
+                              h('div', { className: 'mcb-cardActions' },
+                                h('button', {
+                                  type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': used ? 'primary' : undefined,
+                                  disabled: !!busy || !['verified','featured'].includes(item.status), onClick: () => doUse(item),
+                                }, icon(used ? 'check' : 'plus', 12), labelOf(t, used ? 'item.used' : 'item.use')),
+                                h('button', {
+                                  type: 'button', className: 'mcb-btn mcb-sm', 'data-active': item.favorite || undefined,
+                                  title: labelOf(t, item.favorite ? 'item.favorited' : 'item.favorite'),
+                                  disabled: !!busy, onClick: () => doFavorite(item),
+                                }, icon('star', 12)),
+                                h('button', {
+                                  type: 'button', className: 'mcb-btn mcb-sm',
+                                  disabled: !!busy, onClick: () => openDetail(item),
+                                }, icon('eye', 12), labelOf(t, 'item.detail')),
+                                (item.status === 'featured' || item.status === 'verified')
+                                  && targetLibrary && targetLibrary !== 'personal' && targetLibrary !== item.library && h('button', {
+                                  type: 'button', className: 'mcb-btn mcb-sm',
+                                  title: labelOf(t, 'item.promoteHint'),
+                                  disabled: !!busy, onClick: () => doPromote(item),
+                                }, icon('arrowUp', 12), labelOf(t, 'item.promote')),
+                              ),
+                            )
+                          }),
+                        ),
+                  totalPages > 1 && h('div', { className: 'mcb-pagination' },
+                    h('button', {
+                      type: 'button', className: 'mcb-btn mcb-sm', disabled: safePage <= 0,
+                      onClick: () => setPage(p => Math.max(0, p - 1)),
+                    }, labelOf(t, 'common.prev')),
+                    formatVars(labelOf(t, 'common.page'), { page: safePage + 1, total: totalPages }),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn mcb-sm', disabled: safePage >= totalPages - 1,
+                      onClick: () => setPage(p => Math.min(totalPages - 1, p + 1)),
+                    }, labelOf(t, 'common.next')),
+                  ),
+                ),
+              ),
+              tab === 'libraries' && h('div', { className: 'mcb-scroll' },
+                h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'tab.libraries')),
+                libraries.length === 0
+                  ? h('div', { className: 'mcb-empty' }, icon('folder', 22), labelOf(t, 'lib.empty'))
+                  : h('div', { className: 'mcb-libList' },
+                    ...libraries.map(lib => h('section', { key: lib.id, className: 'mcb-libCard' },
+                      h('div', { className: 'mcb-libHead' },
+                        h('span', { className: 'mcb-brandMark', style: { width: 32, height: 32 } }, icon('folder', 16)),
+                        h('div', { style: { minWidth: 0 } },
+                          h('h4', { className: 'mcb-libTitle' }, lib.name || lib.id),
+                          h('div', { className: 'mcb-cardMeta' },
+                            lib.id === 'personal'
+                              ? h('span', { className: 'mcb-badge' }, labelOf(t, 'lib.personal'))
+                              : h('span', { className: 'mcb-badge', 'data-status': lib.writable ? 'verified' : undefined },
+                                labelOf(t, lib.writable ? 'common.writable' : 'common.readonly')),
+                            h('span', null, formatVars(labelOf(t, 'lib.count'), { count: lib.count || 0 })),
+                            lib.version && h('span', null, formatVars(labelOf(t, 'lib.version'), { version: lib.version })),
+                          ),
+                        ),
+                      ),
+                      h('div', { className: 'mcb-libRoot' }, lib.root || ''),
+                      h('div', { className: 'mcb-row' },
+                        h('button', {
+                          type: 'button', className: 'mcb-btn mcb-sm',
+                          onClick: () => { setTab('sync'); setSyncLibrary(lib.id); setHistory(null) },
+                        }, icon('sync', 12), labelOf(t, 'tab.sync')),
+                        h('button', {
+                          type: 'button', className: 'mcb-btn mcb-sm',
+                          disabled: !!busy || !lib.synced, onClick: () => { void doHistory(lib.id) },
+                        }, icon('clock', 12), labelOf(t, 'sync.history')),
+                        lib.id !== 'personal' && h('button', {
+                          type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'danger',
+                          disabled: !!busy,
+                          onClick: () => confirmAction({
+                            title: labelOf(t, 'remove.title'),
+                            message: formatVars(labelOf(t, 'remove.message'), { library: lib.id }),
+                            danger: true,
+                            run: () => execute(labelOf(t, 'tab.libraries'), () => call('remove', { library: lib.id })),
+                          }),
+                        }, icon('trash', 12), labelOf(t, 'lib.unmount')),
+                      ),
+                    )),
+                  ),
+                h('div', { className: 'mcb-formCard', style: { marginTop: 14 } },
+                  h('h3', null, labelOf(t, 'lib.add')),
+                  h('div', { className: 'mcb-inlineForm' },
+                    h('div', null,
+                      h('label', { className: 'mcb-label' }, labelOf(t, 'sync.importPath')),
+                      h('input', {
+                        className: 'mcb-input', value: paths.import,
+                        placeholder: labelOf(t, 'common.pathHint'),
+                        onChange: e => setPath('import', e.target.value),
+                      }),
+                    ),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
+                      disabled: !!busy || !paths.import.trim(),
+                      onClick: () => void execute(labelOf(t, 'sync.import'), () => call('import', { path: paths.import.trim() })),
+                    }, icon('upload', 14), labelOf(t, 'sync.import')),
+                  ),
+                ),
+              ),
+              tab === 'sync' && h('div', { className: 'mcb-scroll' },
+                h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'tab.sync')),
+                h('p', { className: 'mcb-sectionHint' }, labelOf(t, 'sync.guide')),
+                h('div', { className: 'mcb-formGrid' },
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, icon('folder', 14), ' ', labelOf(t, 'sync.library')),
+                    h('select', {
+                      className: 'mcb-select', value: syncLibrary, disabled: !!busy,
+                      'aria-label': labelOf(t, 'sync.library'),
+                      onChange: e => { setSyncLibrary(e.target.value); setHistory(null) },
+                    },
+                      h('option', { value: '' }, labelOf(t, 'common.none')),
+                      ...libraries.map(lib => h('option', { key: lib.id, value: lib.id },
+                        `${lib.name || lib.id} (${lib.id})`,
+                      )),
+                    ),
+                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.exportPath')),
+                    h('div', { className: 'mcb-inlineForm' },
+                      h('div', null,
+                        h('input', {
+                          className: 'mcb-input', value: paths.export,
+                          placeholder: labelOf(t, 'common.pathHint'),
+                          onChange: e => setPath('export', e.target.value),
+                        }),
+                      ),
+                      h('button', {
+                        type: 'button', className: 'mcb-btn', disabled: !!busy || !syncTarget || !paths.export.trim(),
+                        onClick: () => void execute(labelOf(t, 'sync.export'), () => call('export', {
+                          library: syncLibrary, path: paths.export.trim(),
+                        })),
+                      }, icon('download', 14), labelOf(t, 'sync.export')),
+                    ),
+                    h('div', { className: 'mcb-row' },
+                      h('button', {
+                        type: 'button', className: 'mcb-btn',
+                        disabled: !!busy || !syncTarget?.synced,
+                        onClick: () => { void doHistory(syncLibrary) },
+                      }, icon('clock', 14), labelOf(t, 'sync.history')),
+                      syncTarget && syncLibrary !== 'personal' && h('button', {
+                        type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'danger',
+                        disabled: !!busy,
+                        onClick: () => confirmAction({
+                          title: labelOf(t, 'remove.title'),
+                          message: formatVars(labelOf(t, 'remove.message'), { library: syncLibrary }),
+                          danger: true,
+                          run: () => execute(labelOf(t, 'tab.libraries'), () => call('remove', { library: syncLibrary })),
+                        }),
+                      }, icon('trash', 12), labelOf(t, 'lib.unmount')),
+                    ),
+                  ),
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, icon('upload', 14), ' ', labelOf(t, 'sync.import')),
+                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.importPath')),
+                    h('div', { className: 'mcb-inlineForm' },
+                      h('div', null,
+                        h('input', {
+                          className: 'mcb-input', value: paths.import,
+                          placeholder: labelOf(t, 'common.pathHint'),
+                          onChange: e => setPath('import', e.target.value),
+                        }),
+                      ),
+                      h('button', {
+                        type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
+                        disabled: !!busy || !paths.import.trim(),
+                        onClick: () => void execute(labelOf(t, 'sync.import'), () => call('import', { path: paths.import.trim() })),
+                      }, labelOf(t, 'common.apply')),
+                    ),
+                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.collectPath')),
+                    h('div', { className: 'mcb-inlineForm' },
+                      h('div', null,
+                        h('input', {
+                          className: 'mcb-input', value: paths.collect,
+                          placeholder: labelOf(t, 'common.pathHint'),
+                          onChange: e => setPath('collect', e.target.value),
+                        }),
+                      ),
+                      h('button', {
+                        type: 'button', className: 'mcb-btn', disabled: !!busy || !paths.collect.trim(),
+                        onClick: () => void execute(labelOf(t, 'sync.collect'), () => call('collect', { path: paths.collect.trim() })),
+                      }, labelOf(t, 'sync.collect')),
+                    ),
+                  ),
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, icon('sync', 14), ' ', labelOf(t, 'sync.repo')),
+                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.repo')),
+                    h('input', {
+                      className: 'mcb-input', value: paths.repoUrl ?? settings.github,
+                      placeholder: labelOf(t, 'common.urlHint'),
+                      onChange: e => setPath('repoUrl', e.target.value),
+                    }),
+                    h('p', { className: 'mcb-hint' }, labelOf(t, 'sync.hosted')),
+                    h('div', { className: 'mcb-row' },
+                      h('button', {
+                        type: 'button', className: 'mcb-btn', disabled: !!busy || !validUrl(repoUrl),
+                        onClick: () => void execute(labelOf(t, 'sync.clone'), () => call('clone', { url: repoUrl })),
+                      }, icon('download', 14), labelOf(t, 'sync.clone')),
+                      h('button', {
+                        type: 'button', className: 'mcb-btn',
+                        disabled: !!busy || !syncTarget || syncLibrary === 'personal' || !validUrl(repoUrl),
+                        onClick: () => void execute(labelOf(t, 'sync.check'), () => call('check', {
+                          library: syncLibrary, url: repoUrl,
+                        })),
+                      }, icon('eye', 14), labelOf(t, 'sync.check')),
+                    ),
+                    h('div', { className: 'mcb-row' },
+                      h('button', {
+                        type: 'button', className: 'mcb-btn',
+                        disabled: !!busy || !syncTarget?.synced || !validUrl(repoUrl),
+                        onClick: () => void execute(labelOf(t, 'sync.pull'), () => call('pull', {
+                          library: syncLibrary, url: repoUrl,
+                        })),
+                      }, icon('download', 14), labelOf(t, 'sync.pull')),
+                      h('button', {
+                        type: 'button', className: 'mcb-btn', 'data-variant': 'danger',
+                        disabled: !!busy || !syncTarget?.synced || syncLibrary === 'personal' || !validUrl(repoUrl),
+                        onClick: () => confirmAction({
+                          title: labelOf(t, 'publish.title'),
+                          message: formatVars(labelOf(t, 'publish.message'), {
+                            library: syncLibrary, url: repoUrl,
+                          }),
+                          danger: true,
+                          run: () => execute(labelOf(t, 'sync.publish'), () => call('publish', {
+                            library: syncLibrary, url: repoUrl,
+                          })),
+                        }),
+                      }, icon('upload', 14), labelOf(t, 'sync.publish')),
+                    ),
+                    !repoUrl || validUrl(repoUrl)
+                      ? null
+                      : h('p', { className: 'mcb-hint' }, labelOf(t, 'sync.invalidUrl')),
+                  ),
+                ),
+                history && history.library === syncLibrary && h('section', { className: 'mcb-formCard', style: { marginTop: 12 } },
+                  h('h3', null, icon('clock', 14), ' ', labelOf(t, 'sync.revisions'), ' · ', history.library),
+                  history.revisions.length === 0
+                    ? h('p', { className: 'mcb-hint' }, labelOf(t, 'sync.noRevisions'))
+                    : h('div', { className: 'mcb-revList' },
+                      ...history.revisions.map(rev => h('div', { key: rev.id, className: 'mcb-revRow' },
+                        h('div', { style: { minWidth: 0 } },
+                          h('div', { className: 'mcb-revId' }, rev.id),
+                          h('div', { className: 'mcb-revTitle', title: rev.title || '' }, rev.title || ''),
+                        ),
+                        h('button', {
+                          type: 'button', className: 'mcb-btn mcb-sm', disabled: !!busy,
+                          onClick: () => confirmAction({
+                            title: labelOf(t, 'restore.title'),
+                            message: formatVars(labelOf(t, 'restore.message'), {
+                              library: history.library, revision: rev.id,
+                            }),
+                            danger: true,
+                            run: () => execute(labelOf(t, 'sync.restore'), () => call('restore', {
+                              library: history.library, revision: rev.id,
+                            })),
+                          }),
+                        }, labelOf(t, 'sync.restore')),
+                      )),
+                    ),
+                ),
+              ),
+              tab === 'settings' && h('div', { className: 'mcb-settingsGrid' },
+                h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'settings.modeTitle')),
+                  h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.modeHint')),
+                  h('div', { className: 'mcb-choiceGrid' },
+                    ...MODE_KEYS.map(mode => h('button', {
+                      key: mode, type: 'button', className: 'mcb-choice',
+                      'data-active': settings.mode === mode || undefined,
+                      'aria-pressed': settings.mode === mode,
+                      onClick: () => patchSettings({ mode }),
+                    }, labelOf(t, `mode.${mode}`))),
+                  ),
+                ),
+                h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'settings.reuseTitle')),
+                  h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.reuseHint')),
+                  h('div', { className: 'mcb-choiceGrid' },
+                    ...REUSE_KEYS.map(reuse => h('button', {
+                      key: reuse, type: 'button', className: 'mcb-choice',
+                      'data-active': settings.reuse === reuse || undefined,
+                      'aria-pressed': settings.reuse === reuse,
+                      onClick: () => patchSettings({ reuse }),
+                    }, labelOf(t, `reuse.${reuse}`))),
+                  ),
+                  h('label', { className: 'mcb-label', style: { marginTop: 6 } }, labelOf(t, 'settings.selectionTitle')),
+                  h('div', { className: 'mcb-row' },
+                    ...SELECTION_KEYS.map(sel => h('button', {
+                      key: sel, type: 'button', className: 'mcb-btn mcb-sm',
+                      'data-active': settings.selection === sel || undefined,
+                      'aria-pressed': settings.selection === sel,
+                      onClick: () => patchSettings({ selection: sel }),
+                    }, labelOf(t, `selection.${sel}`))),
+                  ),
+                ),
+                h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'settings.switches')),
+                  h('div', { className: 'mcb-numRow' },
+                    ...[
+                      ['maxAgents', labelOf(t, 'settings.maxAgents'), 1, 8],
+                      ['variants', labelOf(t, 'settings.variants'), 1, 4],
+                      ['retries', labelOf(t, 'settings.retries'), 0, 3],
+                    ].map(([key, title, min, max]) => h('div', { key },
+                      h('label', { className: 'mcb-label', htmlFor: `mcb-num-${key}` }, title),
+                      h('input', {
+                        id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
+                        min, max, value: settings[key],
+                        onChange: e => {
+                          const n = Number(e.target.value)
+                          if (Number.isFinite(n)) patchSettings({ [key]: Math.min(max, Math.max(min, Math.round(n))) })
+                        },
+                      }),
+                    )),
+                  ),
+                  ...[
+                    ['research', 'settings.research'],
+                    ['extract', 'settings.extract'],
+                    ['independentReview', 'settings.independentReview'],
+                    ['split', 'settings.split'],
+                    ['memory', 'settings.memory'],
+                  ].map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
+                    h('span', null, labelOf(t, labelKey)),
+                    h('button', {
+                      type: 'button', role: 'switch', className: 'mcb-switch',
+                      'aria-checked': !!settings[key], 'aria-label': labelOf(t, labelKey),
+                      onClick: () => patchSettings({ [key]: !settings[key] }),
+                    }),
+                  )),
+                ),
+                h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'settings.github')),
+                  h('input', {
+                    className: 'mcb-input', value: settings.github || '',
+                    placeholder: labelOf(t, 'common.urlHint'),
+                    onChange: e => patchSettings({ github: e.target.value }),
+                  }),
+                  h('h3', { style: { marginTop: 6 } }, labelOf(t, 'settings.selected'),
+                    ' (', settings.selected.length, ')'),
+                  settings.selected.length === 0
+                    ? h('p', { className: 'mcb-hint' }, labelOf(t, 'settings.selectedEmpty'))
+                    : h('div', { className: 'mcb-selectedList' },
+                      ...settings.selected.map(key => h('div', { key, className: 'mcb-selectedRow' },
+                        h('span', null, key),
+                        h('button', {
+                          type: 'button', className: 'mcb-btn mcb-sm',
+                          disabled: !!busy, onClick: () => {
+                            const [library, id] = key.split(':')
+                            doUse({ library, id })
+                          },
+                        }, labelOf(t, 'settings.removeSelected')),
+                      )),
+                    ),
+                  h('div', { className: 'mcb-row', style: { marginTop: 6 } },
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
+                      disabled: !!busy || !settingsDirty, onClick: doSaveSettings,
+                    }, icon('check', 14), labelOf(t, 'settings.save')),
+                    settingsDirty && h('span', { className: 'mcb-hint', style: { margin: 0 } },
+                      labelOf(t, 'settings.unsaved')),
+                  ),
+                ),
+              ),
+            ),
+            detail && h('div', {
+              className: 'mcb-detailBackdrop',
+              onClick: e => { if (e.target === e.currentTarget) setDetail(null) },
+            },
+              h('section', { className: 'mcb-detail', role: 'dialog', 'aria-label': labelOf(t, 'detail.title') },
+                h('div', { className: 'mcb-detailHead' },
+                  h('h3', { style: { margin: 0, fontSize: 14 } }, labelOf(t, 'detail.title')),
+                  h('button', {
+                    type: 'button', className: 'mcb-btn mcb-iconBtn', style: { marginLeft: 'auto' },
+                    'aria-label': labelOf(t, 'common.close'), onClick: () => setDetail(null),
+                  }, icon('close', 14)),
+                ),
+                h('div', { className: 'mcb-detailBody' },
+                  detail.error && h('div', { className: 'mcb-toast', 'data-tone': 'error', role: 'alert' }, detail.error),
+                  h('div', { className: 'mcb-detailTop' },
+                    h('div', { className: 'mcb-detailThumb' },
+                      typeof detail.item.preview === 'string' && detail.item.preview.startsWith('data:image/png;base64,')
+                        ? h('img', { src: detail.item.preview, alt: detail.item.name || detail.item.id })
+                        : icon('blueprint', 36),
+                    ),
+                    h('div', { className: 'mcb-detailMeta' },
+                      h('h4', { style: { margin: '0 0 4px', fontSize: 15 } }, detail.item.name || detail.item.id),
+                      ...[
+                        ['detail.id', detail.item.id],
+                        ['detail.library', detail.item.library],
+                        ['detail.category', detail.item.category],
+                        ['detail.status', detail.item.status ? labelOf(t, `status.${detail.item.status}`) : ''],
+                        ['detail.version', detail.item.version],
+                        ['item.dataVersion', detail.item.minDataVersion !== undefined
+                          ? formatVars(labelOf(t, 'item.dataVersion'), {
+                            min: detail.item.minDataVersion, max: detail.item.maxDataVersion,
+                          }) : ''],
+                      ].filter(pair => pair[1] !== undefined && pair[1] !== null && pair[1] !== '')
+                        .map(([key, value]) => h('div', { key, className: 'mcb-kv' },
+                          h('span', null, labelOf(t, key)), h('span', null, String(value)),
+                        )),
+                    ),
+                  ),
+                  detail.item.description && h('p', { style: { margin: 0, fontSize: 12.5, lineHeight: 1.6 } }, detail.item.description),
+                  Array.isArray(detail.item.tags) && detail.item.tags.length > 0
+                    && h('div', null,
+                      h('div', { className: 'mcb-label' }, labelOf(t, 'detail.tags')),
+                      h('div', { className: 'mcb-tags' },
+                        ...detail.item.tags.map(tag => h('span', { key: tag, className: 'mcb-tag' }, tag)),
+                      ),
+                    ),
+                  h('div', null,
+                    h('div', { className: 'mcb-label' }, labelOf(t, 'detail.recipe')),
+                    detail.item.recipe
+                      ? h('pre', { className: 'mcb-code' }, JSON.stringify(detail.item.recipe, null, 2))
+                      : h('p', { className: 'mcb-hint' }, detail.loading ? labelOf(t, 'detail.loading') : labelOf(t, 'detail.noRecipe')),
+                  ),
+                  h('div', { className: 'mcb-row' },
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', 'data-variant': 'primary', disabled: !!busy || !['verified','featured'].includes(detail.item.status),
+                      onClick: () => doUse(detail.item),
+                    }, icon('check', 14), labelOf(t, selectedKeys.has(`${detail.item.library}:${detail.item.id}`) ? 'item.used' : 'item.use')),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', disabled: !!busy,
+                      onClick: () => doFavorite(detail.item),
+                    }, icon('star', 14), labelOf(t, detail.item.favorite ? 'item.favorited' : 'item.favorite')),
+                    libraries.find(lib => lib.id === detail.item.library && lib.writable)
+                      && h('select', {
+                        className: 'mcb-select', style: { width: 'auto' },
+                        'aria-label': labelOf(t, 'detail.status'),
+                        value: detail.item.status || '',
+                        onChange: e => { if (e.target.value) doReview(detail.item, e.target.value) },
+                      },
+                        h('option', { value: detail.item.status || '' },
+                          labelOf(t, `status.${detail.item.status}`) === `status.${detail.item.status}`
+                            ? (detail.item.status || labelOf(t, 'detail.status'))
+                            : labelOf(t, `status.${detail.item.status}`),
+                        ),
+                        ...STATUS_KEYS.filter(status => status !== detail.item.status)
+                          .map(status => h('option', { key: status, value: status }, labelOf(t, `status.${status}`))),
+                      ),
+                    (detail.item.status === 'featured' || detail.item.status === 'verified')
+                      && targetLibrary && targetLibrary !== 'personal' && h('button', {
+                      type: 'button', className: 'mcb-btn', disabled: !!busy,
+                      title: labelOf(t, 'item.promoteHint'), onClick: () => doPromote(detail.item),
+                    }, icon('arrowUp', 14), labelOf(t, 'item.promote')),
+                  ),
+                ),
+              ),
+            ),
+            confirm && h('div', { className: 'mcb-confirmBackdrop' },
+              h('div', { className: 'mcb-confirm', role: 'alertdialog', 'aria-label': confirm.title },
+                h('h3', null, confirm.title),
+                h('p', null, confirm.message),
+                confirm.danger && h('p', { className: 'mcb-hint', style: { marginTop: -6 } }, labelOf(t, 'confirm.danger')),
+                h('div', { className: 'mcb-row', style: { justifyContent: 'flex-end' } },
+                  h('button', {
+                    type: 'button', className: 'mcb-btn', onClick: () => setConfirm(null),
+                  }, labelOf(t, 'common.cancel')),
+                  h('button', {
+                    type: 'button', className: 'mcb-btn',
+                    'data-variant': confirm.danger ? 'danger' : 'primary',
+                    onClick: runConfirm,
+                  }, labelOf(t, 'common.confirm')),
+                ),
+              ),
+            ),
+          )
+        }
+
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: 'mc-builder-studio',
+          order: 20,
+          locale: NS,
+          label: () => isEnglish() ? 'MC Studio' : '建筑工坊',
+        }, FooterAction))
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'mc-builder-studio-dialog',
+          order: 20,
+          locale: NS,
+        }, StudioDialog))
+      },
+    }
+  },
+})

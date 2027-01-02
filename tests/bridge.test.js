@@ -1,0 +1,29 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { apply as host } from '../index.js'
+import { apply as preset } from '../agent.js'
+
+test('owner-only channel and read-only preset share real Python settings', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'mc-studio-'))
+  process.env.MC_STUDIO_HOME = home
+  t.after(() => rm(home, { recursive: true, force: true }))
+  let call, tool
+  host({connection: {rpc: {handle(path, fn) { assert.equal(path, '/mc-builder'); call = fn }}}})
+  preset({tools: {register(def) { tool = def }}})
+  const peer = {principal: {kind: 'owner'}}
+  const request = (action, payload = {}) => call('studio', {action, payload}, undefined, peer)
+  assert.equal((await call('studio', {action: 'state'})).error.code, 'FORBIDDEN')
+  assert.equal((await request('state')).value.settings.mode, 'ask')
+  assert.equal((await request('settings', {settings: {mode: 'standard'}})).ok, true)
+  const defaults = JSON.parse(await tool.execute({action: 'defaults'}, {}))
+  assert.equal(defaults.mode, 'standard')
+  assert.equal(defaults.github, undefined)
+  for (const action of ['publish','settings','collect','import','review','use','state']) {
+    await assert.rejects(tool.execute({action}, {}))
+  }
+  assert.equal((await request('settings', {settings: {maxAgents: 99}})).ok, false)
+  await assert.rejects(tool.execute({action: 'defaults'}, {signal: AbortSignal.abort()}))
+})

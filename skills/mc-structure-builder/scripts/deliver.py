@@ -51,7 +51,8 @@ def _load_baseline(path, brief):
     return ref, plan['views']
 
 
-def deliver(g, plan, out, name, data_version, *, interior=True, split=False, draft=False, baseline=None):
+def deliver(g, plan, out, name, data_version, *, interior=True, split=False, draft=False, baseline=None,
+            auto_split=None, extract=None):
     """Run the same workflow for custom designs and bundled sample projects."""
     if not isinstance(g, Grid) or type(data_version) is not int or data_version <= 0:
         raise ValueError('需要 Grid 和已核对的正整数 DataVersion')
@@ -115,21 +116,41 @@ def deliver(g, plan, out, name, data_version, *, interior=True, split=False, dra
     if 'REF' in by_id:
         print('同题基准通过：',by_id['REF']['reference']['source_sha256'][:12])
     print('完整版：',lite)
-    if split or max(size)>512 or meta['total_blocks']>1500000:
+    if auto_split is None or extract is None:
+        from studio import Studio
+        settings = Studio().settings
+        if auto_split is None: auto_split = settings['split']
+        if extract is None: extract = settings['extract']
+    if split or (auto_split and (max(size)>512 or meta['total_blocks']>1500000)):
         result = split_litematic(lite,out/'分区',name=name)
         print('分区：',result['total_tiles'],result['guide_path'])
+    if extract:
+        from studio_extract import collect
+        try:
+            if g.blocks.size > 64000000 and not plan.get('candidates'):
+                print('大项目请登记候选范围，跳过全图自动识别。')
+            else:
+                result = collect(lite,plan,out,auto=g.blocks.size <= 64000000)
+                if result['count']: print('本地候选（未入库）：',result['count'],result['path'])
+                if result['skipped']: print('跳过候选：',len(result['skipped']),result['skipped'][0])
+        except (ValueError, OSError, RuntimeError) as err:
+            print('候选提炼未完成：',str(err)[:200])
     return True
 
 
 def main(build, name, version, output, *, interior=True, argv=None):
     ap = argparse.ArgumentParser(description='只输出关键结果，完整证据写入项目目录')
     ap.add_argument('--draft',action='store_true')
-    ap.add_argument('--split',action='store_true')
+    tiles = ap.add_mutually_exclusive_group()
+    tiles.add_argument('--split',action='store_true')
+    tiles.add_argument('--no-split',action='store_true')
+    ap.add_argument('--extract',action=argparse.BooleanOptionalAction,default=None)
     ap.add_argument('--baseline',type=Path,help='同题且已认可的新版审计报告，不会改写基准')
     ap.add_argument('--out',default=output)
     args = ap.parse_args(argv)
     grid, plan = build()
-    ok = deliver(grid,plan,args.out,name,version,interior=interior,split=args.split,draft=args.draft,baseline=args.baseline)
+    ok = deliver(grid,plan,args.out,name,version,interior=interior,split=args.split,draft=args.draft,baseline=args.baseline,
+                 auto_split=False if args.no_split else None,extract=args.extract)
     return 0 if ok else 1
 
 

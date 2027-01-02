@@ -1,11 +1,14 @@
 {
   "name": "@local/dsh-mc-builder",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
-  "description": "建筑生成：确认 Minecraft 版本和设计，复用造型构件，按成品复核通行与建筑布局，交付完整投影及分区。",
+  "description": "Minecraft 建筑工坊：选择建造模式、对比融合草模、管理可迁移构件，验收并交付完整投影。",
   "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./agent": "./agent.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
@@ -15,10 +18,15 @@
     "cordis.patch.yml",
     "icon.svg",
     "locale",
-    "docs",
+    "index.js", "bridge.js", "agent.js", "client.js",
     "skills"
   ],
   "dsh": {
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar", "@deepseek-ai/dsh-client-locale", "@deepseek-ai/dsh-client-connection"]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

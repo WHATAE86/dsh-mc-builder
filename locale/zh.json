@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "建筑生成模式",
-    "description": "每次确认版本和布局，用可复用构件生成 Minecraft 投影。支持草稿总览、同题基准对照、成品回读、通行检查与分区，保留完整版。",
-    "detail": "docs/DETAIL.md"
+    "description": "从侧栏建筑工坊管理本地构件、设置与 GitHub 同步，新建建筑生成会话制作完整投影。团队模式额外消耗 Token；候选不自动上传。需 Python、NumPy 和 Pillow，离线验收不等于游戏实测。禁用后入口与预设移除，本地数据保留。"
   }
 }

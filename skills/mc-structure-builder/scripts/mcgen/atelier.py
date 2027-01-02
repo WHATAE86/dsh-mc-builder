@@ -239,6 +239,8 @@ def academy():
         'origin': '原创基准：子午星院，非游戏截图。',
         'revision': '分开三座主楼，弧厅共享连续内庭；五格开敞拱门与星纹步道衔接。',
         'buildings': buildings, 'ground_y': 1, 'seeds': [[35, 2, 69]],
+        'candidates': [dict(id='academy.reading', name='星院灯下阅览席', category='furniture',
+                            box=[9,12,2,3,27,28], tags=['藏书馆','云杉','灯具'])],
         'targets': [[b.x, 2, b.z] if b.x != 23 else [22, 2, 56]
                     for _, _, bays in halls for b in bays],
         'roofs': list(ROOFS),

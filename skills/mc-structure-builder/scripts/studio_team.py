@@ -1,0 +1,1120 @@
+#!/usr/bin/env python3
+"""轻量化并行方案协议（本地 CLI，主控为 DSH Agent）。
+
+职责边界：
+  * 主控（DSH Agent）启用 subagent/send_message/list_agents，按 `派发指令.json` 的
+    design → integrate → review 阶段依次派发；调用后自然结束当轮等待返回，不轮询。
+  * 本 CLI 只做本地确定性工作流：模式/人数/预算、角色独立文件、统一机位预览、
+    约束检查、融合与评审记录；绝不调用 LLM、不执行角色脚本、不联网。
+  * 人数含主管、融合角色、独立评审角色；energy=1 人不产生任何子智能体。
+  * 最终成品只使用 0.8+ deliver.py / review_gate.py 验收；单人模式始终可用。
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import math
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+SCHEMA_PLAN = "mc-studio/plan/1"
+SCHEMA_PROPOSAL = "mc-studio/proposal/1"
+SCHEMA_INTEGRATOR = "mc-studio/integrator/1"
+SCHEMA_OPINION = "mc-studio/independent-opinion/1"
+SCHEMA_FUSION = "mc-studio/fusion/1"
+SCHEMA_REVIEW = "mc-studio/review/1"
+
+MAX_HEADCOUNT = 8          # 含主管；最多 7 个子智能体
+MAX_VOLUME = 64_000_000    # X*Y*Z 体素上限，防止 OOM
+MAX_BLOCKS = 200_000       # 单份设计数据 JSON 坐标上限
+MAX_FUSED_BLOCKS = 300_000
+NATIVE_TOOLS = ["subagent", "send_message", "list_agents"]
+
+# headcount 均含主管；人数 = 主管 + 设计/短任务 + 融合角色 + 独立评审角色
+MODES: dict[str, dict[str, Any]] = {
+    "energy": dict(headcount=1, drafts=0, short=False, fuse_role=False,
+                   independent_review=False, retries=0, research=False, extract=False,
+                   split=False, memory=False, max_ms=120000, max_tokens=12000),
+    "standard": dict(headcount=3, drafts=1, short=False, fuse_role=False,
+                     independent_review=True, retries=1, research=True, extract=False,
+                     split=True, memory=True, max_ms=240000, max_tokens=32000),
+    "premium": dict(headcount=6, drafts=2, short=True, fuse_role=True,
+                    independent_review=True, retries=1, research=True, extract=True,
+                    split=True, memory=True, max_ms=420000, max_tokens=64000),
+    "master": dict(headcount=8, drafts=4, short=True, fuse_role=True,
+                   independent_review=True, retries=2, research=True, extract=True,
+                   split=True, memory=True, max_ms=600000, max_tokens=120000),
+}
+REUSES = ("mixed", "reuse", "original", "specified")
+SELECTIONS = ("auto", "manual")
+
+SHORT_SPEC = dict(role="planner", kind="short", slot="constraints",
+                  direction="场地与约束核查",
+                  task="核查版本、尺寸、禁建区、步行线、入口与目标点，输出约束清单与统一机位；不写几何。")
+DRAFT_SPECS = [
+    dict(role="architect", kind="draft", slot="main_hall", direction="主楼体量与屋顶",
+         task="给出主楼体量与屋顶方向，写成设计数据 JSON（含 blocks 与 0.8 plan 片段）。"),
+    dict(role="facade", kind="draft", slot="facade", direction="立面入口与采光",
+         task="给出立面、入口、拱窗与采光方向，写成设计数据 JSON（含 blocks 与 0.8 plan 片段）。"),
+    dict(role="interior", kind="draft", slot="interior", direction="动线楼梯与室内",
+         task="给出楼梯、动线、室内节点与灯具方向，写成设计数据 JSON（含 blocks 与 0.8 plan 片段）。"),
+    dict(role="landscape", kind="draft", slot="landscape", direction="庭院与景观照明",
+         task="给出庭院、铺装与景观照明方向，写成设计数据 JSON（含 blocks 与 0.8 plan 片段）。"),
+]
+INTEGRATOR_SPEC = dict(role="integrator", agent="mc-integrator", kind="integrate",
+                       owned_files=["融合/融合意见.json"], opinion_file="融合/融合意见.json")
+REVIEWER_SPEC = dict(role="reviewer", agent="mc-reviewer", kind="review",
+                     owned_files=["评审/独立意见.json"], opinion_file="评审/独立意见.json")
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# --------------------------------------------------------------------------- 基础工具
+def _store(path: Path, obj: Any) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return path
+
+
+def _load(path: Path) -> Any:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _safe_rel(text: str) -> str:
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("文件路径必须是非空字符串")
+    p = Path(text.replace("\\", "/"))
+    if p.is_absolute() or ".." in p.parts or any(c in text for c in '\0:*?"<>'):
+        raise ValueError(f"非法文件路径: {text}")
+    return p.as_posix()
+
+
+def _int(value: Any, name: str, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{name} 必须是整数")
+    if not lo <= value <= hi:
+        raise ValueError(f"{name} 超出范围 [{lo},{hi}]: {value}")
+    return value
+
+
+def check_volume(size: Any) -> tuple[int, int, int]:
+    """限制体素体积防止 OOM；大场地用草模脚本和参数化配方，不手写海量坐标。"""
+    if not isinstance(size, (list, tuple)) or len(size) != 3:
+        raise ValueError("size 必须是显式 [X,Y,Z]")
+    sz = tuple(_int(v, "size", 1, 1024) for v in size)
+    vol = sz[0] * sz[1] * sz[2]
+    if vol > MAX_VOLUME:
+        raise ValueError(f"场地体积 {vol} 超过上限 {MAX_VOLUME}；请用脚本写参数化草模，勿手写海量坐标")
+    return sz
+
+
+# --------------------------------------------------------------------------- 模式与人数
+def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
+                      selection: str = "auto", settings: dict | None = None,
+                      explicit_mode: str | None = None, **overrides: Any) -> dict[str, Any]:
+    """按含主管/融合/评审的总人数解析模式；UI ask 可由明确 mode 覆盖。"""
+    ui = settings or {}
+    if settings is not None and not isinstance(settings, dict):
+        raise ValueError("settings 必须是字典")
+    raw = explicit_mode or mode
+    if ui.get("mode") == "ask" and not explicit_mode:
+        raise ValueError("UI mode=ask 需先向用户确认，并由明确 --mode 覆盖")
+    effective = explicit_mode or ui.get("mode") or raw
+    if effective not in MODES and effective != "custom":
+        raise ValueError(f"未知模式 {effective}，可用 energy/standard/premium/master/custom")
+    if reuse not in REUSES:
+        raise ValueError(f"未知复用策略 {reuse}")
+    if selection not in SELECTIONS:
+        raise ValueError(f"未知评选方式 {selection}")
+
+    base = dict(MODES.get(effective, MODES["master"]))  # custom 按上限从大师档位降级
+    for key in ("headcount", "drafts", "short", "fuse_role", "independent_review",
+                "retries", "research", "extract", "split", "memory", "max_ms", "max_tokens"):
+        if key in ui:
+            base[key] = ui[key]
+        if key in overrides:
+            base[key] = overrides[key]
+    if "independentReview" in ui:
+        base["independent_review"] = ui["independentReview"]
+    if "independentReview" in overrides:
+        base["independent_review"] = overrides["independentReview"]
+
+    cap = _int(overrides.get("maxAgents", ui.get("maxAgents", MAX_HEADCOUNT)),
+               "maxAgents", 1, MAX_HEADCOUNT)
+    headcount = _int(overrides.get("headcount", overrides.get("agents", base["headcount"])),
+                     "headcount", 1, MAX_HEADCOUNT)
+    if effective == "custom" and "headcount" not in overrides:
+        headcount = cap
+    headcount = min(headcount, cap)
+    downgraded: list[str] = []
+    if headcount < base["headcount"]:
+        downgraded.append(f"headcount 由 {base['headcount']} 降级到上限 {headcount}")
+
+    desired = _int(overrides.get('variants', ui.get('variants', max(1, base['drafts']))), 'variants', 1, 4)
+    if effective == 'standard': desired = 1
+    if headcount == 1 or effective == 'energy':
+        drafts, short, fuse_role, independent_review = 0, False, False, False
+    else:
+        fuse_role = bool(base["fuse_role"]) and headcount >= 3 + int(bool(base['independent_review'])) and desired > 1
+        slots = headcount - 1 - (1 if fuse_role else 0)
+        independent_review = bool(base["independent_review"])
+        want_reviewer = independent_review and slots >= 2
+        if independent_review and not want_reviewer:
+            downgraded.append("人数不足，取消独立评审子智能体（由主管核读 0.8 闸门）")
+            independent_review = False
+        reviewer_n = 1 if want_reviewer else 0
+        want_short = bool(base["short"])
+        short = want_short and slots - reviewer_n > desired
+        if want_short and not short:
+            downgraded.append("人数不足，取消短任务角色")
+        drafts = min(desired, slots - reviewer_n - (1 if short else 0))
+        drafts = max(1, drafts)
+        if desired > drafts:
+            downgraded.append(f"设计稿角色由 {desired} 降级到 {drafts}")
+    total = 1 + drafts + int(short) + int(fuse_role) + int(independent_review)
+    if total > cap or total > MAX_HEADCOUNT:
+        raise ValueError(f"人数计算 {total} 超出上限 {cap}")
+    return dict(mode=effective, reuse=reuse, selection=selection, headcount=total,
+                subagents=total - 1, maxAgents=cap, drafts=drafts, short=short,
+                fuse_role=fuse_role, independent_review=independent_review,
+                downgraded=downgraded,
+                variants=max(1, drafts),
+                retries=_int(base["retries"], "retries", 0, 3),
+                research=bool(base["research"]), extract=bool(base["extract"]),
+                split=bool(base["split"]), memory=bool(base["memory"]),
+                budget=dict(max_ms=_int(base["max_ms"], "max_ms", 10000, 3600000),
+                            max_tokens=_int(base["max_tokens"], "max_tokens", 1000, 1000000)))
+
+
+def _camera_from(size: tuple[int, int, int]) -> dict[str, Any]:
+    x, y, z = size
+    return {"eye": [x / 2, y * 0.35, -z * 0.15], "target": [x / 2, y * 0.32, z * 0.5],
+            "fov": 70.0, "source": "所有方案统一采用同一入口全景机位"}
+
+
+def _role_prompt(spec: dict, plan: dict, cfg: dict) -> str:
+    out = Path(plan["out"])
+    owned = ", ".join(spec["owned_files"])
+    size = plan["size"]
+    vol = size[0] * size[1] * size[2]
+    sketch = ""
+    if spec["kind"] == "draft":
+        sketch = (
+            f"\n大场地体积={vol}（上限 {MAX_VOLUME}）：禁止手写海量坐标；"
+            "请在独占草模脚本中参数化生成 blocks，再写出设计数据 JSON。"
+            "主控不执行你的脚本，只读取 JSON；单份 blocks<=%d 条，超限即拒绝。" % MAX_BLOCKS
+        )
+    return (
+        "你是 DSH 原生 subagent，参与「建筑生成」轻量化并行方案流程。只写自己的独立文件，"
+        "不得改动其他角色文件、不得使用 Git、不得联网。\n"
+        f"阶段={spec['stage']}；角色={spec['role']}；范围={spec['slot']}；方向={spec['direction']}。\n"
+        f"需求：{plan['brief']}\n"
+        f"已确认：DataVersion={plan['data_version']}，尺寸 X,Y,Z={size}。\n"
+        f"模式={cfg['mode']}，总人数={cfg['headcount']}（含主管、融合、评审），"
+        f"复用={cfg['reuse']}，评选={cfg['selection']}，"
+        f"预算={cfg['budget']['max_ms']}ms / {cfg['budget']['max_tokens']} tokens。\n"
+        f"独占文件（相对 {out}）：{owned}。\n"
+        f"具体工作：{spec['task']}{sketch}\n"
+        "输出要求：写入 UTF-8 JSON，schema='mc-studio/proposal/1'，字段：role、kind、slot、"
+        "direction、data_version、size、plan（0.8 的 brief/origin/revision/buildings/roofs/"
+        "seeds/targets/portals/views 片段）、blocks（非空气格 [x,y,z,完整方块状态] 列表，"
+        "局部原点，无重复坐标；短任务可省略）、warnings、files_written。"
+        "不得提交 .litematic 叠加，不得填写自评分；融合选优由 CLI 依据客观约束与数据指标决定。"
+    )
+
+
+def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
+              reuse: str = "mixed", selection: str = "auto", solo: bool = False,
+              settings: dict | None = None, explicit_mode: str | None = None,
+              data_version: int, size: tuple[int, int, int] | list[int],
+              camera: dict | None = None, **overrides: Any) -> dict[str, Any]:
+    """显式要求版本与尺寸；规划按阶段派发的角色、独立文件与预算。"""
+    if not isinstance(brief, str) or not brief.strip():
+        raise ValueError("brief 不能为空")
+    if isinstance(data_version, bool) or not isinstance(data_version, int) or data_version <= 0:
+        raise ValueError("必须显式输入已核对的正整数 --data-version")
+    sz = check_volume(size)
+    cfg = settings_for_mode("energy" if solo else mode, reuse=reuse, selection=selection,
+                            settings=settings,
+                            explicit_mode="energy" if solo else explicit_mode, **overrides)
+    roles: list[dict[str, Any]] = []
+    if cfg["short"]:
+        s = dict(SHORT_SPEC, stage="design")
+        s["agent"] = f"mc-{s['role']}"
+        s["owned_files"] = [f"proposals/{s['role']}.json", f"roles/{s['role']}.md"]
+        s["prompt"] = _role_prompt(s, {"brief": brief.strip(), "out": str(out),
+                                       "size": sz, "data_version": data_version}, cfg)
+        s["short_task"] = True
+        roles.append(s)
+    for spec in DRAFT_SPECS[:cfg["drafts"]]:
+        d = dict(spec, stage="design")
+        d["agent"] = f"mc-{d['role']}"
+        d["owned_files"] = [f"proposals/{d['role']}.json", f"roles/{d['role']}.md",
+                            f"sketches/{d['role']}_sketch.py"]
+        d["prompt"] = _role_prompt(d, {"brief": brief.strip(), "out": str(out),
+                                       "size": sz, "data_version": data_version}, cfg)
+        d["short_task"] = False
+        roles.append(d)
+    integrator = None
+    if cfg["fuse_role"]:
+        integrator = dict(INTEGRATOR_SPEC, stage="integrate",
+                          description="独立融合角色：接收同机位对比后选整体或部件")
+        integrator["prompt"] = (
+            "你是独立融合 subagent（阶段 integrate）。在 design 阶段全部完成、主控已生成 "
+            "方案对比.png / 方案对比.json / 约束检查.json 后工作。\n"
+            f"需求：{brief.strip()}；DataVersion={data_version}，尺寸={list(sz)}。\n"
+            f"只写独占文件（相对 {out}）：{integrator['opinion_file']}。\n"
+            "请读取 方案对比.png（同机位缩略图）、方案对比.json、约束检查.json 和所有 "
+            "proposals/*.json，依据客观约束与数据质量选择整体(whole)或按部件(parts)；"
+            "禁止盲叠投影，禁止依赖任何自评分。若按部件，逐槽位指定角色并核查坐标冲突。\n"
+            "写出 UTF-8 JSON：{schema:'mc-studio/integrator/1', choice:'whole'|'parts', "
+            "select:'role'|null, parts:{'slot':'role'}|null, rationale:'依据', conflicts:[], "
+            "files_written:['融合/融合意见.json']}。"
+        )
+    reviewer = None
+    if cfg["independent_review"]:
+        reviewer = dict(REVIEWER_SPEC, stage="review",
+                        description="独立评审角色：成品出来后读取闸门与意见")
+        reviewer["prompt"] = (
+            "你是独立评审 subagent（阶段 review），必须在最终成品生成并跑完 0.8 闸门后工作。\n"
+            f"需求：{brief.strip()}；DataVersion={data_version}，尺寸={list(sz)}。\n"
+            f"只写独占文件（相对 {out}）：{reviewer['opinion_file']}。\n"
+            "请读取 成品/交付审查报告.json、成品/审计报告.json、成品/*.litematic、"
+            "成品/预览/总览.png、方案对比.png、融合方案.json、融合/融合意见.json（如有）与 约束检查.json，"
+            "核对闸门 ok、sha256 与预览摘要是否匹配，独立给出通过或返工意见；不得自己假设通过。\n"
+            "写出 UTF-8 JSON：{schema:'mc-studio/independent-opinion/1', verdict:'pass'|'rework', "
+            "evidence:{gate_ok:bool, gate_sha256:'...', litematic_sha256:'...', comparison_sha256:'...', fusion_sha256:'...'}, "
+            "issues:[], notes:'...', files_written:['评审/独立意见.json']}。"
+        )
+    return {
+        "schema": SCHEMA_PLAN,
+        "out": str(Path(out).resolve()),
+        "brief": brief.strip(),
+        "data_version": data_version,
+        "size": list(sz),
+        "camera": camera or _camera_from(sz),
+        "settings": cfg,
+        "budget": {"headcount": cfg["headcount"], "subagents": cfg["subagents"],
+                   "agents": cfg["subagents"], "retries": cfg["retries"],
+                   **cfg["budget"]},
+        "roles": roles,
+        "integrator": integrator,
+        "reviewer": reviewer,
+        "slots": [r["slot"] for r in roles if r["kind"] == "draft"],
+        "stage_order": (["design", "preview", "check", "integrate", "fuse", "deliver", "review"]
+                        if integrator else ["design", "preview", "check", "fuse", "deliver", "review"]),
+        "delivery_policy": "仅使用 0.8+ deliver.py / review_gate.py 验收最终成品，非并行整栋复制",
+    }
+
+
+def dispatch_calls(plan: dict, *, stage: str = "design",
+                   rework_issues: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
+    """按阶段生成 DSH 原生工具调用参数（不执行）。"""
+    if stage == "design":
+        return [{"tool": "subagent", "stage": "design", "role": r["role"],
+                 "args": {"description": f"{r['role']}: {r['direction']}",
+                          "name": r["agent"], "prompt": r["prompt"]}}
+                for r in plan["roles"]]
+    if stage == "integrate" and plan.get("integrator"):
+        r = plan["integrator"]
+        return [{"tool": "subagent", "stage": "integrate", "role": r["role"],
+                 "args": {"description": r["description"], "name": r["agent"],
+                          "prompt": r["prompt"]}}]
+    if stage == "review" and plan.get("reviewer"):
+        r = plan["reviewer"]
+        return [{"tool": "subagent", "stage": "review", "role": r["role"],
+                 "args": {"description": r["description"], "name": r["agent"],
+                          "prompt": r["prompt"]}}]
+    if stage == "rework":
+        role_names = {r["role"] for r in plan["roles"]}
+        return [{"tool": "send_message", "stage": "rework", "role": role,
+                 "args": {"agent": f"mc-{role}",
+                          "message": "有限返工，只改独占文件并更新意见/设计数据 JSON：\n- "
+                                     + "\n- ".join(issues)}}
+                for role, issues in (rework_issues or {}).items()
+                if issues and role in role_names]
+    return []
+
+
+def staged_dispatch(plan: dict) -> dict[str, Any]:
+    return {"native_tools": NATIVE_TOOLS,
+            "note": "按 stage_order 分阶段派发；主控调用 subagent 后自然结束当轮等待返回，不轮询",
+            "sequence": plan["stage_order"],
+            "stages": {s: dispatch_calls(plan, stage=s) for s in ("design", "integrate", "review")}}
+
+
+# --------------------------------------------------------------------------- 设计数据 → Grid
+def grid_from_design(design: dict[str, Any]) -> Any:
+    """把纯 JSON 设计数据重建为 Grid；不执行角色脚本。"""
+    from mcgen import Grid
+    size = check_volume(design.get("size"))
+    blocks = design.get("blocks")
+    if not isinstance(blocks, list):
+        raise ValueError("设计数据缺少 blocks 列表，无法用于最终 build")
+    limit = MAX_FUSED_BLOCKS if design.get('schema') == SCHEMA_FUSION else MAX_BLOCKS
+    if len(blocks) > limit:
+        raise ValueError(f"blocks 超过上限 {limit}")
+    g = Grid(*size)
+    occupied = set()
+    for item in blocks:
+        if not isinstance(item, (list, tuple)) or len(item) != 4:
+            raise ValueError("blocks 条目必须是 [x,y,z,state]")
+        x, y, z, state = item
+        for v, bound in zip((x, y, z), size):
+            if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < bound:
+                raise ValueError(f"坐标越界或非整数: {item}")
+        if not isinstance(state, str) or not state or "\n" in state:
+            raise ValueError(f"方块状态非法: {state!r}")
+        if (x,y,z) in occupied:
+            raise ValueError(f'重复坐标: {(x,y,z)}')
+        occupied.add((x,y,z))
+        g.put(x, y, z, state)
+    return g
+
+
+def _plan_fragment(design: dict) -> dict:
+    frag = design.get("plan")
+    if not isinstance(frag, dict):
+        raise ValueError(f"{design.get('role')} 缺少 0.8 plan 片段")
+    for key in ("brief", "origin", "revision", "buildings", "roofs", "seeds", "targets", "portals", "views"):
+        if key not in frag:
+            raise ValueError(f"plan 片段缺少字段 {key}")
+    return frag
+
+
+def load_proposals(out: str | Path) -> dict[str, dict]:
+    folder = Path(out) / "proposals"
+    if not folder.is_dir():
+        return {}
+    result = {}
+    for path in sorted(folder.glob("*.json")):
+        data = _load(path)
+        if data.get("schema") != SCHEMA_PROPOSAL:
+            raise ValueError(f"{path.name} schema 不是 {SCHEMA_PROPOSAL}")
+        role = data.get("role")
+        if not isinstance(role, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", role):
+            raise ValueError(f"{path.name} role 非法: {role!r}")
+        if role in result:
+            raise ValueError(f"重复角色设计稿: {role}")
+        data.setdefault("file", f"proposals/{path.name}")
+        result[role] = data
+    return result
+
+
+def proposal_metrics(data: dict, plan: dict) -> dict[str, Any]:
+    """客观数据指标，不含任何自评分。"""
+    blocks = data.get("blocks", []) if isinstance(data.get("blocks"), list) else []
+    coords: dict[tuple[int, int, int], str] = {}
+    duplicates = conflicts = oob = 0
+    size = plan.get("size", data.get("size", [0, 0, 0]))
+    for b in blocks:
+        if not isinstance(b, (list, tuple)) or len(b) != 4:
+            conflicts += 1
+            continue
+        x, y, z, state = b
+        if not all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v < bound
+                   for v, bound in zip((x, y, z), size)):
+            oob += 1
+            continue
+        key = (x, y, z)
+        if key in coords:
+            duplicates += 1
+            if coords[key] != state:
+                conflicts += 1
+        else:
+            coords[key] = state
+    frag = data.get("plan", {}) if isinstance(data.get("plan"), dict) else {}
+    return {"blocks": len(blocks), "duplicates": duplicates, "internal_conflicts": conflicts,
+            "out_of_bounds": oob, "anomalies": duplicates + conflicts + oob,
+            "palette_states": len({b[3] for b in blocks if isinstance(b, (list, tuple)) and len(b) == 4}),
+            "targets": len(frag.get("targets", [])), "views": len(frag.get("views", [])),
+            "buildings": len(frag.get("buildings", []))}
+
+
+# --------------------------------------------------------------------------- 统一方案预览
+def render_comparison(out: str | Path, *, camera: dict | None = None,
+                      width: int = 240, height: int = 150) -> dict[str, Any]:
+    """同机位缩略方案比较图：逐份独立渲染，绝不叠投影。"""
+    from PIL import Image, ImageDraw
+    from mcgen import render
+    out = Path(out)
+    plan = _load(out / "任务清单.json")
+    proposals = load_proposals(out)
+    cam = camera or plan.get("camera") or _camera_from(tuple(plan["size"]))
+    eye, target = cam["eye"], cam["target"]
+    thumb_dir = out / "对比"
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    tiles: list[Path] = []
+    entries = []
+    for role in [r["role"] for r in plan["roles"]]:
+        data = proposals.get(role)
+        if not data or data.get("kind") == "short" or not isinstance(data.get("blocks"), list):
+            entries.append({"role": role, "kind": "short" if data else "missing",
+                            "image": None, "reason": "短任务/无几何，不参与同机位图像对比"})
+            continue
+        g = grid_from_design(data)
+        png = thumb_dir / f"{role}.png"
+        render.render_perspective(g, str(png), eye=eye, target=target,
+                                  fov=float(cam.get("fov", 70.0)), width=width, height=height,
+                                  colors=data.get("plan", {}).get("colors"),
+                                  max_dist=math.dist(eye, target) + max(g.X, g.Y, g.Z))
+        label = f"{role} | {len(data['blocks'])} blocks | {data.get('direction_ascii', '')[:24]}"
+        tile = thumb_dir / f"tile_{role}.png"
+        canvas = Image.new("RGB", (width, height + 24), (245, 246, 248))
+        with Image.open(png) as im:
+            canvas.paste(im.convert("RGB"), (0, 24))
+        ImageDraw.Draw(canvas).text((6, 6), label.encode("ascii", "replace").decode("ascii"),
+                                    fill=(28, 32, 38))
+        canvas.save(tile)
+        tiles.append(tile)
+        entries.append({"role": role, "kind": "draft", "image": f"对比/{role}.png",
+                        "tile": f"对比/tile_{role}.png", "blocks": len(data["blocks"]),
+                        "sha256": _sha256(png), "direction": data.get("direction", "")})
+    sheet = out / "方案对比.png"
+    if tiles:
+        cols = min(2, len(tiles))
+        rows = math.ceil(len(tiles) / cols)
+        with Image.open(tiles[0]) as im:
+            tw, th = im.size
+        board = Image.new("RGB", (cols * tw, rows * th), (255, 255, 255))
+        for i, tile in enumerate(tiles):
+            with Image.open(tile) as im:
+                board.paste(im.convert("RGB"), ((i % cols) * tw, (i // cols) * th))
+        board.save(sheet)
+    result = {"schema": "mc-studio/comparison/1", "camera": cam, "sheet": "方案对比.png",
+              "sheet_sha256": _sha256(sheet) if sheet.is_file() else None,
+              "entries": entries, "stacking": False}
+    _store(out / "方案对比.json", result)
+    return result
+
+
+# --------------------------------------------------------------------------- 约束检查
+def check_constraints(out: str | Path) -> dict[str, Any]:
+    """检查模式人数预算、文件隔离、数据版本、非盲叠、体积与可构建性。"""
+    out = Path(out)
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+    plan_p = out / "任务清单.json"
+    if not plan_p.is_file():
+        return {"ok": False, "errors": ["缺少 任务清单.json"], "checks": []}
+    plan = _load(plan_p)
+    cfg = plan.get("settings", {})
+    add("plan_schema", plan.get("schema") == SCHEMA_PLAN, SCHEMA_PLAN)
+    add("mode_valid", cfg.get("mode") in MODES or cfg.get("mode") == "custom", cfg.get("mode"))
+    add("explicit_version_size", isinstance(plan.get("data_version"), int)
+        and plan["data_version"] > 0 and len(plan.get("size", [])) == 3,
+        f"DataVersion={plan.get('data_version')} size={plan.get('size')}")
+    roles = plan.get("roles", [])
+    headcount = 1 + len(roles) + int(bool(plan.get("integrator"))) + int(bool(plan.get("reviewer")))
+    cap = cfg.get("maxAgents", MAX_HEADCOUNT)
+    add("headcount_budget", 1 <= headcount <= cap <= MAX_HEADCOUNT,
+        f"headcount={headcount}(含主管/融合/评审) <= {cap}; energy={cfg.get('mode')=='energy'}")
+    add("energy_zero_subagents", cfg.get("mode") != "energy" or headcount == 1,
+        "energy 仅主管，无子智能体" if cfg.get("mode") == "energy" else "非 energy")
+    add("staged_integrator_reviewer",
+        bool(plan.get('integrator')) == bool(cfg.get('fuse_role'))
+        and bool(plan.get('reviewer')) == bool(cfg.get('independent_review')),
+        "融合与独立评审按实际席位分阶段派发")
+    add("budget_retries", 0 <= cfg.get("retries", -1) <= 3, f"retries={cfg.get('retries')}")
+    add("delivery_policy", "deliver.py" in plan.get("delivery_policy", "")
+        and "review_gate.py" in plan.get("delivery_policy", ""),
+        "最终成品仅走 0.8+ 交付闸门")
+
+    owned: list[str] = []
+    names: list[str] = []
+    agents: list[str] = []
+    iso_ok = True
+    for r in roles + [x for x in (plan.get("integrator"), plan.get("reviewer")) if x]:
+        names.append(r.get("role"))
+        agents.append(r.get("agent"))
+        for f in r.get("owned_files", []):
+            try:
+                owned.append(_safe_rel(f))
+            except ValueError:
+                iso_ok = False
+    add("file_isolation", iso_ok and len(set(owned)) == len(owned)
+        and len(set(names)) == len(names) and len(set(agents)) == len(agents),
+        f"{len(owned)} 个独立文件，{len(names)} 个角色，无重叠/越界")
+    draft_roles = [r["role"] for r in roles if r["kind"] == "draft"]
+    add("solo_compatible", cfg.get("mode") != "energy" or not roles,
+        "energy 单人模式保留" if cfg.get("mode") == "energy" else "并行模式")
+
+    proposals = load_proposals(out)
+    errors = []
+    version_ok = size_ok = no_stack = buildable = writes_ok = True
+    role_by_name = {r["role"]: r for r in roles}
+    for role, data in proposals.items():
+        spec = role_by_name.get(role)
+        if spec is None:
+            buildable = False
+            errors.append(f"未知角色设计稿: {role}")
+            continue
+        if data.get("schema") != SCHEMA_PROPOSAL:
+            buildable = False
+            errors.append(f"{role} schema 不匹配")
+        if data.get("data_version") != plan.get("data_version"):
+            version_ok = False
+            errors.append(f"{role} data_version 不一致")
+        if data.get("size") != plan.get("size"):
+            size_ok = False
+            errors.append(f"{role} size 不一致")
+        written = data.get("files_written", [])
+        allow = set(spec.get("owned_files", [])) | {data.get("file")}
+        if any(_safe_rel(f) not in allow for f in written):
+            writes_ok = False
+            errors.append(f"{role} 写入超出独占文件")
+        if any(str(f).lower().endswith(".litematic") for f in list(written) + list(spec.get("owned_files", []))):
+            no_stack = False
+            errors.append(f"{role} 试图直接提交投影叠加")
+        if "stack" in data or "merge_litematic" in data or "selection_score" in data:
+            no_stack = False
+            errors.append(f"{role} 含叠加或自评分字段")
+        if spec["kind"] == "draft":
+            try:
+                _plan_fragment(data)
+                if isinstance(data.get("blocks"), list):
+                    grid_from_design(data)
+                else:
+                    buildable = False
+                    errors.append(f"{role} 缺少 blocks 设计数据")
+            except Exception as exc:  # noqa: BLE001
+                buildable = False
+                errors.append(f"{role} 设计数据不可构建: {exc}")
+    for role in draft_roles:
+        if role not in proposals:
+            buildable = False
+            errors.append(f"缺少设计稿 {role}.json")
+    add("data_version_consistent", version_ok, "; ".join(errors) or "全部一致")
+    add("size_consistent", size_ok, "全部与任务清单一致" if size_ok else "尺寸冲突")
+    add("owned_writes_only", writes_ok, "角色只写独占文件" if writes_ok else "越界写入")
+    add("no_projection_stacking", no_stack, "无 .litematic 叠加/自评分")
+    add("design_data_buildable", buildable and not errors, "; ".join(errors) or "全部可重建 Grid 与 plan")
+
+    result = {"ok": all(c["ok"] for c in checks), "checks": checks,
+              "errors": [f"{c['name']}: {c['detail']}" for c in checks if not c["ok"]],
+              "roles": {r: proposal_metrics(d, plan) for r, d in proposals.items()}}
+    _store(out / "约束检查.json", result)
+    return result
+
+
+# --------------------------------------------------------------------------- 独立融合
+def _rank(proposals: dict[str, dict], plan: dict) -> list[str]:
+    """客观选优：约束通过、异常最少、数据指标完备；绝不依赖自评分。"""
+    drafts = [r["role"] for r in plan["roles"] if r["kind"] == "draft"]
+    def score(role: str) -> tuple:
+        d = proposals.get(role, {})
+        m = proposal_metrics(d, plan)
+        valid = (d.get("schema") == SCHEMA_PROPOSAL
+                 and d.get("data_version") == plan["data_version"]
+                 and d.get("size") == plan["size"]
+                 and isinstance(d.get("blocks"), list)
+                 and isinstance(d.get("plan"), dict))
+        return (int(valid), -m["anomalies"], m["palette_states"], m["targets"],
+                m["views"], m["buildings"], -m["blocks"], role)
+    return sorted(drafts, key=score, reverse=True)
+
+
+def _integrator_opinion(out: Path) -> dict | None:
+    p = out / "融合/融合意见.json"
+    if not p.is_file():
+        return None
+    op = _load(p)
+    if op.get("schema") != SCHEMA_INTEGRATOR:
+        raise ValueError("融合意见 schema 不是 mc-studio/integrator/1")
+    return op
+
+
+def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
+         parts: dict[str, str] | None = None, resolve: dict[str, str] | None = None) -> dict[str, Any]:
+    """读取独立融合角色的意见并审查冲突；整体或按部件，绝不盲叠投影。"""
+    out = Path(out)
+    plan = _load(out / "任务清单.json")
+    proposals = load_proposals(out)
+    cfg = plan["settings"]
+    if not check_constraints(out)['ok']:
+        raise ValueError('设计稿约束未通过，请先修复后再融合')
+    opinion = _integrator_opinion(out) if plan.get('integrator') else None
+    if cfg.get('selection') == 'manual' and not select and not parts:
+        raise ValueError('manual 模式必须由用户明确选择 select/parts，不能用融合意见代替')
+    override = False
+    if opinion and choice == "auto" and not select and not parts:
+        choice = opinion.get("choice", "auto")
+        select = opinion.get("select")
+        parts = opinion.get("parts")
+    elif opinion and (choice != "auto" or select or parts):
+        override = True
+    if plan.get("integrator") and opinion is None and cfg.get("mode") != "energy":
+        raise ValueError("缺少独立融合角色意见 融合/融合意见.json，请先派发 integrate 阶段")
+    if parts:
+        choice = "parts"
+    elif select:
+        choice = "whole"
+    if choice not in ("auto", "whole", "parts"):
+        raise ValueError("choice 必须是 auto/whole/parts")
+
+    conflicts: list[dict] = []
+    warnings: list[str] = []
+    if choice == "parts":
+        parts = parts or {}
+        if not parts:
+            raise ValueError("按部件融合需要 parts={slot:role}")
+        resolved = dict(resolve or {})
+        slots = {slot: resolved.get(slot, role) for slot, role in parts.items()}
+        selected = sorted(set(slots.values()))
+        for role in selected:
+            if role not in proposals or proposals[role].get('kind') != 'draft':
+                raise ValueError(f"部件引用了不存在的设计稿 {role}")
+        if len({proposals[r].get("data_version") for r in selected}) != 1:
+            conflicts.append({"type": "meta", "detail": "所选部件版本不一致"})
+        if len({tuple(proposals[r].get("size", ())) for r in selected}) != 1:
+            conflicts.append({"type": "meta", "detail": "所选部件尺寸不一致"})
+        seen: dict[tuple[int, int, int], tuple[str, str]] = {}
+        for role in selected:
+            for item in proposals[role].get("blocks", []):
+                if not isinstance(item, (list, tuple)) or len(item) != 4:
+                    continue
+                key = (item[0], item[1], item[2])
+                if key in seen and seen[key][1] != item[3]:
+                    conflicts.append({"type": "voxel_conflict", "coord": list(key),
+                                      "roles": [seen[key][0], role], "states": [seen[key][1], item[3]]})
+                else:
+                    seen[key] = (role, item[3])
+                if len(conflicts) >= 20:
+                    break
+            if len(conflicts) >= 20:
+                break
+        if conflicts:
+            result = {"schema": SCHEMA_FUSION, "ok": False, "choice": "parts", "slots": slots,
+                      "sources": selected, "conflicts": conflicts, "warnings": warnings,
+                      "integrator_override": override,
+                      "detail": "发现冲突，拒绝盲叠；请调整 parts/resolve 后重跑 fuse"}
+            _store(out / "融合方案.json", result)
+            return result
+        merged = [[*pos, state] for pos, (_, state) in seen.items()]
+        if len(merged) > MAX_FUSED_BLOCKS:
+            raise ValueError(f"融合体素超过上限 {MAX_FUSED_BLOCKS}")
+        frag = dict(proposals[selected[0]]["plan"])
+        frag["buildings"] = [b for r in selected for b in proposals[r]["plan"].get("buildings", [])]
+        frag["roofs"] = sorted({m for r in selected for m in proposals[r]["plan"].get("roofs", [])})
+        for field in ('targets', 'portals', 'candidates', 'used_components'):
+            frag[field] = [entry for role in selected for entry in proposals[role]['plan'].get(field, [])]
+        frag["revision"] = "按部件融合：" + ", ".join(f"{k}={v}" for k, v in slots.items())
+        result = {"schema": SCHEMA_FUSION, "ok": True, "choice": "parts", "slots": slots,
+                  "sources": selected, "plan": frag, "blocks": merged,
+                  "data_version": plan["data_version"], "size": plan["size"],
+                  "design_data_refs": {r: proposals[r]["file"] for r in selected},
+                  "integrator_opinion": "融合/融合意见.json" if opinion else None,
+                  "integrator_override": override,
+                  "conflicts": [], "warnings": warnings, "stacking": False}
+    else:
+        ranked = _rank(proposals, plan)
+        if select:
+            if select not in ranked:
+                raise ValueError(f"select 必须是设计稿角色之一: {ranked}")
+            chosen = select
+        else:
+            chosen = ranked[0] if ranked else ""
+        if not chosen:
+            raise ValueError("没有可用设计稿")
+        d = proposals[chosen]
+        _plan_fragment(d)
+        grid_from_design(d)
+        result = {"schema": SCHEMA_FUSION, "ok": True, "choice": "whole",
+                  "source_role": chosen, "sources": [chosen], "ranked": ranked,
+                  "select_reason": ("手动指定" if select else
+                                    ("独立融合角色意见" if opinion else "客观约束与数据指标排序")),
+                  "plan": d["plan"], "blocks": d["blocks"],
+                  "data_version": d.get("data_version", plan["data_version"]),
+                  "size": d.get("size", plan["size"]),
+                  "design_data_refs": {chosen: d["file"]},
+                  "integrator_opinion": "融合/融合意见.json" if opinion else None,
+                  "integrator_override": override,
+                  "conflicts": [], "warnings": warnings, "stacking": False}
+    _store(out / "融合方案.json", result)
+    return result
+
+
+# --------------------------------------------------------------------------- 评审与有限返工
+def _opinion(out: Path) -> dict | None:
+    p = out / "评审/独立意见.json"
+    if not p.is_file():
+        return None
+    op = _load(p)
+    if op.get("schema") != SCHEMA_OPINION:
+        raise ValueError("独立意见 schema 不是 mc-studio/independent-opinion/1")
+    return op
+
+
+def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = None) -> dict[str, Any]:
+    """读取成品闸门与独立评审意见；绝不自行假设通过。"""
+    out = Path(out)
+    plan = _load(out / "任务清单.json")
+    cfg = plan["settings"]
+    fusion = _load(out / "融合方案.json") if (out / "融合方案.json").is_file() else {}
+    comp = _load(out / "方案对比.json") if (out / "方案对比.json").is_file() else {}
+    chk = _load(out / "约束检查.json") if (out / "约束检查.json").is_file() else {}
+    props = load_proposals(out)
+    op = _opinion(out)
+    lites = sorted((out / "成品").glob("*.litematic")) if (out / "成品").is_dir() else []
+    lite_sha = _sha256(lites[0]) if len(lites) == 1 else None
+    gate_file = out / '成品' / '交付审查报告.json'
+    disk_gate = _load(gate_file) if gate_file.is_file() else {}
+    if gate_report is None: gate_report = disk_gate
+    gate_ok = bool(lite_sha and gate_report.get('ok') is True and disk_gate.get('ok') is True
+                   and disk_gate.get('sha256') == lite_sha)
+    sheet = out / '方案对比.png'
+    sheet_ok = sheet.is_file() and _sha256(sheet) == comp.get('sheet_sha256')
+    needs_independent = bool(cfg.get("independent_review"))
+
+    ev = (op or {}).get("evidence", {})
+    opinion_ok = not needs_independent
+    # 实际核对独立意见里的证据摘要，不接受空口通过
+    if needs_independent:
+        gate_file = out / "成品" / "交付审查报告.json"
+        gate_sha = _sha256(gate_file) if gate_file.is_file() else None
+        comp_sha = comp.get("sheet_sha256")
+        fus_sha = _sha256(out / "融合方案.json") if (out / "融合方案.json").is_file() else None
+        opinion_ok = bool(
+            op and op.get("verdict") == "pass" and ev.get("gate_ok") is True
+            and gate_ok and ev.get("gate_sha256") == gate_sha
+            and (ev.get("litematic_sha256") == lite_sha if lite_sha else False)
+            and (ev.get("comparison_sha256") == comp_sha if comp_sha else False)
+            and fus_sha and ev.get('fusion_sha256') == fus_sha and sheet_ok
+        )
+
+    checks = [
+        {"id": "R1", "name": "角色文件隔离与溯源",
+         "ok": any(v['ok'] for v in chk.get('checks', []) if v['name'] == 'file_isolation'),
+         "detail": "每个角色独占文件，融合结果记录设计数据引用"},
+        {"id": "R2", "name": "无盲叠投影与冲突审查",
+         "ok": bool(fusion.get("ok")) and not fusion.get("conflicts") and not fusion.get("stacking", False)
+         and any(v['ok'] for v in chk.get('checks', []) if v['name'] == 'no_projection_stacking'),
+         "detail": "不合并 .litematic，冲突拒绝覆盖"},
+        {"id": "R3", "name": "模式人数与预算符合",
+         "ok": bool(chk.get("ok")), "detail": f"mode={cfg.get('mode')}, headcount={cfg.get('headcount')}"},
+        {"id": "R4", "name": "统一机位缩略方案比较",
+         "ok": sheet_ok and len(comp.get("entries", [])) >= len(plan["roles"]),
+         "detail": comp.get("sheet", "方案对比.png")},
+        {"id": "R5", "name": "设计数据可用于最终 build",
+         "ok": any(v['ok'] for v in chk.get('checks', []) if v['name'] == 'design_data_buildable')
+         and isinstance(fusion.get("blocks"), list) and isinstance(fusion.get("plan"), dict),
+         "detail": "JSON blocks + 0.8 plan 片段可重建 Grid"},
+        {"id": "R6", "name": "0.8+ 交付闸门验收", "ok": gate_ok,
+         "detail": "最终成品需由 deliver.py + review_gate.py 出具 PASS 报告"},
+        {"id": "R7", "name": "成品后的独立评审意见",
+         "ok": opinion_ok,
+         "detail": ("读取 评审/独立意见.json 并核对摘要" if needs_independent
+                    else "由主管核读 0.8 闸门（无独立评审子智能体）")},
+    ]
+    issues = [f"{c['id']} {c['name']}" for c in checks if not c["ok"]]
+    rec_p = out / "评审记录.json"
+    history = _load(rec_p) if rec_p.is_file() else []
+    if not isinstance(history, list):
+        history = []
+    retries_used = sum(1 for h in history if h.get("rework_issued"))
+    max_retries = int(cfg.get("retries", 0))
+    verdict = "pass" if not issues else ("final_fail" if retries_used >= max_retries else "rework")
+    rework_issued = bool(rework and issues and retries_used < max_retries)
+    calls = []
+    if rework_issued:
+        retries_used += 1
+        targets: dict[str, list[str]] = {}
+        for c in checks:
+            if not c["ok"] and c["id"] != "R6":
+                for r in plan["roles"]:
+                    if r["kind"] == "draft":
+                        targets.setdefault(r["role"], []).append(f"{c['id']}: {c['detail']}")
+        calls = dispatch_calls(plan, stage="rework", rework_issues=targets)
+        _store(out / "返工指令.json", {"round": len(history) + 1, "issues": issues, "calls": calls})
+    record = {"schema": SCHEMA_REVIEW, "round": len(history) + 1, "verdict": verdict,
+              "checks": checks, "issues": issues, "retries_used": retries_used,
+              "max_retries": max_retries, "rework_issued": rework_issued,
+              "independent_review": needs_independent,
+              "review_agent": plan["reviewer"]["agent"] if plan.get("reviewer") else None,
+              "tool_calls": calls,
+              "proposal_files": {k: v.get("file", "") for k, v in props.items()},
+              "fusion_file": "融合方案.json", "gate_report": gate_report}
+    _store(out / "评审记录.json", history + [record])
+    return record
+
+
+# --------------------------------------------------------------------------- 实测可演示案例（模拟角色）
+def run_demo(out: str | Path, *, gate: bool = True, mode: str = "master",
+             choice: str = "auto", select: str | None = None,
+             parts: dict[str, str] | None = None) -> dict[str, Any]:
+    """真实案例：本地模拟各角色按阶段产出（明确标注），并跑真实 0.8 交付闸门。"""
+    import deliver
+    import example_house
+    from review_gate import run_gate
+
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    g, base_plan = example_house.scene()
+    blocks = [[x, y, z, g.palette[code]]
+              for y in range(g.Y) for x in range(g.X) for z in range(g.Z)
+              if (code := int(g.blocks[y, x, z])) != 0]
+    size = [g.X, g.Y, g.Z]
+    plan = make_plan(base_plan["brief"], out, mode=mode, selection="auto",
+                     data_version=5023, size=size, camera=_camera_from(size))
+    plan["simulated_roles"] = True
+    for r in plan["roles"] + [x for x in (plan.get("integrator"), plan.get("reviewer")) if x]:
+        for f in r.get("owned_files", []):
+            p = out / f
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if f.endswith(".md") or f.endswith(".py"):
+                p.write_text(f"# simulated {r['role']}\n{r.get('task', r.get('description', ''))}\n",
+                             encoding="utf-8")
+    _store(out / "任务清单.json", plan)
+    _store(out / "派发指令.json", staged_dispatch(plan))
+
+    def is_state(state: str, base: str) -> bool:
+        return state == base or state.endswith(":" + base)
+
+    def variant(role: str, transform=None):
+        bs = [list(b) for b in blocks]
+        if transform:
+            bs = transform(bs)
+        return {"schema": SCHEMA_PROPOSAL, "role": role, "kind": "draft", "slot": "whole",
+                "direction": {"architect": "经典山墙橡木", "facade": "云杉立面变体",
+                              "interior": "桦木室内变体", "landscape": "庭院照明变体"}.get(role, role),
+                "direction_ascii": role, "simulated": True,
+                "data_version": 5023, "size": size, "plan": base_plan, "blocks": bs,
+                "warnings": [],
+                "files_written": [f"proposals/{role}.json", f"roles/{role}.md",
+                                  f"sketches/{role}_sketch.py"]}
+
+    def facade_tweak(bs):
+        for b in bs:
+            if is_state(b[3], "oak_planks") and 5 <= b[1] <= 14 and b[2] in (9, 23):
+                b[3] = "minecraft:spruce_planks"
+        return bs
+
+    def interior_tweak(bs):
+        for b in bs:
+            if is_state(b[3], "oak_planks") and b[1] == 4 and 8 <= b[0] <= 24 and 10 <= b[2] <= 22:
+                b[3] = "minecraft:birch_planks"
+        occupied = {(b[0], b[1], b[2]) for b in bs}
+        for x in (12, 19):
+            for y, state in ((4, "minecraft:stone_bricks"), (5, "minecraft:stone_bricks"),
+                             (6, "minecraft:lantern[hanging=false,waterlogged=false]")):
+                if (x, y, 6) not in occupied:
+                    bs.append([x, y, 6, state])
+        return bs
+
+    def landscape_tweak(bs):
+        occupied = {(b[0], b[1], b[2]) for b in bs}
+        for x in (10, 22):
+            for y, state in ((4, "minecraft:stone_bricks"), (5, "minecraft:moss_block")):
+                if (x, y, 6) not in occupied:
+                    bs.append([x, y, 6, state])
+        return bs
+
+    transforms = {"architect": None, "facade": facade_tweak,
+                  "interior": interior_tweak, "landscape": landscape_tweak}
+    drafts = {}
+    for r in (r for r in plan['roles'] if r['kind'] == 'draft'):
+        role = r["role"]
+        drafts[role] = variant(role, transforms.get(role))
+        _store(out / "proposals" / f"{role}.json", drafts[role])
+    for r in plan["roles"]:
+        if r["kind"] == "short":
+            _store(out / "proposals" / f"{r['role']}.json",
+                   {"schema": SCHEMA_PROPOSAL, "role": r["role"], "kind": "short",
+                    "slot": r["slot"], "direction": r["direction"], "simulated": True,
+                    "data_version": 5023, "size": size, "notes": "短任务：约束与机位核查，无几何。",
+                    "files_written": [f"proposals/{r['role']}.json", f"roles/{r['role']}.md"]})
+
+    comp = render_comparison(out)
+    chk = check_constraints(out)
+    # 模拟 integrate 阶段：独立融合角色读取同机位对比与约束结果后给出意见
+    if plan.get("integrator"):
+        op_choice = "whole" if select else ("parts" if parts else "auto")
+        _store(out / "融合" / "融合意见.json",
+               {"schema": SCHEMA_INTEGRATOR, "simulated": True,
+                "choice": op_choice, "select": select, "parts": parts,
+                "rationale": "依据 方案对比.png 与 约束检查.json 客观异常数选择，无自评分",
+                "conflicts": [], "files_written": ["融合/融合意见.json"]})
+    fusion = fuse(out, choice=choice, select=select, parts=parts)
+    gate_report = None
+    if gate and fusion.get("ok"):
+        with contextlib.redirect_stdout(io.StringIO()):
+            fg = grid_from_design(fusion)
+            ok = deliver.deliver(fg, fusion["plan"], out / "成品", "示例", 5023)
+            lite = next((out / "成品").glob("*.litematic"))
+            gate_report = run_gate(lite, audit_path=out / "成品" / "审计报告.json",
+                                   out=out / "成品" / "交付审查报告.json", quiet=True)
+        gate_report = dict(gate_report, delivered=bool(ok))
+        _store(out / "成品" / "融合来源.json",
+               {"fusion_file": "融合方案.json", "fusion_sha256": _sha256(out / "融合方案.json"),
+                "choice": fusion["choice"], "sources": fusion["sources"],
+                "source_role": fusion.get("source_role"),
+                "litematic": lite.name, "litematic_sha256": _sha256(lite)})
+        # 模拟 review 阶段：成品出来后读取闸门与摘要写出独立意见
+        if plan.get("reviewer"):
+            gate_file = out / "成品" / "交付审查报告.json"
+            _store(out / "评审" / "独立意见.json",
+                   {"schema": SCHEMA_OPINION, "simulated": True,
+                    "verdict": "pass" if gate_report.get("ok") else "rework",
+                    "evidence": {"gate_ok": gate_report.get("ok"),
+                                 "gate_sha256": _sha256(gate_file) if gate_file.is_file() else None,
+                                 "litematic_sha256": _sha256(lite),
+                                 "comparison_sha256": comp.get("sheet_sha256"),
+                                 "fusion_sha256": _sha256(out / "融合方案.json")},
+                    "issues": [] if gate_report.get("ok") else ["0.8 闸门未通过"],
+                    "notes": "模拟角色已读取成品闸门、预览与对比证据",
+                    "files_written": ["评审/独立意见.json"]})
+    rev = review(out, rework=False, gate_report=gate_report)
+    result = {"ok": bool(chk["ok"] and fusion["ok"] and comp["sheet_sha256"]
+                         and (gate_report is None or gate_report.get("ok"))
+                         and rev["verdict"] == "pass"),
+              "simulated_roles": True,
+              "note": "demo 由本地脚本模拟角色分阶段产出，非真实 LLM subagent 返回",
+              "out": str(out), "mode": mode, "headcount": plan["settings"]["headcount"],
+              "subagents": plan["settings"]["subagents"],
+              "drafts": sorted(drafts), "selected": fusion.get("source_role"),
+              "fusion_choice": fusion["choice"], "fusion_sources": fusion["sources"],
+              "comparison": comp["sheet"], "constraints_ok": chk["ok"],
+              "fusion_ok": fusion["ok"], "review_verdict": rev["verdict"],
+              "gate_ok": gate_report.get("ok") if gate_report else None,
+              "blocks": len(fusion.get("blocks", []))}
+    _store(out / "演示结果.json", result)
+    return result
+
+
+# --------------------------------------------------------------------------- CLI（输出简短）
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="MC studio 轻量化并行方案协议 CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--out", required=True)
+
+    p = sub.add_parser("plan", parents=[common])
+    p.add_argument("--brief", required=True)
+    p.add_argument("--mode", choices=[*MODES, "custom", "ask"])
+    p.add_argument("--reuse", choices=REUSES)
+    p.add_argument("--selection", choices=SELECTIONS)
+    p.add_argument("--solo", action="store_true", help="等价 energy，总人数 1，无子智能体")
+    p.add_argument("--max-agents", type=int, help="总人数上限（含主管/融合/评审，<=8）")
+    p.add_argument("--variants", type=int)
+    p.add_argument("--retries", type=int)
+    p.add_argument("--data-version", type=int, required=True, help="必须显式输入已核对的 DataVersion")
+    p.add_argument("--size", required=True, help="必须显式输入 X,Y,Z")
+    p.add_argument("--settings-file", help="UI settings JSON 文件")
+    p.add_argument('--studio', action='store_true', help='读取工坊默认选项，不导出远端地址')
+    p.add_argument("--settings-json", help="UI settings JSON 内联（兼容别名）")
+
+    d = sub.add_parser("dispatch", parents=[common])
+    d.add_argument("--stage", default="all", choices=["all", "design", "integrate", "review"])
+    d.add_argument("--emit", action="store_true")
+
+    sub.add_parser("preview", parents=[common])
+    sub.add_parser("check", parents=[common])
+    f = sub.add_parser("fuse", parents=[common])
+    f.add_argument("--choice", default="auto", choices=["auto", "whole", "parts"])
+    f.add_argument("--select")
+    f.add_argument("--parts")
+    f.add_argument("--resolve")
+    r = sub.add_parser("review", parents=[common])
+    r.add_argument("--rework", action="store_true")
+    demo = sub.add_parser("demo", parents=[common])
+    demo.add_argument("--no-gate", action="store_true")
+    demo.add_argument("--mode", default="master")
+    demo.add_argument("--choice", default="auto", choices=["auto", "whole", "parts"])
+    demo.add_argument("--select")
+    demo.add_argument("--parts")
+
+    args = parser.parse_args(argv)
+    out = Path(args.out).resolve()
+    short = lambda obj: print(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+    if args.cmd == "plan":
+        overrides = {k: getattr(args, k) for k in ("max_agents", "variants", "retries")
+                     if getattr(args, k) is not None}
+        if "max_agents" in overrides:
+            overrides["maxAgents"] = overrides.pop("max_agents")
+        explicit_mode = None if args.mode == "ask" else args.mode
+        settings = None
+        if args.settings_file:
+            settings = _load(Path(args.settings_file))
+        elif args.settings_json:
+            text = args.settings_json
+            settings = json.loads(text)
+        elif args.studio:
+            from studio import Studio
+            settings = Studio().execute('defaults', {})
+        settings = settings or {}
+        size = tuple(int(v.strip()) for v in args.size.replace("x", ",").split(","))
+        plan = make_plan(args.brief, out, mode=args.mode or 'ask', reuse=args.reuse or settings.get('reuse','mixed'),
+                         selection=args.selection or settings.get('selection','auto'), solo=args.solo, settings=settings,
+                         explicit_mode=explicit_mode, data_version=args.data_version,
+                         size=size, **overrides)
+        _store(out / "任务清单.json", plan)
+        _store(out / "派发指令.json", staged_dispatch(plan))
+        short({"headcount": plan["settings"]["headcount"],
+               "subagents": plan["settings"]["subagents"],
+               "stage_order": plan["stage_order"], "downgraded": plan["settings"]["downgraded"]})
+        return 0
+    if args.cmd == "dispatch":
+        plan = _load(out / "任务清单.json")
+        data = staged_dispatch(plan)
+        _store(out / "派发指令.json", data)
+        if args.emit:
+            print(json.dumps(data["stages"].get(args.stage, data["stages"]) if args.stage != "all"
+                             else data, ensure_ascii=False, indent=2))
+        else:
+            short({"stage": args.stage,
+                   "calls": len(data["stages"].get(args.stage, [])) if args.stage != "all"
+                   else sum(len(v) for v in data["stages"].values())})
+        return 0
+    if args.cmd == "preview":
+        res = render_comparison(out)
+        short({"sheet": res["sheet"], "drafts": len([e for e in res["entries"] if e["kind"] == "draft"])})
+        return 0
+    if args.cmd == "check":
+        res = check_constraints(out)
+        short({"ok": res["ok"], "errors": res["errors"][:3]})
+        return 0 if res["ok"] else 1
+    if args.cmd == "fuse":
+        res = fuse(out, choice=args.choice, select=args.select,
+                   parts=json.loads(args.parts) if args.parts else None,
+                   resolve=json.loads(args.resolve) if args.resolve else None)
+        short({"ok": res["ok"], "choice": res["choice"], "sources": res.get("sources", []),
+               "conflicts": len(res.get("conflicts", []))})
+        return 0 if res["ok"] else 1
+    if args.cmd == "review":
+        rec = review(out, rework=args.rework)
+        short({"verdict": rec["verdict"], "retries": rec["retries_used"], "issues": rec["issues"][:3]})
+        return 0 if rec["verdict"] == "pass" else 1
+    if args.cmd == "demo":
+        res = run_demo(out, gate=not args.no_gate, mode=args.mode, choice=args.choice,
+                       select=args.select, parts=json.loads(args.parts) if args.parts else None)
+        short({"ok": res["ok"], "simulated_roles": True, "headcount": res["headcount"],
+               "selected": res["selected"], "gate_ok": res["gate_ok"], "verdict": res["review_verdict"]})
+        print("DEMO OK" if res["ok"] else "DEMO FAILED")
+        if res["gate_ok"]:
+            print("REVIEW GATE PASS")
+        return 0 if res["ok"] else 1
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
