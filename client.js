@@ -36,9 +36,57 @@ window.__ModuleLoader__.load({
       builders: 3, roofers: 2, interiors: 2, landscape: 2, decorators: 2,
       structural: 1, artistic: 2, access: 1, reviewers: 1,
     }
+    const RECOMMENDED_TEAMS = {
+      small: {
+        planners: 1, researchers: 0, designers: 2, integrators: 0,
+        builders: 1, roofers: 0, interiors: 0, landscape: 0, decorators: 0,
+        structural: 1, artistic: 0, access: 0, reviewers: 0,
+      },
+      normal: {
+        planners: 1, researchers: 1, designers: 3, integrators: 1,
+        builders: 2, roofers: 1, interiors: 1, landscape: 1, decorators: 1,
+        structural: 1, artistic: 1, access: 1, reviewers: 1,
+      },
+      large: Object.assign({}, EXAMPLE_30_TEAM),
+    }
+    const MANAGE_MODES = ['auto', 'assisted', 'manual']
+    const FUSION_MODES = ['auto', 'always', 'conflicts']
+    const FUSION_SCOPES = [
+      'planners', 'researchers', 'designers', 'builders', 'roofers',
+      'interiors', 'landscape', 'decorators', 'review',
+    ]
+    const COLLAB_KEYS = FUSION_SCOPES.filter(key => key !== 'review')
+    const COLLAB_MODES = ['split', 'compete', 'hybrid']
+    const DEFAULT_COLLAB = {
+      planners: 'hybrid', researchers: 'split', designers: 'compete',
+      builders: 'split', roofers: 'hybrid', interiors: 'hybrid',
+      landscape: 'hybrid', decorators: 'split',
+    }
+    const SCOPE_PHASE = {
+      planners: 'prepare', researchers: 'prepare', designers: 'design',
+      builders: 'build', roofers: 'build', interiors: 'build',
+      landscape: 'build', decorators: 'build', review: 'review',
+    }
+    const DEFAULT_MANAGEMENT = {
+      mode: 'manual',
+      countLocks: [],
+      modelLocks: [],
+      autoModels: true,
+      dynamic: false,
+      addRoles: false,
+      askBudget: true,
+      showPlan: true,
+      fusionMode: 'auto',
+      fusionScopes: ['designers'],
+      reusePanel: true,
+      keepDecisions: true,
+      askConflict: true,
+      collaboration: {},
+    }
     const PRESET_KEYS = [
       'mode', 'maxAgents', 'projectLimit', 'autoBatch', 'tokenBudget',
       'roleModels', 'customTeam', 'variants', 'independentReview', 'retries', 'research',
+      'management',
     ]
     const COST_KEYS = { low: 'low', medium: 'medium', high: 'high', veryHigh: 'veryHigh' }
 
@@ -61,6 +109,7 @@ window.__ModuleLoader__.load({
       selected: [],
       customTeam: {},
       roleModels: {},
+      management: Object.assign({}, DEFAULT_MANAGEMENT),
     }
 
     const DICT = {
@@ -239,6 +288,8 @@ window.__ModuleLoader__.load({
         'settings.modeHint': '想按阶段自由分配 13 个岗位、分别设置项目总人数与同时工作上限？选「自定义」。多人和返工通常会消耗更多 Token。',
         'settings.reuseTitle': '复用策略',
         'settings.reuseHint': '决定建筑零件从哪里来，不改变团队人数。',
+        'settings.teamBoardHint': '不必开启 DSH 团队任务板。只用主 AI 时选「节能」；子智能体深度为 0 时不能派发子智能体。',
+        'team.zeroHint': '岗位填 0 表示不单独派 AI，由主管或相邻岗位顺带完成，不是限制。',
         'help.ask': '每次开工前再选模式。下方对照表按当前人数和方案上限计算。',
         'help.energy': '主管独立建造，不派其他 AI。适合小屋、试做和节省用量。',
         'help.standard': '只做一稿，最多 3 人。适合日常建筑，人数足够时可另请 AI 验收。',
@@ -260,31 +311,34 @@ window.__ModuleLoader__.load({
         'team.interiors': '室内设计', 'team.landscape': '园林景观', 'team.decorators': '细节装饰',
         'team.structural': '结构合理性验收', 'team.artistic': '建筑艺术性验收',
         'team.access': '玩家通行验收', 'team.reviewers': '用户需求符合度验收',
-        'job.lead': '主管固定 1 人，负责拆任务、汇总成果和最终交付；例如 30 人项目里由这 1 位主管统筹全场。',
-        'job.planners': '先核对地形、留白和动线，例如给山地图书馆安排入口朝向和庭院位置；设 0 人时由主管负责。',
-        'job.researchers': '查建筑风格与结构参考并整理成要点，例如收集温室的采光与钢架做法；设 0 人时由主管用本地资料处理，关闭「资料检索」时只查本地。',
-        'job.designers': '每人画一份独立草模供比较，例如同时出 6 份图书馆外观；设 0 人时由主管单独建造，有子智能体时至少要 1 名设计师。',
-        'job.integrators': '把多份草模取长补短合成一稿，例如把 A 的屋顶和 B 的立面合并；设 0 人时由主管统筹，启用融合至少需要 2 名设计师。',
-        'job.builders': '按选定方案砌出墙体、楼板和承重结构，例如先立起三层图书馆的主框架；设 0 人时由主管完成主体。',
-        'job.roofers': '专门处理屋顶造型与排水，例如给拱廊加上坡屋顶与檐口；设 0 人时由主管或施工岗位顺带完成。',
-        'job.interiors': '布置房间内的楼梯、家具与照明，例如给阅览室摆书架和吊灯；设 0 人时由主管或施工岗位顺带完成。',
-        'job.landscape': '设计庭院、道路、水景与绿化，例如给入口铺石阶并种树；设 0 人时由主管或施工岗位顺带完成。',
-        'job.decorators': '补充门窗线条、栏杆和摆件等细部，例如给窗框加雕花；设 0 人时由主管或验收前统一补齐。',
-        'job.structural': '检查承重、悬空与接地是否合理，例如确认楼梯每级都有支撑；设 0 人时由主管复核。',
-        'job.artistic': '从比例、配色和观感挑问题，例如检查塔楼是否与整体协调；设 0 人时由主管复核。',
-        'job.access': '走一遍门口、楼梯和房间确保玩家进得去，例如验证 2 格高通道不被梁挡住；设 0 人时由主管复核。',
-        'job.reviewers': '对照你的建造需求逐项核对，例如确认「三层、拱廊、温室」都实现；设 0 人时由主管复核（旧版独立验收对应此岗）。',
+        'job.lead': '主管固定 1 人，负责拆任务、汇总成果和最终交付；比如 30 人项目里由这 1 位主管统筹全场。建议人数：小型 1 / 普通 1 / 大型 1（固定 1 人，建议不是限制）。',
+        'job.planners': '先核对地形、留白和动线，例如给山地图书馆安排入口朝向和庭院位置；设 0 人时由主管负责。建议人数：小型 0–1 / 普通 1 / 大型 2（建议不是限制）。',
+        'job.researchers': '查建筑风格与结构参考并整理成要点，例如收集温室的采光与钢架做法；设 0 人时由主管用本地资料处理，关闭「资料检索」时只查本地。建议人数：小型 0–1 / 普通 1 / 大型 2（建议不是限制）。',
+        'job.designers': '每人画一份独立草模供比较，例如同时出几份图书馆外观让人挑；设 0 人时由主管单独建造，有子智能体时至少要 1 名设计师。建议人数：小型 1–2 / 普通 2–4 / 大型 4–6（建议不是限制）。',
+        'job.integrators': '对照各组的成果，把合适的部分拼成一套方案。例如先统一两位规划师的道路方案，再协调屋顶和立面。0 人由主管负责；只比设计稿时至少要有两稿。建议人数：小型 0–1 / 普通 1–2 / 大型 2–3。',
+        'job.builders': '按选定方案砌出墙体、楼板和承重结构，例如先立起三层图书馆的主框架；设 0 人时由主管完成主体。建议人数：小型 0–1 / 普通 1–2 / 大型 2–3（建议不是限制）。',
+        'job.roofers': '专门处理屋顶造型与排水，例如给拱廊加上坡屋顶与檐口；设 0 人时由主管或施工岗位顺带完成。建议人数：小型 0 / 普通 1 / 大型 1–2（建议不是限制）。',
+        'job.interiors': '布置房间内的楼梯、家具与照明，例如给阅览室摆书架和吊灯；设 0 人时由主管或施工岗位顺带完成。建议人数：小型 0 / 普通 1 / 大型 2（建议不是限制）。',
+        'job.landscape': '设计庭院、道路、水景与绿化，例如给入口铺石阶并种树；设 0 人时由主管或施工岗位顺带完成。建议人数：小型 0 / 普通 1 / 大型 2（建议不是限制）。',
+        'job.decorators': '补充门窗线条、栏杆和摆件等细部，例如给窗框加雕花；设 0 人时由主管或验收前统一补齐。建议人数：小型 0 / 普通 1 / 大型 2（建议不是限制）。',
+        'job.structural': '检查承重、悬空与接地是否合理，例如确认楼梯每级都有支撑；设 0 人时由主管复核。建议人数：小型 0–1 / 普通 1 / 大型 1（建议不是限制）。',
+        'job.artistic': '从比例、配色和观感挑问题，例如检查塔楼是否与整体协调；设 0 人时由主管复核。建议人数：小型 0 / 普通 1 / 大型 1–2（建议不是限制）。',
+        'job.access': '走一遍门口、楼梯和房间确保玩家进得去，例如验证 2 格高通道不被梁挡住；设 0 人时由主管复核。建议人数：小型 0 / 普通 1 / 大型 1（建议不是限制）。',
+        'job.reviewers': '对照你的建造需求逐项核对，例如确认「三层、拱廊、温室」都实现；设 0 人时由主管复核（旧版独立验收对应此岗）。建议人数：小型 0–1 / 普通 1 / 大型 1–2（建议不是限制）。',
         'team.count': '共 {used} / {limit} 人（含主管 1 人）',
         'team.stageCount': '本阶段 {count} 人',
         'team.excess': '含主管共 {used} 人，超过项目总人数 {limit} 人。请减少岗位人数，或把「项目总人数」调到至少 {used}。',
         'team.needSeats': '有子智能体时，「同时工作上限」至少为 2 人（含主管）。请调高该上限，或把各岗位都设为 0。',
         'team.needDraft': '团队至少要有 1 名方案设计师。只用主管时请把 13 个岗位都设为 0。',
-        'team.needTwo': '独立融合需要至少 2 名方案设计师；只有一稿时请把独立融合设为 0。',
+        'team.needTwo': '融合师还没有可处理的成果。请选择有人的融合范围，或安排至少两稿并勾选方案设计。',
+        'team.needScope': '「{role}」有多人竞争。请在「跨阶段融合 → 融合范围」勾选该岗位，或把该岗位改为分工。',
+        'team.depth': '多人开工需要 DSH「设置 → 子智能体」中的最大递归深度至少为 1，无需开启团队任务板。',
         'team.needBatch': '单个阶段人数超过可用并发（同时工作上限减主管 1 人）。请开启「自动分批」，或减少该阶段人数。',
         'team.reset': '改回自动分配', 'team.adjust': '请先按上方提示调整人数',
         'team.budgetHint': '项目总人数含主管，可超过同时工作上限；超出并发时按阶段自动分批。自定义时「方案数量」和「独立验收」改由分工表控制，返工 0–3 轮。',
         'team.example30': '填入 30 人示例',
         'team.example30Hint': '填入 29 名助手和 1 名主管，设为最多同时 8 人。点岗位旁的「？」看例子；保存不会启动任务。',
+        'team.recommendNote': '点岗位旁「？」可看通俗例子和小型 / 普通 / 大型建议人数；建议仅供参考，不是限制。',
         'team.researchOffNote': '「资料检索」已关闭：建筑参考调研岗位仅使用本地资料，不联网。',
         'team.fixLimit': '把项目总人数改为 {used}',
         'team.fixSeats': '把同时工作上限改为 2',
@@ -329,10 +383,79 @@ window.__ModuleLoader__.load({
         'settings.modelAvailable': '只能从下方已授权模型中选择，或保持「跟随 DSH」；主管始终沿用当前会话模型。',
         'settings.modelError': '模型目录读取失败：{message}；岗位保持跟随 DSH。',
         'settings.modelClear': '清除并跟随 DSH',
+        'mgmt.title': '主管管理方式',
+        'mgmt.hint': '仅在「自定义」模式启用这些策略；常规档位沿用原有分工，不会静默增加费用。',
+        'mgmt.mode.auto': 'AI 全权管理',
+        'mgmt.mode.assisted': 'AI 推荐 · 我确认',
+        'mgmt.mode.manual': '固定分工（手动）',
+        'mgmt.help.auto': '主管先按需求提议人数和模型，硬预算、人数锁和模型锁都必须尊重。',
+        'mgmt.help.assisted': '主管给出建议后先展示团队，等你确认才开工；硬预算与锁同样必须尊重。',
+        'mgmt.help.manual': '完全按下方分工表执行，主管不改人数和模型；兼容旧版默认行为。',
+        'mgmt.more': '权限与项目调整',
+        'mgmt.routeOn': '自动选模：开（限授权模型）',
+        'mgmt.routeOff': '自动选模：关',
+        'mgmt.locks': '已锁 {counts} 项人数 · {models} 项模型',
+        'mgmt.countLock': '锁定人数',
+        'mgmt.countUnlock': '解锁人数',
+        'mgmt.countLockHint': '锁定后主管建议不会改动此人数；填 0 表示不单独派 AI，由主管或相邻岗位顺带完成。',
+        'mgmt.countUnlockHint': '人数未锁定，主管在 auto / assisted 模式下可按需求提议调整。',
+        'mgmt.modelLock': '锁定模型',
+        'mgmt.modelUnlock': '解锁模型',
+        'mgmt.modelLockHint': '锁定后主管不会替此岗位换模型；未指定模型时就是锁「跟随 DSH」。',
+        'mgmt.modelUnlockHint': '模型未锁定，可开启「允许主管自动选模」由主管从已授权列表选择。',
+        'mgmt.modelLockedFollow': '已锁：跟随 DSH',
+        'mgmt.modelLockedCustom': '已锁模型',
+        'mgmt.autoModels': '允许主管自动选模',
+        'mgmt.help.autoModels': '只从已授权模型里为未锁定岗位选模；锁定岗位与「跟随 DSH」不受影响。',
+        'mgmt.dynamic': '允许项目调整',
+        'mgmt.help.dynamic': '开工后可为未派发的后续工作调整人手；已派发、已完成和在途工作不会改动。',
+        'mgmt.addRoles': '允许中途启用 0 人岗位',
+        'mgmt.help.addRoles': '关闭时主管不能临时把原本 0 人的岗位拉进项目；开启仍需遵守预算。',
+        'mgmt.askBudget': '超预算时询问我',
+        'mgmt.help.askBudget': '预计超出预算时询问或停下，绝不会不打招呼直接放行。',
+        'mgmt.showPlan': '展示开工团队',
+        'mgmt.help.showPlan': '开工前展示最终团队名单；辅助模式下必定展示并等待确认。',
+        'mgmt.suggestTitle': '按规模填建议人数',
+        'mgmt.small': '小型建议', 'mgmt.normal': '普通建议', 'mgmt.large': '大型建议',
+        'mgmt.help.sizes': '建议仅供参考。已锁人数和预算不会改变，超出时请先调整。',
+        'mgmt.previewNote': '这里按当前表格预估。开工前，主管会结合你的建筑需求重新提案，保留你锁定的项目。',
+        'fusion.all': '全选 9 项',
+        'fusion.title': '跨阶段融合',
+        'fusion.hint': '独立融合师在准备、设计、施工、验收阶段汇总多份成果；填 0 人时由主管自己处理，不产生额外费用。',
+        'fusion.mode.auto': '主管判断',
+        'fusion.mode.always': '全部启用',
+        'fusion.mode.conflicts': '仅分歧时',
+        'fusion.help.auto': '由主管按任务复杂度决定哪些阶段需要融合。',
+        'fusion.help.always': '所有已勾选且有产出的阶段都启用独立融合。',
+        'fusion.help.conflicts': '只在出现多份方案或明显分歧时启用融合。',
+        'fusion.scopesTitle': '融合范围（9 项跨阶段）',
+        'fusion.scope.planners': '场地规划', 'fusion.scope.researchers': '建筑参考调研',
+        'fusion.scope.designers': '方案设计', 'fusion.scope.builders': '主体建筑',
+        'fusion.scope.roofers': '屋顶设计', 'fusion.scope.interiors': '室内设计',
+        'fusion.scope.landscape': '园林景观', 'fusion.scope.decorators': '细节装饰',
+        'fusion.scope.review': '全部验收岗位',
+        'fusion.scopeHelp': '勾选需要独立融合师汇总的岗位产出；默认仅「方案设计」。',
+        'fusion.reusePanel': '复用同一组融合师',
+        'fusion.help.reusePanel': '开启时后续阶段沿用同一组融合师；关闭时会在项目总人数之外另计额外席位。',
+        'fusion.keepDecisions': '跨阶段传递设计规范',
+        'fusion.help.keepDecisions': '把已定下的风格与尺寸规范带到后续阶段，减少返工。',
+        'fusion.askConflict': '重大分歧询问我',
+        'fusion.help.askConflict': '关闭也不会忽略审核否决和你手动选定的方案。',
+        'fusion.collabTitle': '按岗位协作策略',
+        'fusion.collabHint': '未选择时用默认：规划/屋顶/室内/园林=混合，调研/主体/装饰=分工，设计=竞争。',
+        'fusion.collab.split': '分工', 'fusion.collab.compete': '竞争', 'fusion.collab.hybrid': '混合',
+        'fusion.help.split': '各岗位各管一段，成果直接拼合，省时省用量。',
+        'fusion.help.compete': '同一岗位多人各出方案再比较择优，适合关键造型。',
+        'fusion.help.hybrid': '先分工再由融合师择优统一，兼顾速度与质量。',
+        'fusion.collabDefault': '默认：{name}',
         'estimate.title': '用量预估',
         'estimate.custom': '当前自定义团队',
         'estimate.batches': '分批 {count} 批',
         'estimate.peak': '峰值 {count} 人（含主管）',
+        'estimate.peakV14': '估算峰值 {count} 人（含主管）',
+        'estimate.extraSeats': '额外席位 {count} 人（融合师不复用时）',
+        'estimate.extraCalls': '跨阶段融合派次 {count} 人次',
+        'estimate.localExtra': '本地预估，实际以开工计划为准',
         'estimate.tokens': '预估 {count} Token',
         'estimate.cost.low': '低', 'estimate.cost.medium': '中',
         'estimate.cost.high': '高', 'estimate.cost.veryHigh': '很高',
@@ -565,6 +688,8 @@ window.__ModuleLoader__.load({
         'settings.modeHint': 'Choose Custom to allocate every role across five stages, with separate concurrent and project totals. More agents and rework cost extra tokens.',
         'settings.reuseTitle': 'Reuse strategy',
         'settings.reuseHint': 'Independent of mode; controls component reuse',
+        'settings.teamBoardHint': 'You do not need to enable the DSH team task board. Use Energy if only the main AI builds; subagents cannot be dispatched when subagent depth is 0.',
+        'team.zeroHint': '0 means no separate AI for this role — the lead or a neighbouring role covers it. It is not a cap.',
         'help.ask': 'Decide per project. Compare plans under your current limits below.',
         'help.energy': 'One lead, no delegation. For small builds and lower usage.',
         'help.standard': 'One draft and up to three agents for daily builds.',
@@ -586,31 +711,34 @@ window.__ModuleLoader__.load({
         'team.interiors': 'Interiors', 'team.landscape': 'Landscaping', 'team.decorators': 'Fine details',
         'team.structural': 'Structural review', 'team.artistic': 'Artistic review',
         'team.access': 'Player access review', 'team.reviewers': 'Brief compliance review',
-        'job.lead': 'The lead is always 1 and coordinates tasks, merges results and delivers; for example, in a 30-agent project this one lead coordinates everyone.',
-        'job.planners': 'Checks terrain, open space and circulation, e.g. placing the entrance and courtyard of a hillside library; at 0 the lead does it.',
-        'job.researchers': 'Gathers style and structural references, e.g. greenhouse glazing and framing; at 0 the lead uses local material (research off keeps it offline).',
-        'job.designers': 'Draws one independent draft each for comparison, e.g. six library concepts; at 0 the lead builds solo, and any delegated team needs at least 1 designer.',
-        'job.integrators': 'Combines strengths of multiple drafts, e.g. A\'s roof with B\'s façade; at 0 the lead merges, and integration requires at least 2 designers.',
-        'job.builders': 'Builds walls, floors and structure from the chosen draft, e.g. the three-storey library shell; at 0 the lead builds it.',
-        'job.roofers': 'Shapes roofs and drainage, e.g. pitched roofs and eaves over an arcade; at 0 the lead or builders handle it.',
-        'job.interiors': 'Arranges interior stairs, furniture and lighting, e.g. shelves and lamps in a reading room; at 0 the lead or builders handle it.',
-        'job.landscape': 'Designs courtyards, paths, water and greenery, e.g. stone steps and trees at the entrance; at 0 the lead or builders handle it.',
-        'job.decorators': 'Adds fine details like trim, railings and props, e.g. carved window frames; at 0 the lead or a final pass fills them in.',
-        'job.structural': 'Checks load, floating blocks and grounding, e.g. that every stair step is supported; at 0 the lead reviews.',
-        'job.artistic': 'Reviews proportion, palette and visual harmony, e.g. whether the tower fits the whole; at 0 the lead reviews.',
-        'job.access': 'Walks entrances, stairs and rooms to confirm players can pass, e.g. a 2-block-high doorway is clear; at 0 the lead reviews.',
-        'job.reviewers': 'Checks the build against your brief, e.g. three floors, arcade and conservatory all present; at 0 the lead reviews (maps to the old independent review role).',
+        'job.lead': 'The lead is always 1 and coordinates tasks, merges results and delivers; for example, in a 30-agent project this one lead coordinates everyone. Suggested: small 1 / normal 1 / large 1 (fixed at 1; suggestions, not limits).',
+        'job.planners': 'Checks terrain, open space and circulation, e.g. placing the entrance and courtyard of a hillside library; at 0 the lead does it. Suggested: small 0–1 / normal 1 / large 2 (suggestions, not limits).',
+        'job.researchers': 'Gathers style and structural references, e.g. greenhouse glazing and framing; at 0 the lead uses local material (research off keeps it offline). Suggested: small 0–1 / normal 1 / large 2 (suggestions, not limits).',
+        'job.designers': 'Draws one independent draft each for comparison, e.g. several library concepts to choose from; at 0 the lead builds solo, and any delegated team needs at least 1 designer. Suggested: small 1–2 / normal 2–4 / large 4–6 (suggestions, not limits).',
+        'job.integrators': 'Reconcile work across stages, e.g. combine two site plans, then align roofs and façades. Zero delegates to the lead. Design-only integration needs two drafts. Suggested: small 0–1 / normal 1–2 / large 2–3.',
+        'job.builders': 'Builds walls, floors and structure from the chosen draft, e.g. the three-storey library shell; at 0 the lead builds it. Suggested: small 0–1 / normal 1–2 / large 2–3 (suggestions, not limits).',
+        'job.roofers': 'Shapes roofs and drainage, e.g. pitched roofs and eaves over an arcade; at 0 the lead or builders handle it. Suggested: small 0 / normal 1 / large 1–2 (suggestions, not limits).',
+        'job.interiors': 'Arranges interior stairs, furniture and lighting, e.g. shelves and lamps in a reading room; at 0 the lead or builders handle it. Suggested: small 0 / normal 1 / large 2 (suggestions, not limits).',
+        'job.landscape': 'Designs courtyards, paths, water and greenery, e.g. stone steps and trees at the entrance; at 0 the lead or builders handle it. Suggested: small 0 / normal 1 / large 2 (suggestions, not limits).',
+        'job.decorators': 'Adds fine details like trim, railings and props, e.g. carved window frames; at 0 the lead or a final pass fills them in. Suggested: small 0 / normal 1 / large 2 (suggestions, not limits).',
+        'job.structural': 'Checks load, floating blocks and grounding, e.g. that every stair step is supported; at 0 the lead reviews. Suggested: small 0–1 / normal 1 / large 1 (suggestions, not limits).',
+        'job.artistic': 'Reviews proportion, palette and visual harmony, e.g. whether the tower fits the whole; at 0 the lead reviews. Suggested: small 0 / normal 1 / large 1–2 (suggestions, not limits).',
+        'job.access': 'Walks entrances, stairs and rooms to confirm players can pass, e.g. a 2-block-high doorway is clear; at 0 the lead reviews. Suggested: small 0 / normal 1 / large 1 (suggestions, not limits).',
+        'job.reviewers': 'Checks the build against your brief, e.g. three floors, arcade and conservatory all present; at 0 the lead reviews (maps to the old independent review role). Suggested: small 0–1 / normal 1 / large 1–2 (suggestions, not limits).',
         'team.count': '{used} / {limit} agents including the lead',
         'team.stageCount': '{count} agents in this stage',
         'team.excess': '{used} agents including the lead exceed the project limit of {limit}. Reduce assignments or raise Project total to at least {used}.',
         'team.needSeats': 'With subagents, the concurrent limit must be at least 2 (including the lead). Raise it, or set every role to 0.',
         'team.needDraft': 'A delegated team needs at least one designer. For solo builds, set all 13 roles to 0.',
-        'team.needTwo': 'Integration requires at least two designers; otherwise set integrators to 0.',
+        'team.needTwo': 'Select a scope with contributors, or enable design integration with at least two drafts.',
+        'team.needScope': 'Multiple {role} entries compete. Include this role in cross-stage integration scope or switch to split work.',
+        'team.depth': 'For multiple agents, set maximum depth to at least 1 in DSH Settings → Subagents. The team board is optional.',
         'team.needBatch': 'One stage exceeds available concurrency (concurrent limit minus the lead). Enable Auto batching or reduce that stage.',
         'team.reset': 'Back to automatic', 'team.adjust': 'Fix the allocation above first',
         'team.budgetHint': 'Project total includes the lead and may exceed the concurrent limit; extra agents run in automatic stage batches. Custom mode replaces draft count and independent review here. Rework: 0–3 rounds.',
         'team.example30': 'Fill 30-agent example',
         'team.example30Hint': 'Fill 29 helpers plus 1 lead, with up to 8 running. Click ? for examples. Saving starts no tasks.',
+        'team.recommendNote': 'Click ? beside each role for a plain example and small / normal / large suggested counts; suggestions are not limits.',
         'team.researchOffNote': 'Research is off: the architecture research role uses local material only, with no network lookup.',
         'team.fixLimit': 'Set project total to {used}',
         'team.fixSeats': 'Set concurrent limit to 2',
@@ -655,10 +783,79 @@ window.__ModuleLoader__.load({
         'settings.modelAvailable': 'Choose only from the authorized models below, or keep Follow DSH. The lead always uses the session model.',
         'settings.modelError': 'Could not read model catalog: {message}; roles stay on Follow DSH.',
         'settings.modelClear': 'Clear and follow DSH',
+        'mgmt.title': 'Supervisor management',
+        'mgmt.hint': 'Active in Custom mode only; preset modes keep their original allocation and add no silent cost.',
+        'mgmt.mode.auto': 'AI manages',
+        'mgmt.mode.assisted': 'AI proposes · I confirm',
+        'mgmt.mode.manual': 'Fixed allocation (manual)',
+        'mgmt.help.auto': 'The supervisor proposes headcount and models from your brief, always respecting hard budgets and headcount/model locks.',
+        'mgmt.help.assisted': 'The supervisor proposes a team and waits for your confirmation before starting; hard budgets and locks still apply.',
+        'mgmt.help.manual': 'Runs exactly with the allocation below; the supervisor does not change counts or models. Matches legacy behaviour.',
+        'mgmt.more': 'Authority & project adjustments',
+        'mgmt.routeOn': 'Auto model: on (authorized only)',
+        'mgmt.routeOff': 'Auto model: off',
+        'mgmt.locks': '{counts} headcount locks · {models} model locks',
+        'mgmt.countLock': 'Lock headcount',
+        'mgmt.countUnlock': 'Unlock headcount',
+        'mgmt.countLockHint': 'Locked counts are never changed by supervisor proposals. 0 means no separate AI for this role — the lead or a neighbouring role covers it.',
+        'mgmt.countUnlockHint': 'Count is unlocked; supervisor may propose changes in Auto / Assisted mode.',
+        'mgmt.modelLock': 'Lock model',
+        'mgmt.modelUnlock': 'Unlock model',
+        'mgmt.modelLockHint': 'The supervisor will not replace this role\'s model. With no model chosen, this locks Follow DSH.',
+        'mgmt.modelUnlockHint': 'Model is unlocked; enable Allow auto model choice to let the supervisor pick from authorized models.',
+        'mgmt.modelLockedFollow': 'Locked: Follow DSH',
+        'mgmt.modelLockedCustom': 'Model locked',
+        'mgmt.autoModels': 'Allow supervisor auto model choice',
+        'mgmt.help.autoModels': 'Chooses only for unlocked roles from authorized models; locked roles and Follow DSH stay untouched.',
+        'mgmt.dynamic': 'Allow project adjustments',
+        'mgmt.help.dynamic': 'Allows adjusting headcount for undispatched later work after start; dispatched, finished and in-flight work is unchanged.',
+        'mgmt.addRoles': 'Allow enabling 0-headcount roles',
+        'mgmt.help.addRoles': 'When off, the supervisor cannot add a role that started at 0; budgets still apply when on.',
+        'mgmt.askBudget': 'Ask when over budget',
+        'mgmt.help.askBudget': 'Asks or stops when a plan would exceed your budget; it never proceeds silently over budget.',
+        'mgmt.showPlan': 'Show launch team',
+        'mgmt.help.showPlan': 'Shows the final team before starting; Assisted mode always shows it and waits for confirmation.',
+        'mgmt.suggestTitle': 'Fill suggestions by project size',
+        'mgmt.small': 'Small', 'mgmt.normal': 'Normal', 'mgmt.large': 'Large',
+        'mgmt.help.sizes': 'Suggested numbers do not change locks or budgets. Adjust excess seats before saving.',
+        'mgmt.previewNote': 'These are estimates for the current form. The lead will tailor a project proposal while keeping your locks.',
+        'fusion.all': 'Select all 9',
+        'fusion.title': 'Cross-stage fusion',
+        'fusion.hint': 'Independent integrators merge outputs across prepare, design, build and review; with 0 integrators the lead handles it at no extra cost.',
+        'fusion.mode.auto': 'Supervisor decides',
+        'fusion.mode.always': 'Always',
+        'fusion.mode.conflicts': 'On conflicts only',
+        'fusion.help.auto': 'The supervisor decides which phases need fusion based on the task.',
+        'fusion.help.always': 'Every selected phase with output gets independent fusion.',
+        'fusion.help.conflicts': 'Fusion runs only when multiple drafts or major disagreements appear.',
+        'fusion.scopesTitle': 'Fusion scopes (9 cross-stage)',
+        'fusion.scope.planners': 'Site planning', 'fusion.scope.researchers': 'Architecture research',
+        'fusion.scope.designers': 'Design', 'fusion.scope.builders': 'Main structure',
+        'fusion.scope.roofers': 'Roofing', 'fusion.scope.interiors': 'Interiors',
+        'fusion.scope.landscape': 'Landscaping', 'fusion.scope.decorators': 'Fine details',
+        'fusion.scope.review': 'All review roles',
+        'fusion.scopeHelp': 'Select which role outputs need independent integrators; defaults to Design only.',
+        'fusion.reusePanel': 'Reuse one integrator panel',
+        'fusion.help.reusePanel': 'Reuse the same integrators in later phases; turning it off adds extra seats beyond the project total.',
+        'fusion.keepDecisions': 'Carry decisions across phases',
+        'fusion.help.keepDecisions': 'Pass agreed style and dimension rules forward to reduce rework.',
+        'fusion.askConflict': 'Ask on major conflicts',
+        'fusion.help.askConflict': 'Turning this off still respects review rejections and your manual selections.',
+        'fusion.collabTitle': 'Collaboration strategy by role',
+        'fusion.collabHint': 'Defaults when unset: planning/roofing/interiors/landscape=hybrid, research/builders/decorators=split, design=compete.',
+        'fusion.collab.split': 'Split', 'fusion.collab.compete': 'Compete', 'fusion.collab.hybrid': 'Hybrid',
+        'fusion.help.split': 'Each role handles its own section; outputs are joined directly to save time and tokens.',
+        'fusion.help.compete': 'Multiple agents in one role draft alternatives to compare and pick the best.',
+        'fusion.help.hybrid': 'Split first, then integrators reconcile the best parts for speed and quality.',
+        'fusion.collabDefault': 'Default: {name}',
         'estimate.title': 'Usage estimate',
         'estimate.custom': 'Current custom team',
         'estimate.batches': '{count} batches',
         'estimate.peak': 'Peak {count} agents (incl. lead)',
+        'estimate.peakV14': 'Estimated peak {count} agents (incl. lead)',
+        'estimate.extraSeats': '{count} extra seats (non-reused integrators)',
+        'estimate.extraCalls': '{count} integrator dispatches across phases',
+        'estimate.localExtra': 'local preview; launch plan is authoritative',
         'estimate.tokens': '~{count} tokens',
         'estimate.cost.low': 'Low', 'estimate.cost.medium': 'Medium',
         'estimate.cost.high': 'High', 'estimate.cost.veryHigh': 'Very high',
@@ -778,19 +975,39 @@ window.__ModuleLoader__.load({
 .mcb-helpBtn{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:11px;font-weight:700;line-height:1;cursor:help}
 .mcb-helpBtn:hover,.mcb-helpBtn[data-open]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-2))}
 .mcb-helpBtn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.mcb-helpPop{position:fixed;z-index:40;box-sizing:border-box;max-width:340px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent);font-size:12px;font-weight:400;line-height:1.6;overflow-wrap:anywhere}
+.mcb-helpPop{position:fixed;z-index:40;box-sizing:border-box;max-width:400px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent);font-size:12px;font-weight:400;line-height:1.6;overflow-wrap:anywhere}
 .mcb-teamPanel{display:flex;flex-direction:column;gap:11px}
 .mcb-teamHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .mcb-leadRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);font-size:12.5px}
 .mcb-leadFixed{padding:2px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11.5px;white-space:nowrap}
 .mcb-stageBlock{padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}
-.mcb-stageHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+.mcb-stageHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mcb-stageBlock[data-open=false] .mcb-stageHead{margin-bottom:0}
+.mcb-stageBlock[data-open=true] .mcb-stageHead{margin-bottom:7px}
 .mcb-stageName{font-size:12.5px;font-weight:650}
 .mcb-stageRoles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:8px 14px}
 .mcb-roleRow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .mcb-roleName{display:flex;align-items:center;min-width:0;font-size:12.5px}
 .mcb-roleNum{width:74px;flex:none;text-align:center;padding:5px 6px}
-.mcb-roleTools{display:flex;align-items:center;gap:5px;flex:none}
+.mcb-roleTools{display:flex;align-items:center;gap:4px;flex:none}
+.mcb-lockBtn{display:inline-grid;place-items:center;width:26px;min-height:26px;padding:0;flex:none;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);cursor:pointer}
+.mcb-lockBtn:hover:not(:disabled){border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.mcb-lockBtn[data-active]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-base));color:var(--dsw-alias-brand-primary)}
+.mcb-collapseBtn{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:11.5px;cursor:pointer}
+.mcb-collapseBtn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.mcb-collapseBtn svg{transition:transform .15s}
+.mcb-collapseBtn[aria-expanded=false] svg{transform:rotate(-90deg)}
+.mcb-collapseBody{display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1)}
+.mcb-stageHead .mcb-collapseBtn{margin-left:-4px}
+.mcb-scopeGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+.mcb-scopeBtn{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;text-align:left;cursor:pointer}
+.mcb-scopeBtn:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.mcb-scopeBtn[data-active]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-weight:600}
+.mcb-collabGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px 12px}
+.mcb-collabRow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.mcb-collabRow .mcb-select{width:auto;min-width:112px;flex:none}
+.mcb-lockBadges{display:flex;gap:6px;flex-wrap:wrap}
+.mcb-suggestRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .mcb-modelBtn{min-height:25px;padding:2px 7px;font-size:11px}
 .mcb-modelEditor{grid-column:1/-1;display:flex;flex-direction:column;gap:7px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
 .mcb-modelFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -877,6 +1094,7 @@ window.__ModuleLoader__.load({
 .mcb-switchRow:last-child{border-bottom:0}
 .mcb-switch{position:relative;flex:none;width:34px;height:19px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);cursor:pointer;transition:background .15s}
 .mcb-switch[aria-checked=true]{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+.mcb-switch:disabled{opacity:.55;cursor:not-allowed}
 .mcb-switch::after{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--dsw-alias-label-primary);content:'';transition:transform .15s}
 .mcb-switch[aria-checked=true]::after{transform:translateX(15px);background:var(--dsw-alias-bg-base)}
 .mcb-selectedList{display:flex;flex-direction:column;gap:5px;max-height:160px;overflow:auto}
@@ -936,6 +1154,9 @@ window.__ModuleLoader__.load({
         download: ['M12 3v13', 'M7 11l5 5 5-5', 'M4 16v4h16v-4'],
         trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13'],
         arrowUp: ['M12 19V5', 'M6 11l6-6 6 6'],
+        lock: ['M6 11h12v10H6z', 'M9 11V7a3 3 0 0 1 6 0v4'],
+        unlock: ['M6 11h12v10H6z', 'M9 11V7a3 3 0 0 1 5.6-1.5'],
+        chevron: ['M6 9l6 6 6-6'],
       }
       return h('svg', {
         viewBox: '0 0 24 24', width: s, height: s, fill: 'none', stroke: 'currentColor',
@@ -981,6 +1202,58 @@ window.__ModuleLoader__.load({
       if (!entry || !entry.provider || !entry.model) return ''
       return `${entry.provider}::${entry.model}`
     }
+    function normalizeManagement(raw) {
+      const src = raw && typeof raw === 'object' ? raw : {}
+      const pickKeys = (value, allowed) => Array.isArray(value)
+        ? Array.from(new Set(value.filter(key => allowed.includes(key)))) : []
+      const bool = key => src[key] === undefined ? DEFAULT_MANAGEMENT[key] : !!src[key]
+      const collaboration = {}
+      const rawCollab = src.collaboration && typeof src.collaboration === 'object' ? src.collaboration : {}
+      COLLAB_KEYS.forEach(key => {
+        if (COLLAB_MODES.includes(rawCollab[key])) collaboration[key] = rawCollab[key]
+      })
+      const mode = MANAGE_MODES.includes(src.mode) ? src.mode : DEFAULT_MANAGEMENT.mode
+      const fusionMode = FUSION_MODES.includes(src.fusionMode) ? src.fusionMode : DEFAULT_MANAGEMENT.fusionMode
+      const result = {
+        mode,
+        countLocks: pickKeys(src.countLocks, ROLE_KEYS),
+        modelLocks: pickKeys(src.modelLocks, ROLE_KEYS),
+        autoModels: bool('autoModels'),
+        dynamic: bool('dynamic'),
+        addRoles: bool('addRoles'),
+        askBudget: bool('askBudget'),
+        showPlan: mode === 'assisted' ? true : bool('showPlan'),
+        fusionMode,
+        fusionScopes: src.fusionScopes === undefined
+          ? DEFAULT_MANAGEMENT.fusionScopes.slice()
+          : pickKeys(src.fusionScopes, FUSION_SCOPES),
+        reusePanel: bool('reusePanel'),
+        keepDecisions: bool('keepDecisions'),
+        askConflict: bool('askConflict'),
+        collaboration,
+      }
+      if (fusionMode === 'auto' && Array.isArray(src.fusionPhases)) {
+        result.fusionPhases = pickKeys(src.fusionPhases, ['prepare', 'design', 'build', 'review'])
+      }
+      return result
+    }
+    function localFusionPreview(team, mgmt) {
+      const reviewRoles = STAGES.find(stage => stage.id === 'review').roles
+      const hasOutput = key => key === 'review'
+        ? reviewRoles.some(role => team[role] > 0)
+        : (team[key] > 0)
+      const phases = new Set()
+      const allowed = Array.isArray(mgmt.fusionPhases) ? mgmt.fusionPhases : ['prepare', 'design', 'build', 'review']
+      mgmt.fusionScopes.forEach(key => {
+        const phase = SCOPE_PHASE[key]
+        if (!allowed.includes(phase) || !hasOutput(key)) return
+        if (phase === 'design' && team.designers < 2) return
+        phases.add(phase)
+      })
+      const extraSeats = !mgmt.reusePanel && team.integrators > 0
+        ? Math.max(0, phases.size - 1) * team.integrators : 0
+      return { extraSeats, phases: Array.from(phases) }
+    }
     function stageSizes(team) {
       const sizes = {}
       STAGES.forEach(stage => {
@@ -1003,10 +1276,10 @@ window.__ModuleLoader__.load({
       const place = useCallback(() => {
         const rect = btnRef.current && btnRef.current.getBoundingClientRect()
         if (!rect) return null
-        const width = Math.min(320, Math.max(220, window.innerWidth - 32))
+        const width = Math.min(400, Math.max(250, window.innerWidth - 32))
         const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16))
-        const top = rect.bottom + 8 + 170 > window.innerHeight
-          ? Math.max(16, rect.top - 176)
+        const top = rect.bottom + 8 + 240 > window.innerHeight
+          ? Math.max(16, rect.top - 248)
           : rect.bottom + 8
         return { left, top, width }
       }, [])
@@ -1060,6 +1333,22 @@ window.__ModuleLoader__.load({
         }, text),
       )
     }
+
+      function CollapseButton({ open, label, toggle, children }) {
+        return h('button', {
+          type: 'button', className: 'mcb-collapseBtn',
+          'aria-expanded': !!open, 'aria-label': label, title: label, onClick: toggle,
+        }, icon('chevron', 13), children || null)
+      }
+
+      function ToggleRow({ label, tip, checked, onToggle, disabled }) {
+        return h('div', { className: 'mcb-switchRow' },
+          h('div', null, h('strong', null, label, tip ? h(HelpTip, { text: tip, label }) : null)),
+          h('button', {
+            type: 'button', role: 'switch', className: 'mcb-switch',
+            'aria-checked': !!checked, 'aria-label': label, disabled: !!disabled, onClick: onToggle,
+          }))
+      }
 
     const uiStore = {
       open: false,
@@ -1129,6 +1418,7 @@ window.__ModuleLoader__.load({
             customTeam: raw.customTeam && typeof raw.customTeam === 'object' && Object.keys(raw.customTeam).length
               ? normalizeTeam(raw.customTeam) : {},
             roleModels: normalizeRoleModels(raw.roleModels),
+            management: normalizeManagement(raw.management),
           })
         }
         function validUrl(url) {
@@ -1233,6 +1523,12 @@ window.__ModuleLoader__.load({
           const [presetName, setPresetName] = useState('')
           const [selectedPreset, setSelectedPreset] = useState('')
           const [openModel, setOpenModel] = useState('')
+          const [openGroups, setOpenGroups] = useState({
+            manageMore: false, fusionScopes: false, fusionCollab: false,
+          })
+          const [openStages, setOpenStages] = useState({
+            prepare: true, design: true, integrate: true, build: true, review: true,
+          })
           const [targetLibrary, setTargetLibrary] = useState('meridian')
           const [brief, setBrief] = useState('')
           const [showBrief, setShowBrief] = useState(false)
@@ -1302,18 +1598,24 @@ window.__ModuleLoader__.load({
           const automatic = !Object.keys(allocation).length
           const autoTeam = estimate?.find(row => row.mode === 'custom')?.team
           const assigned = automatic ? normalizeTeam(autoTeam) : normalizeTeam(allocation)
-          const used = 1 + ROLE_KEYS.reduce((sum, key) => sum + (assigned[key] || 0), 0)
           const sizes = stageSizes(assigned)
-          const checkedTeam = automatic || !custom ? null : assigned
-          const checkedUsed = checkedTeam ? 1 + ROLE_KEYS.reduce((sum, key) => sum + (checkedTeam[key] || 0), 0) : used
+          const mgmt = settings.management
+          const fusionPreview = localFusionPreview(assigned, mgmt)
+          const used = 1 + ROLE_KEYS.reduce((sum, key) => sum + (assigned[key] || 0), 0) + fusionPreview.extraSeats
+          const checkedTeam = !custom || (automatic && !autoTeam) ? null : assigned
+          const checkedUsed = used
           const checkedSizes = checkedTeam ? stageSizes(checkedTeam) : sizes
           const checkedOverflow = checkedTeam
             ? STAGES.some(stage => checkedSizes[stage.id] >= settings.maxAgents) : false
+          const missingScope = checkedTeam?.integrators && STAGES.find(s => s.id === 'build').roles.find(key =>
+            checkedTeam[key] > 1 && mgmt.collaboration[key] === 'compete' &&
+            (!mgmt.fusionScopes.includes(key) || !fusionPreview.phases.includes('build')))
           const teamError = !checkedTeam ? '' : checkedUsed > settings.projectLimit
             ? formatVars(labelOf(t, 'team.excess'), { used: checkedUsed, limit: settings.projectLimit })
             : checkedUsed > 1 && settings.maxAgents < 2 ? labelOf(t, 'team.needSeats')
               : checkedUsed > 1 && !checkedTeam.designers ? labelOf(t, 'team.needDraft')
-                : checkedTeam.integrators && checkedTeam.designers < 2 ? labelOf(t, 'team.needTwo')
+                : missingScope ? formatVars(labelOf(t, 'team.needScope'), { role: labelOf(t, `team.${missingScope}`) })
+                : checkedTeam.integrators && !fusionPreview.phases.length ? labelOf(t, 'team.needTwo')
                   : !settings.autoBatch && checkedOverflow ? labelOf(t, 'team.needBatch') : ''
           const teamFix = !checkedTeam ? null : checkedUsed > settings.projectLimit && checkedUsed <= 128
             ? { label: formatVars(labelOf(t, 'team.fixLimit'), { used: checkedUsed }), patch: { projectLimit: checkedUsed } }
@@ -1326,7 +1628,7 @@ window.__ModuleLoader__.load({
             const norm = normalizeTeam(team)
             const subs = Object.values(norm).reduce((a, b) => a + b, 0)
             return formatVars(labelOf(t, 'team.counts'), {
-              used: 1 + subs,
+              used: 1 + subs + localFusionPreview(norm,mgmt).extraSeats,
               p: norm.planners + norm.researchers,
               d: norm.designers,
               i: norm.integrators,
@@ -1436,6 +1738,54 @@ window.__ModuleLoader__.load({
             settingsDirtyRef.current = true
             setSettingsDirty(true)
             setSettingsDraft(prev => Object.assign({}, normalizeSettings(prev || (data && data.settings)), partial))
+          }
+          function patchManagement(partial) {
+            const current = settingsDraft?.management || normalizeSettings(data && data.settings).management
+            patchSettings({ management: normalizeManagement(Object.assign({}, current, partial)) })
+          }
+          function toggleGroup(key) {
+            setOpenGroups(prev => Object.assign({}, prev, { [key]: !prev[key] }))
+          }
+          function toggleStage(id) {
+            setOpenStages(prev => Object.assign({}, prev, { [id]: !prev[id] }))
+          }
+          function toggleCountLock(key) {
+            const mg = settings.management
+            const locked = mg.countLocks.includes(key)
+            const countLocks = locked ? mg.countLocks.filter(entry => entry !== key) : mg.countLocks.concat(key)
+            const nextTeam = locked ? settings.customTeam
+              : Object.assign({}, normalizeTeam(Object.keys(settings.customTeam).length ? settings.customTeam : assigned))
+            patchSettings({
+              customTeam: nextTeam,
+              management: normalizeManagement(Object.assign({}, mg, { countLocks })),
+            })
+          }
+          function toggleModelLock(key) {
+            const mg = settings.management
+            const locked = mg.modelLocks.includes(key)
+            const modelLocks = locked ? mg.modelLocks.filter(entry => entry !== key) : mg.modelLocks.concat(key)
+            patchManagement({ modelLocks })
+          }
+          function applySuggestedTeam(size, example = false) {
+            const suggested = RECOMMENDED_TEAMS[size]
+            if (!suggested) return
+            const base = Object.assign({}, normalizeTeam(assigned), normalizeTeam(suggested))
+            settings.management.countLocks.forEach(key => { base[key] = assigned[key] || 0 })
+            patchSettings({
+              customTeam: base,
+              ...(example ? {maxAgents:8,projectLimit:Math.max(30,settings.projectLimit),autoBatch:true} : {}),
+            })
+          }
+          function toggleFusionScope(key) {
+            const scopes = settings.management.fusionScopes
+            const next = scopes.includes(key) ? scopes.filter(entry => entry !== key) : scopes.concat(key)
+            patchManagement({ fusionScopes: next })
+          }
+          function setCollaboration(key, value) {
+            const next = Object.assign({}, settings.management.collaboration)
+            if (COLLAB_MODES.includes(value)) next[key] = value
+            else delete next[key]
+            patchManagement({ collaboration: next })
           }
 
           const execute = useCallback(async (name, fn, options) => {
@@ -2130,6 +2480,7 @@ window.__ModuleLoader__.load({
                       }, labelOf(t, `mode.${mode}`))),
                     ),
                     help(`help.${settings.mode}`, true),
+                    help('settings.teamBoardHint'),
                   ),
                   h('section', { className: 'mcb-formCard' },
                     h('h3', null, labelOf(t, 'settings.budgetTitle')),
@@ -2161,6 +2512,50 @@ window.__ModuleLoader__.load({
                       }),
                     ),
                     custom ? help('settings.budgetNote', true) : help('help.numbers'),
+                  ),
+                ),
+                custom && h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'mgmt.title'),
+                    h(HelpTip, { text: labelOf(t, 'mgmt.hint'), label: labelOf(t, 'mgmt.title') })),
+                  h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'mgmt.hint')),
+                  h('div', { className: 'mcb-choiceGrid' },
+                    ...MANAGE_MODES.map(mode => h('button', {
+                      key: mode, type: 'button', className: 'mcb-choice',
+                      'data-active': mgmt.mode === mode || undefined,
+                      'aria-pressed': mgmt.mode === mode,
+                      onClick: () => patchManagement({ mode }),
+                    }, labelOf(t, `mgmt.mode.${mode}`))),
+                  ),
+                  help(`mgmt.help.${mgmt.mode}`),
+                  h('div', { className: 'mcb-collapseBody', style: { marginTop: 10 } },
+                    h('div', { className: 'mcb-collapseHead' },
+                      h(CollapseButton, {
+                        open: openGroups.manageMore,
+                        label: labelOf(t, 'mgmt.more'),
+                        toggle: () => toggleGroup('manageMore'),
+                        children: [
+                          labelOf(t, 'mgmt.more'),
+                          mgmt.mode !== 'manual' && ' · ' + labelOf(t, mgmt.autoModels ? 'mgmt.routeOn' : 'mgmt.routeOff'),
+                          ' · ',
+                          formatVars(labelOf(t, 'mgmt.locks'), {
+                            counts: mgmt.countLocks.length,
+                            models: mgmt.modelLocks.length,
+                          }),
+                        ],
+                      })),
+                    openGroups.manageMore && h('div', null,
+                      ...[
+                        ['autoModels', 'mgmt.autoModels', 'mgmt.help.autoModels'],
+                        ['dynamic', 'mgmt.dynamic', 'mgmt.help.dynamic'],
+                        ['addRoles', 'mgmt.addRoles', 'mgmt.help.addRoles'],
+                        ['askBudget', 'mgmt.askBudget', 'mgmt.help.askBudget'],
+                        ['showPlan', 'mgmt.showPlan', 'mgmt.help.showPlan'],
+                      ].map(([key, title, tip]) => h(ToggleRow, {
+                        key, label: labelOf(t, title), tip: labelOf(t, tip),
+                        checked: mgmt[key], onToggle: () => patchManagement({ [key]: !mgmt[key] }),
+                        disabled: key === 'showPlan' && mgmt.mode === 'assisted',
+                      })),
+                    ),
                   ),
                 ),
                 h('section', { className: 'mcb-formCard' },
@@ -2209,20 +2604,24 @@ window.__ModuleLoader__.load({
                       h('button', {
                         type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'primary',
                         title: labelOf(t, 'team.example30Hint'),
-                        onClick: () => patchSettings({
-                          customTeam: Object.assign({}, EXAMPLE_30_TEAM),
-                          maxAgents: 8,
-                          projectLimit: Math.max(30, settings.projectLimit),
-                          autoBatch: true,
-                        }),
+                        onClick: () => applySuggestedTeam('large',true),
                       }, icon('plus', 12), labelOf(t, 'team.example30')),
                       h('button', {
-                        type: 'button', className: 'mcb-btn mcb-sm', disabled: automatic,
+                        type: 'button', className: 'mcb-btn mcb-sm', disabled: automatic || !!mgmt.countLocks.length,
                         onClick: () => patchSettings({ customTeam: {} }),
                       }, labelOf(t, 'team.reset')),
                     ),
                   ),
                   help('team.example30Hint'),
+                  h('div', { className: 'mcb-suggestRow' },
+                    h('span', { className: 'mcb-label', style: { margin: 0 } }, labelOf(t, 'mgmt.suggestTitle')),
+                    ...[['small', 'mgmt.small'], ['normal', 'mgmt.normal'], ['large', 'mgmt.large']].map(([size, title]) =>
+                      h('button', {
+                        key: size, type: 'button', className: 'mcb-btn mcb-sm',
+                        onClick: () => applySuggestedTeam(size),
+                      }, labelOf(t, title))),
+                  ),
+                  help('team.recommendNote'),
                   h('div', { className: 'mcb-leadRow' },
                     h('span', { className: 'mcb-roleName' },
                       h('strong', null, labelOf(t, 'team.lead')),
@@ -2235,6 +2634,15 @@ window.__ModuleLoader__.load({
                     })),
                   h('strong', { style: { fontSize: 13 }, 'aria-live': 'polite' },
                     formatVars(labelOf(t, 'team.count'), { used, limit: settings.projectLimit })),
+                  used > 1 && help('team.depth'),
+                  (mgmt.countLocks.length || mgmt.modelLocks.length) && h('div', { className: 'mcb-lockBadges' },
+                    mgmt.countLocks.map(key => h('span', { key: 'c-' + key, className: 'mcb-chip' },
+                      icon('lock', 11), labelOf(t, `team.${key}`), ' ', assigned[key])),
+                    mgmt.modelLocks.map(key => h('span', { key: 'm-' + key, className: 'mcb-chip' },
+                      icon('gear', 11), labelOf(t, `team.${key}`), ' ',
+                      labelOf(t, settings.roleModels[key] ? 'mgmt.modelLockedCustom' : 'mgmt.modelLockedFollow'))),
+                  ),
+                  help('team.zeroHint'),
                   teamError && h(React.Fragment, null,
                     h('p', { role: 'alert', className: 'mcb-assignmentError' }, teamError),
                     h('div', { className: 'mcb-fixRow' },
@@ -2244,20 +2652,27 @@ window.__ModuleLoader__.load({
                       }, teamFix.label),
                       used > 1 && h('button', {
                         type: 'button', className: 'mcb-btn mcb-sm',
-                        onClick: () => patchSettings({ customTeam: normalizeTeam({}) }),
+                        disabled: !!mgmt.countLocks.length, onClick: () => patchSettings({ customTeam: normalizeTeam({}) }),
                       }, labelOf(t, 'team.fixZero'))),
                   ),
                   !teamError && !settings.research && assigned.researchers > 0
                     && help('team.researchOffNote', true),
-                  ...STAGES.map(stage => h('div', { key: stage.id, className: 'mcb-stageBlock' },
+                  ...STAGES.map(stage => h('div', {
+                    key: stage.id, className: 'mcb-stageBlock', 'data-open': !!openStages[stage.id],
+                  },
                     h('div', { className: 'mcb-stageHead' },
-                      h('div', null,
+                      h('div', { className: 'mcb-row', style: { gap: 2 } },
+                        h(CollapseButton, {
+                          open: !!openStages[stage.id],
+                          label: labelOf(t, `team.stage.${stage.id}`),
+                          toggle: () => toggleStage(stage.id),
+                        }),
                         h('span', { className: 'mcb-stageName' }, labelOf(t, `team.stage.${stage.id}`)),
                         h('span', { className: 'mcb-hint', style: { marginLeft: 8 } }, labelOf(t, `team.stageHint.${stage.id}`))),
                       h('span', { className: 'mcb-chip' },
                         formatVars(labelOf(t, 'team.stageCount'), { count: sizes[stage.id] })),
                     ),
-                    h('div', { className: 'mcb-stageRoles' },
+                    openStages[stage.id] && h('div', { className: 'mcb-stageRoles' },
                       ...stage.roles.map(key => {
                         const model = settings.roleModels[key] || {}
                         const modelValue = roleModelKey(model)
@@ -2265,6 +2680,8 @@ window.__ModuleLoader__.load({
                         const canChoose = !!(modelsInfo && modelsInfo.available && availableModels.length)
                         const isOpen = openModel === key
                         const selectedValue = availableModels.some(item => roleModelKey(item) === modelValue) ? modelValue : ''
+                        const countLocked = mgmt.countLocks.includes(key)
+                        const modelLocked = mgmt.modelLocks.includes(key)
                         return h(React.Fragment, { key },
                           h('div', { className: 'mcb-roleRow' },
                             h('span', { className: 'mcb-roleName' },
@@ -2272,15 +2689,35 @@ window.__ModuleLoader__.load({
                               h(HelpTip, { text: labelOf(t, `job.${key}`), label: labelOf(t, `team.${key}`) })),
                             h('div', { className: 'mcb-roleTools' },
                               h('button', {
+                                type: 'button', className: 'mcb-lockBtn',
+                                'data-active': countLocked || undefined,
+                                'aria-pressed': countLocked,
+                                'aria-label': labelOf(t, countLocked ? 'mgmt.countUnlock' : 'mgmt.countLock')
+                                  + ' · ' + labelOf(t, `team.${key}`),
+                                title: labelOf(t, countLocked ? 'mgmt.countLockHint' : 'mgmt.countUnlockHint'),
+                                onClick: () => toggleCountLock(key),
+                              }, icon(countLocked ? 'lock' : 'unlock', 12)),
+                              h('button', {
                                 type: 'button', className: 'mcb-btn mcb-sm mcb-modelBtn',
                                 'data-active': isOpen || modelValue ? true : undefined,
                                 'aria-expanded': isOpen,
                                 'aria-label': `${labelOf(t, 'settings.modelToggle')} · ${labelOf(t, `team.${key}`)}`,
-                                title: selectedValue ? labelOf(t, 'settings.modelCustom') : labelOf(t, 'settings.modelFollow'),
+                                title: modelLocked
+                                  ? labelOf(t, modelValue ? 'mgmt.modelLockedCustom' : 'mgmt.modelLockedFollow')
+                                  : (selectedValue ? labelOf(t, 'settings.modelCustom') : labelOf(t, 'settings.modelFollow')),
                                 onClick: () => setOpenModel(prev => prev === key ? '' : key),
                               }, icon('gear', 11), labelOf(t, 'settings.modelToggle')),
+                              h('button', {
+                                type: 'button', className: 'mcb-lockBtn',
+                                'data-active': modelLocked || undefined,
+                                'aria-pressed': modelLocked,
+                                'aria-label': labelOf(t, modelLocked ? 'mgmt.modelUnlock' : 'mgmt.modelLock')
+                                  + ' · ' + labelOf(t, `team.${key}`),
+                                title: labelOf(t, modelLocked ? 'mgmt.modelLockHint' : 'mgmt.modelUnlockHint'),
+                                onClick: () => toggleModelLock(key),
+                              }, icon(modelLocked ? 'lock' : 'unlock', 12)),
                               h('input', {
-                                id: `mcb-role-${key}`, className: 'mcb-input mcb-roleNum', type: 'number',
+                                id: `mcb-role-${key}`, className: 'mcb-input mcb-roleNum', type: 'number', disabled: countLocked,
                                 min: 0, max: Math.max(0, settings.projectLimit - 1), value: assigned[key],
                                 'aria-label': labelOf(t, `team.${key}`),
                                 onChange: e => patchSettings({
@@ -2294,9 +2731,10 @@ window.__ModuleLoader__.load({
                           isOpen && h('div', { className: 'mcb-modelEditor' },
                             h('div', { className: 'mcb-row', style: { justifyContent: 'space-between' } },
                               h('strong', { style: { fontSize: 12 } },
-                                labelOf(t, 'settings.models'), ' · ', labelOf(t, `team.${key}`)),
+                                labelOf(t, 'settings.models'), ' · ', labelOf(t, `team.${key}`),
+                                modelLocked ? ' · ' + labelOf(t, modelValue ? 'mgmt.modelLockedCustom' : 'mgmt.modelLockedFollow') : ''),
                               h('button', {
-                                type: 'button', className: 'mcb-btn mcb-sm', disabled: !modelValue,
+                                type: 'button', className: 'mcb-btn mcb-sm', disabled: !modelValue || modelLocked,
                                 onClick: () => patchRoleModel(key, null),
                               }, labelOf(t, 'settings.modelClear')),
                             ),
@@ -2305,7 +2743,7 @@ window.__ModuleLoader__.load({
                             canChoose ? h('div', null,
                               h('label', { className: 'mcb-label', htmlFor: `mcb-modelpick-${key}` }, labelOf(t, 'settings.models')),
                               h('select', {
-                                id: `mcb-modelpick-${key}`, className: 'mcb-select', value: selectedValue,
+                                id: `mcb-modelpick-${key}`, className: 'mcb-select', value: selectedValue, disabled: modelLocked,
                                 onChange: e => {
                                   const item = availableModels.find(entry => roleModelKey(entry) === e.target.value)
                                   patchRoleModel(key, item || null)
@@ -2333,10 +2771,103 @@ window.__ModuleLoader__.load({
                     ),
                   )),
                 ),
+                custom && h('section', { className: 'mcb-formCard' },
+                  h('h3', null, labelOf(t, 'fusion.title'),
+                    h(HelpTip, { text: labelOf(t, 'fusion.hint'), label: labelOf(t, 'fusion.title') })),
+                  h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'fusion.hint')),
+                  h('div', { className: 'mcb-choiceGrid' },
+                    ...FUSION_MODES.map(mode => h('button', {
+                      key: mode, type: 'button', className: 'mcb-choice',
+                      'data-active': mgmt.fusionMode === mode || undefined,
+                      'aria-pressed': mgmt.fusionMode === mode,
+                      onClick: () => patchManagement({ fusionMode: mode }),
+                    }, labelOf(t, `fusion.mode.${mode}`))),
+                  ),
+                  help(`fusion.help.${mgmt.fusionMode}`),
+                  h('div', { className: 'mcb-collapseBody', style: { marginTop: 10 } },
+                    h('div', { className: 'mcb-collapseHead' },
+                      h(CollapseButton, {
+                        open: openGroups.fusionScopes,
+                        label: labelOf(t, 'fusion.scopesTitle'),
+                        toggle: () => toggleGroup('fusionScopes'),
+                        children: [
+                          labelOf(t, 'fusion.scopesTitle'),
+                          ' · ',
+                          mgmt.fusionScopes.length,
+                          '/',
+                          FUSION_SCOPES.length,
+                        ],
+                      })),
+                    openGroups.fusionScopes && h('div', { className: 'mcb-stack', style: { gap: 8 } },
+                      help('fusion.scopeHelp'),
+                      h('button',{type:'button',className:'mcb-btn mcb-sm',disabled:mgmt.fusionScopes.length===9,
+                        onClick:()=>patchManagement({fusionScopes:FUSION_SCOPES.slice()})},labelOf(t,'fusion.all')),
+                      h('div', { className: 'mcb-scopeGrid' },
+                        ...FUSION_SCOPES.map(key => h('button', {
+                          key, type: 'button', className: 'mcb-scopeBtn',
+                          'data-active': mgmt.fusionScopes.includes(key) || undefined,
+                          'aria-pressed': mgmt.fusionScopes.includes(key),
+                          onClick: () => toggleFusionScope(key),
+                        }, labelOf(t, `fusion.scope.${key}`), icon(mgmt.fusionScopes.includes(key) ? 'check' : 'plus', 12))),
+                      ),
+                      ...[
+                        ['reusePanel', 'fusion.reusePanel', 'fusion.help.reusePanel'],
+                        ['keepDecisions', 'fusion.keepDecisions', 'fusion.help.keepDecisions'],
+                        ['askConflict', 'fusion.askConflict', 'fusion.help.askConflict'],
+                      ].map(([key, title, tip]) => h(ToggleRow, {
+                        key, label: labelOf(t, title), tip: labelOf(t, tip),
+                        checked: mgmt[key], onToggle: () => patchManagement({ [key]: !mgmt[key] }),
+                      })),
+                    ),
+                  ),
+                  h('div', { className: 'mcb-collapseBody', style: { marginTop: 8 } },
+                    h('div', { className: 'mcb-collapseHead' },
+                      h(CollapseButton, {
+                        open: openGroups.fusionCollab,
+                        label: labelOf(t, 'fusion.collabTitle'),
+                        toggle: () => toggleGroup('fusionCollab'),
+                        children: [
+                          labelOf(t, 'fusion.collabTitle'),
+                          ' · ',
+                          Object.keys(mgmt.collaboration).length,
+                          '/',
+                          COLLAB_KEYS.length,
+                        ],
+                      })),
+                    openGroups.fusionCollab && h('div', { className: 'mcb-stack', style: { gap: 6 } },
+                      help('fusion.collabHint'),
+                      help('fusion.help.split'),
+                      help('fusion.help.compete'),
+                      help('fusion.help.hybrid'),
+                      h('div', { className: 'mcb-collabGrid' },
+                        ...COLLAB_KEYS.map(key => {
+                          const effective = mgmt.collaboration[key] || DEFAULT_COLLAB[key]
+                          return h('div', { key, className: 'mcb-collabRow' },
+                            h('span', null, labelOf(t, `fusion.scope.${key}`),
+                              h(HelpTip, { text: labelOf(t, `fusion.help.${effective}`), label: labelOf(t, `fusion.scope.${key}`) })),
+                            h('select', {
+                              className: 'mcb-select',
+                              'aria-label': labelOf(t, `fusion.scope.${key}`),
+                              value: mgmt.collaboration[key] || '',
+                              onChange: e => setCollaboration(key, e.target.value),
+                            },
+                              h('option', { value: '' }, formatVars(labelOf(t, 'fusion.collabDefault'), {
+                                name: labelOf(t, `fusion.collab.${effective}`),
+                              })),
+                              ...COLLAB_MODES.map(mode => h('option', { key: mode, value: mode },
+                                labelOf(t, `fusion.collab.${mode}`))),
+                            ),
+                          )
+                        }),
+                      ),
+                    ),
+                  ),
+                ),
                 h('section', { className: 'mcb-formCard' },
                   h('h3', null, labelOf(t, 'estimate.title')),
+                  custom && mgmt.mode!=='manual' && help('mgmt.previewNote',true),
                   h('div', { 'aria-live': 'polite' },
-                    teamError ? help('team.adjust') :
+                    teamError ? h('p', { className: 'mcb-assignmentError' }, teamError) :
                       estimateError ? h('div', null,
                         h('p', { role: 'alert', className: 'mcb-assignmentError' },
                           formatVars(labelOf(t, 'estimate.error'), { message: estimateError })),
@@ -2351,17 +2882,19 @@ window.__ModuleLoader__.load({
                           }, labelOf(t, 'team.fixBatch')))) :
                         estimate ? estimate.map(row => {
                           const isCustom = row.mode === 'custom'
+                          const preview = localFusionPreview(normalizeTeam(row.team || assigned), mgmt)
+                          const extraSeats = typeof row.extraSeats === 'number' ? row.extraSeats : preview.extraSeats
                           return h('div', { key: row.mode, className: 'mcb-estimateBlock' },
                             h('div', { className: 'mcb-estimate' },
                               h('strong', null, labelOf(t, `mode.${row.mode}`)),
                               h('span', null,
-                                row.overBudget ? labelOf(t, 'team.adjust') : [
+                                row.policyError || (row.overBudget ? labelOf(t, 'team.adjust') : [
                                   formatVars(labelOf(t, 'help.team'), { people: row.headcount, drafts: row.variants }),
                                   isCustom ? null : [
                                     row.fuse_role && labelOf(t, 'help.fusion'),
                                     labelOf(t, row.independent_review ? 'help.reviewOn' : 'help.reviewOff'),
                                   ].filter(Boolean).join(' · '),
-                                ].filter(Boolean).join(' · ')),
+                                ].filter(Boolean).join(' · '))),
                             ),
                             isCustom && h('div', { className: 'mcb-estimateDetails' },
                               h('div', null, teamText(row.team || assigned)),
@@ -2370,7 +2903,12 @@ window.__ModuleLoader__.load({
                               row.stageBatches && h('div', null,
                                 formatVars(labelOf(t, 'estimate.stageBatches'), row.stageBatches)),
                               typeof row.peak === 'number' && h('div', null,
-                                formatVars(labelOf(t, 'estimate.peak'), { count: row.peak })),
+                                formatVars(labelOf(t, isCustom ? 'estimate.peakV14' : 'estimate.peak'), { count: row.peak })),
+                              isCustom && h('div', null,
+                                formatVars(labelOf(t, 'estimate.extraSeats'), { count: extraSeats }),
+                                typeof row.extraSeats !== 'number' ? ' · ' + labelOf(t, 'estimate.localExtra') : ''),
+                              isCustom && typeof row.fusionCalls === 'number' && h('div', null,
+                                formatVars(labelOf(t, 'estimate.extraCalls'), { count: row.fusionCalls })),
                               typeof row.tokenEstimate === 'number' && h('div', null,
                                 formatVars(labelOf(t, 'estimate.tokens'), { count: formatNumber(row.tokenEstimate) })
                                 + (row.cost && COST_KEYS[row.cost]

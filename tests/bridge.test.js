@@ -59,8 +59,19 @@ test('routes are allowlisted and token usage is counted once per session', async
   const settings={roleModels:{designers:{provider:'other',model:'hidden'}}}
   assert.equal((await call('studio',{action:'settings',payload:{settings}},undefined,owner)).ok,false)
   const status = async () => JSON.parse(await tool.execute({action:'runtime'},{agent}))
-  assert.deepEqual(await status(),{available:true,running:1,limit:8,usage:40})
+  assert.deepEqual(await status(),{available:true,runningChildren:1,childLimit:8,running:2,limit:9,usage:40})
   assert.equal(disposed,2)
   delete services.sessionQuery
   assert.equal((await status()).usage,null)
+  assert.deepEqual(JSON.parse(await tool.execute({action:'models'},{agent})),res.value)
+  services.subagents.getProvider=()=>({})
+  services.subagents.resolveMaxDepth=()=>0
+  assert.equal((await status()).delegation, false)
+  services.subagents.resolveMaxDepth=()=>1
+  assert.equal((await status()).delegation, true) // no agentTeams service required
+  services.subagents.capacityOf=()=>({running:0,limit:1})
+  assert.deepEqual(await status(),{available:true,runningChildren:0,childLimit:1,
+    running:1,limit:2,usage:null,delegation:true})
+  services.subagents.capacityOf=()=>({running:0,limit:0})
+  assert.equal((await status()).delegation,false)
 })

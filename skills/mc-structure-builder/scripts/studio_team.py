@@ -28,6 +28,7 @@ if str(SCRIPTS) not in sys.path:
 
 from studio_budget import (ROLE_KEYS as JOB_KEYS, STAGES as BUDGET_STAGES,
                            automatic_team, normalize_team, validate_allocation, summary)
+from studio_policy import normalize_management, management_summary
 
 SCHEMA_PLAN = "mc-studio/plan/1"
 SCHEMA_PROPOSAL = "mc-studio/proposal/1"
@@ -42,7 +43,7 @@ MAX_BLOCKS = 200_000       # 单份设计数据 JSON 坐标上限
 MAX_FUSED_BLOCKS = 300_000
 NATIVE_TOOLS = ["subagent", "send_message", "list_agents"]
 EXTENDED_STAGES = ("prepare", "design", "integrate", "build", "review")
-EXT_SETTING_KEYS = ("projectLimit", "autoBatch", "tokenBudget", "roleModels")
+EXT_SETTING_KEYS = ("projectLimit", "autoBatch", "tokenBudget", "roleModels", "management")
 
 # headcount 均含主管；人数 = 主管 + 设计/短任务 + 融合角色 + 独立评审角色
 MODES: dict[str, dict[str, Any]] = {
@@ -243,12 +244,18 @@ def _extended_settings(ui: dict, overrides: dict, *, reuse: str, selection: str)
     role_models = _validate_role_models(source.get('roleModels', {}))
     budget_cfg = {'maxAgents': cap, 'projectLimit': project_limit,
                   'autoBatch': auto_batch, 'tokenBudget': token_budget}
+    if 'management' in source:
+        budget_cfg['management']=normalize_management(source['management'])
     raw_team = overrides.get('customTeam', ui.get('customTeam', {}))
     auto_cfg = dict(budget_cfg, variants=source.get('variants', 3),
                     independentReview=source.get('independentReview', True))
     team = automatic_team(auto_cfg) if raw_team == {} else normalize_team(raw_team)
     total = validate_allocation(team, budget_cfg)
-    stats = summary(team, budget_cfg)
+    stats = management_summary(team, budget_cfg) if 'management' in source else summary(team,budget_cfg)
+    policy_fields = {}
+    if 'management' in source:
+        policy_fields = dict(management=budget_cfg['management'],
+                             **{key:stats[key] for key in ('extraSeats','fusionPhases','fusionCalls')})
     base = dict(MODES['master'])
     for key in base:
         if key in ui:
@@ -273,6 +280,7 @@ def _extended_settings(ui: dict, overrides: dict, *, reuse: str, selection: str)
         batchCount=stats['batchCount'], peak=stats['peak'],
         tokenEstimate=stats['tokenEstimate'], cost=stats['cost'],
         budgetExceeded=stats['budgetExceeded'],
+        **policy_fields,
         variants=max(1, team['designers']),
         retries=_int(base['retries'], 'retries', 0, 3),
         research=research, extract=bool(base['extract']),
@@ -708,6 +716,8 @@ def dispatch_calls(plan: dict, *, stage: str = "design",
     """按阶段生成 DSH 原生工具调用参数（不执行）。"""
     if plan.get('extended'):
         if stage in EXTENDED_STAGES:
+            if stage=='integrate' and 'design' not in plan['settings'].get('fusionPhases',['design']):
+                return []
             members = plan.get('builders', []) if stage == 'build' else _members(
                 plan, 'integrator' if stage == 'integrate' else 'reviewer')
             if stage == 'prepare':
@@ -1041,9 +1051,8 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
     cap = cfg.get("maxAgents", MAX_HEADCOUNT)
     if cfg.get('extended'):
         try:
-            validated = validate_allocation(cfg['team'], {'maxAgents': cap,
-                'projectLimit': cfg['projectLimit'], 'autoBatch': cfg['autoBatch'],
-                'tokenBudget': cfg['tokenBudget']})
+            validated = validate_allocation(cfg['team'], cfg)
+            if 'management' in cfg: management_summary(cfg['team'],cfg)
             alloc_ok = validated == headcount == cfg['headcount']
             alloc_detail = f"总人数={headcount} <= {cfg['projectLimit']}，同时工作上限={cap}"
         except Exception as exc:  # noqa: BLE001
@@ -1089,7 +1098,11 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
             except ValueError:
                 iso_ok = False
     if cfg.get('extended'):
-        build_errors = validate_build_outputs(out, plan)
+        candidates=builders
+        if 'management' in cfg and any((out/m['owned_files'][0]).is_file() for m in builders):
+            from studio_fusion import selected_builders
+            candidates=selected_builders(out,plan)
+        build_errors = validate_build_outputs(out, dict(plan,builders=candidates))
         add('build_incremental', not build_errors,
             '施工文件均为非空气增量且无不同状态覆盖' if not build_errors else '; '.join(build_errors[:3]))
     add("file_isolation", iso_ok and len(set(owned)) == len(owned)
@@ -1201,6 +1214,7 @@ def _opinions(out, plan, role, schema):
 
 
 def _consensus(out, plan, overridden):
+    if 'design' not in plan['settings'].get('fusionPhases',['design']):return None,{}
     votes = {}
     choices = {}
     valid = {r['role'] for r in plan['roles'] if r['kind']=='draft'}
@@ -1223,6 +1237,8 @@ def _consensus(out, plan, overridden):
     if not votes: return None, votes
     winner = max(choices,key=choices.get)
     if choices[winner]*2 <= len(votes) and not overridden:
+        if not plan['settings'].get('management',{}).get('askConflict',True):
+            raise ValueError('融合意见未过半，主管对照原需求裁决并记录依据后用 --select 或 --parts：'+str(votes))
         raise ValueError('融合意见未过半，请展示分歧并由用户指定 --select 或 --parts：'+str(votes))
     return json.loads(winner), votes
 
@@ -1366,6 +1382,16 @@ def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = 
                        and assembled.get('fusion_sha256')==_sha256(out/'融合方案.json')
                        and all((out/m['owned_files'][0]).is_file() for m in plan['builders'])
                        and assembled.get('build_sha256')==_digest(out,plan['builders']))
+    if plan.get('extended') and 'management' in cfg:
+        from studio_run import _digest
+        progress=out/'派发进度.json'
+        completed=_load(progress).get('checkedPhases',{}) if progress.is_file() else {}
+        for phase in cfg['fusionPhases']:
+            if phase=='design':continue
+            members=[m for group in ('roles','integrators','builders','reviewers')
+                     for m in plan[group] if m['stage']==phase]
+            if not all((out/m['owned_files'][0]).is_file() for m in members) or completed.get(phase)!=_digest(out,members):
+                gate_ok=False
     sheet = out / '方案对比.png'
     sheet_ok = sheet.is_file() and _sha256(sheet) == comp.get('sheet_sha256')
     needs_independent = bool(cfg.get("independent_review"))
@@ -1652,6 +1678,8 @@ def main(argv: list[str] | None = None) -> int:
             if 'projectLimit' in settings:
                 overrides.setdefault('projectLimit', settings['projectLimit'])
         settings = settings or {}
+        if not args.solo and (explicit_mode or settings.get('mode'))=='custom' and settings.get('management',{}).get('mode') in ('auto','assisted'):
+            raise ValueError('主管组队或辅助模式需先运行 studio_manager.py propose，不能跳过组队确认')
         size = tuple(int(v.strip()) for v in args.size.replace("x", ",").split(","))
         plan = make_plan(args.brief, out, mode=args.mode or 'ask', reuse=args.reuse or settings.get('reuse','mixed'),
                          selection=args.selection or settings.get('selection','auto'), solo=args.solo, settings=settings,

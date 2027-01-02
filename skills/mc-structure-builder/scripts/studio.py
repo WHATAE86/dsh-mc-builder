@@ -18,6 +18,7 @@ import tempfile
 import uuid
 
 from mcgen import catalog, components, repository
+from studio_policy import normalize_management, management_summary
 from studio_budget import (LEGACY as LEGACY_ROLES, MAX_PROJECT as TEAM_MAX,
                            ROLE_KEYS as TEAM_ROLES, normalize_team, summary,
                            validate_allocation)
@@ -27,14 +28,14 @@ URL = 'https://github.com/WHATAE86/mc-building-library.git'
 DEFAULT = dict(mode='ask', reuse='mixed', selection='auto', maxAgents=6, variants=3, retries=1,
                research=True, extract=True, independentReview=True, split=True, memory=True,
                github=URL, selected=[], customTeam={})
-V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={})
+V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={},management={})
 V13_KEYS = frozenset(V13_DEFAULT)
 OPTIONS = {'mode':('ask','energy','standard','premium','master','custom'),
            'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
 LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3),
           'projectLimit':(1,TEAM_MAX),'tokenBudget':(0,100_000_000)}
 PRESET_FIELDS = ('mode','maxAgents','projectLimit','autoBatch','tokenBudget','roleModels',
-                 'customTeam','variants','independentReview','retries','research')
+                 'customTeam','variants','independentReview','retries','research','management')
 _MODEL_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/@+-]{0,127}$')
 _MODEL_FORBIDDEN = re.compile(r'(?i)(secret|password|api[_-]?key|bearer|sk-|://|\.\.|[\s;|&$<>`\'"\\\x00-\x1f])')
 
@@ -45,7 +46,7 @@ def home():
 
 def _defaults():
     """Fresh default values for settings fields introduced in v1.3."""
-    return dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={})
+    return dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={},management=normalize_management())
 
 
 def _view(settings):
@@ -104,10 +105,17 @@ def _settings(raw, *, extended=None, strict_team=True):
             if key in LIMITS and not LIMITS[key][0] <= settings[key] <= LIMITS[key][1]:
                 raise ValueError('设置超限：'+key)
         settings['roleModels'] = _validate_role_models(settings['roleModels'])
+        settings['management'] = normalize_management(settings['management'])
+        if 'fusionPhases' in settings['management']:
+            raise ValueError('主管决定的阶段只保存在当前项目')
         if settings['customTeam']:
             settings['customTeam'] = normalize_team(settings['customTeam'])
             if strict_team and settings['mode']=='custom':
-                validate_allocation(settings['customTeam'], settings)
+                if settings['management']['mode']=='manual':
+                    management_summary(settings['customTeam'],settings)
+                else:
+                    locked=sum(settings['customTeam'][j] for j in settings['management']['countLocks'])
+                    if locked+1>settings['projectLimit']:raise ValueError('已锁定人数超过项目上限')
     elif settings['customTeam']:
         from studio_team import validate_team
         validate_team(settings['customTeam'], settings['maxAgents'] if settings['mode']=='custom' else 8)
@@ -314,7 +322,7 @@ class Studio:
         hits = [(k,i) for k,i in all_items if match(k,i)]
         start,limit=max(0,int(p.get('offset',0))),max(1,min(int(p.get('limit',24)),48))
         return dict(settings=_view(self.settings),warnings=self.warnings, total=len(hits),
-                    presets=[dict(name=e['name'],settings=e['settings']) for e in self.data['presets']
+                    presets=[dict(name=e['name'],settings=_view(e['settings'])) for e in self.data['presets']
                              if isinstance(e,dict) and isinstance(e.get('name'),str) and isinstance(e.get('settings'),dict)],
                     trash=[dict(token=e['token'], id=e['id'], library=e['library'], name=e['name'],
                                 root=e['root'], status=e.get('status'), category=e.get('category'), deleted=e.get('deleted'),
@@ -532,9 +540,12 @@ class Studio:
                 continue
             team = normalize_team(settings['customTeam']) if extended and settings['customTeam'] else {}
             if mode=='custom' and team:
-                try:validate_allocation(team,settings)
-                except ValueError:
-                    if settings['mode']!='ask' and 1+sum(team.values())<=settings['projectLimit']:raise
+                try:management_summary(team,settings)
+                except ValueError as error:
+                    if 1+sum(team.values())<=settings['projectLimit']:
+                        if settings['mode']!='ask' and settings['management']['mode']=='manual':raise
+                        result.append(dict(mode='custom',policyError=str(error),team=team))
+                        continue
                     result.append(dict(mode='custom',overBudget=True,team=team))
                     continue
             cfg = settings_for_mode(explicit_mode=mode, settings=settings)
@@ -542,10 +553,11 @@ class Studio:
             if mode=='custom' and 1+sum(team.values())>settings['projectLimit']:
                 result.append(dict(mode='custom',overBudget=True,team=team))
                 continue
-            estimate = summary(team, settings if mode=='custom' else {**settings,'projectLimit':8,'autoBatch':True})
+            estimate = management_summary(team, settings) if mode=='custom' else summary(team,{**settings,'projectLimit':8,'autoBatch':True})
             row = {k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role')}
             if mode=='custom':
-                row['headcount'] = 1+sum(team.values())
+                row['headcount'] = 1+sum(team.values())+estimate['extraSeats']
+                row.update({k:estimate[k] for k in ('extraSeats','fusionPhases','fusionCalls')})
                 row['variants'] = max(1,team['designers'])
                 row['independent_review'] = any(team[k] for k in ('reviewers','structural','access','artistic'))
                 row['fuse_role'] = bool(team['integrators'])

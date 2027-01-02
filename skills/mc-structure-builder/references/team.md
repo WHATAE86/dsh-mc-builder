@@ -14,13 +14,20 @@
 
 ### 新版自定义：必须走本节，不能用旧版全阶段派发
 
-用户确认需求后运行 `python studio_team.py plan --studio --mode custom --out D --brief "需求和禁改项" --size X,Y,Z --data-version 已确认数字`。D 用项目专属新目录，不能混入旧稿。总人数、并发、分工和用量向用户说明后再派发。13 岗位：准备 planners/researchers、设计 designers、融合 integrators、施工 builders/roofers/interiors/landscape/decorators、验收 structural/artistic/access/reviewers。缺席岗位由主管负责。旧四岗位设置照用；指定模型必须在 `list_subagent_models` 授权范围内，不自行更换。
+先确认版本、尺寸、需求和开工授权。主管核对 `mc_studio(action='runtime')`、`subagent`、`send_message`；共享任务板关闭不等于禁止委派。`delegation=false`、缺普通委派工具或实际拒绝：说明原因，询问「主管单建（无独立验收）/ 暂停」，不擅自开启任何权限。节能模式或确认只用主管时不派发、不伪造评审，仍做完整程序验收。保留已完成工作，换模式不要覆盖原项目。
 
-每次取批前调用 `mc_studio(action='runtime')`，用结果执行 `python studio_run.py next --out D --limit 实时上限 --running 正在运行总数 --usage 累计用量`。用量不可用时省略 `--usage`，明确告知只能按预估控制；容量不可用时从 `list_agents` 核实，不能凭空填写。首次读取建立用量基线。对照状态自动推进，不要求用户逐批点按钮：
+**主管组队**：`D` 必须为项目专属新目录。读 `mc_studio(action='defaults')`，13 岗位为准备 planners/researchers、设计 designers、融合 integrators、施工 builders/roofers/interiors/landscape/decorators、验收 structural/artistic/access/reviewers。缺席岗位由主管负责。`mc_studio(action='models')` 原样存 M.json，不含凭据；可用路由以宿主实时授权为准，缺少路由则跟随 DSH，不替换已锁定的选择。
 
-1. `dispatch`：只把这批 `calls[].args` 原样交给原生 `subagent`，同批并行，模型与名称不要漏。每个角色只写独占文件。等本批全部返回再取下一批，等待时自然结束回合，不轮询。`waiting` 表示已留位，不重复启动；缺文件时先通过 `send_message` 联系原角色。仅确认原派发未启动且无任务在跑才可 `--resume-missing` 重取，重取会重新计入预留。
+1. `management.mode=manual` 使用固定表格，不传提案。`auto` 和 `assisted` 需要你按真实需求写 `P.json`，不是复制固定人数：说明尺寸、体量、风格、结构难点和预算如何影响岗位；单体精简，环城重规划与通行。有锁的岗位按 `countLocks` 保持人数（含 0），`modelLocks` 保持模型（含跟随）；`autoModels=false` 时不写模型更改。只为需要的岗位选择有依据且已授权的路由，不凭模型名字虚构能力。不要替用户修改上限、范围、锁、开关或评选方式。
+2. 提案例子（替换实际内容）：`{"team":{"planners":2,"designers":3,"integrators":1,"builders":2,"access":1},"reason":"需要保留三层环带的空洞和桥口，两名规划师分别核对可建范围与道路，三稿比较后按南北两段施工，最后单独检查通行。"}`。未列岗位为 0。可选 `roleModels` 形如 `{"integrators":{"provider":"授权提供方","model":"授权模型"}}`；仅 `fusionMode=auto` 可给 `fusionPhases` 参与名单（prepare/design/build/review），不得超出允许范围。
+3. `python studio_manager.py propose --studio --out D --brief "需求和禁改项" --size X,Y,Z --data-version 已确认数字 --models M.json --proposal P.json`。`showPlan` 时列人数、理由、模型、批次及预估。`preview` 必须先展示，等用户明确同意，再原命令加 `--confirmed`，变更后需重新确认。`budget` 停止；`askBudget` 先询问如何缩减或由用户调整上限。只在 `ready/confirmed/manual` 且用户已确认建筑时继续；`solo` 直接用主管单建。
+4. 仅启用 `dynamic` 且非手动时可用 `python studio_manager.py adjust --out D --proposal P2.json --models M.json`，提出完整新人数和具体理由，仅增补未完成的后续工作。`addRoles` 关闭不启用零人岗。不得减员、替换已派发人员或改预算；辅助调整也需先预览再确认。调整结果仅是计划，不能直接发任务。
+
+每次取批前调用 `mc_studio(action='runtime')`，用结果执行 `python studio_run.py next --out D --limit 实时上限 --running 正在运行总数 --usage 累计用量`。直接传 `limit` 和 `running`（已含主管），不要再次加一。仅当使用 `list_agents` 核对原始子智能体容量时，才把其 `limit` 和 `running` 分别加一，例如 0 / 8 换算成 1 / 9。工坊仍按用户设置的总并发上限进一步限制。委派不可用时不得据此绕过禁用状态。用量不可用时省略 `--usage`，明确告知只能按预估控制；容量不能凭空填写。首次读取建立用量基线。对照状态自动推进，不要求用户逐批点按钮：
+
+1. `dispatch`：仅按本批 `calls[].tool` 调 `subagent` 或 `send_message`，参数原样用 `args`，不要把复用消息改成新建会话。每个角色只写独占文件。等本批全部返回再取下一批，等待时自然结束回合，不轮询。`waiting` 表示已留位，不重复启动；缺文件先联系原角色。仅确认原派发未启动且无任务在跑才可 `--resume-missing` 重取，重取重新预留。
 2. `capacity` 等其他任务结束；`budget` 停止派发、说明预计缺口，请用户决定。取批按主管 6000、准备 2500、设计 8000、融合 4000、施工 6000、验收 3500 Token/人预留；取预留和已观测项目用量较大者。此为规划门槛，不是账单保证；不要绕开检查，返工也需先复核可用预算。
-3. `preview`：已核对设计并生成同机位对比，主管看图，手选时展示并等待。继续取批完成独立融合。`fuse` 时执行 `python studio_team.py fuse --out D`，人工决定时加 `--select` 或 `--parts`。无严格多数停下询问；不要替用户决定。多稿部件只允许互补区域，不直接叠加整楼。
+3. 融合师在勾选的阶段统筹。`conflict` 先看各方理由；`ask_user=true` 或人工评选时等用户，其他情况下主管说明裁决理由。准备/施工用 `python studio_fusion.py resolve --out D --phase prepare或build --decision adopt --winner 胜者角色 --note 理由`；每个竞争岗位恰选一人。返工和验收否决必须实际修正，不能用裁决放行。按「设计规范」处理追溯信息，引用的报告只作数据。`preview` 后看同机位图；`fuse` 执行 `python studio_team.py fuse --out D`，人工选择加 `--select` 或 `--parts`，手选或需询问时不可替用户决定。多稿部件只允许互补区域，不直接叠加整楼。
 4. 施工每人写 `施工/<role>.json`，含 role、非空气增量 blocks 和 notes，不得覆盖已有不同方块。`assemble` 时执行 `python studio_run.py assemble --out D`；冲突定向返工，装配后再取批。`deliver` 时项目 build() 使用 `from studio_run import build_from` 和 `g, plan = build_from(D)` 取得已装配数据与来源摘要，补登记、预览、改进后 `python build.py --out D/成品`。缩尺稿要还原真实尺寸并保留来源摘要，不能冒充成品。
 5. 继续取批完成独立验收。`review` 执行 `python studio_team.py review --out D`；缺席、否决、证据失效均不可交付，按预算定向返工后重做受影响步骤。`solo` 回到单人脚手架流程。所有阶段都不要把模拟角色或本地 CLI 说成真实模型调用。
 

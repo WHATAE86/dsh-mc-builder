@@ -10,6 +10,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'skills/mc-structure-b
 import studio_run as run
 import studio_team as t
 import studio_budget as b
+import studio_fusion as panel
+import studio_policy as policy
 import deliver
 import example_house
 
@@ -53,24 +55,55 @@ class ProjectBatches(unittest.TestCase):
         t._store(self.out/'任务清单.json',plan)
         with self.assertRaises(ValueError):run.next_batch(self.out,limit=8,running=1)
 
+    def test_board_independent_fallback_does_not_dispatch(self):
+        self.plan()
+        result=run.next_batch(self.out,limit=None,running=None,delegation=False)
+        self.assertEqual(result['choices'],['solo','pause'])
+        self.assertEqual(result['calls'],[])
+        self.assertFalse((self.out/'派发进度.json').exists())
+        self.plan(customTeam=b.normalize_team({}))
+        self.assertEqual(run.next_batch(self.out,limit=1,running=1,delegation=False)['status'],'solo')
+
     def test_complete_30_seat_job_with_real_build_and_review(self):
-        plan=self.plan()
+        self.exercise(False)
+
+    def test_same_three_integrators_used_in_four_stages(self):
+        self.exercise(True)
+
+    def exercise(self,shared):
+        plan=self.plan(**(dict(management=dict(fusionMode='always',fusionScopes=list(policy.SCOPES)),
+                     roleModels={'roofers':dict(provider='test',model='roof-model'),
+                                 'integrators':dict(provider='test',model='panel-model')}) if shared else {}))
         self.assertEqual(b.summary(TEAM,plan['settings'])['tokenEstimate'],159500)
         source,meta=example_house.scene()
         blocks=[[int(x),int(y),int(z),source.get(x,y,z)] for y,x,z in zip(*source.blocks.nonzero())]
         patch={r['role']:blocks.pop() for r in plan['builders']}
         waves=[];names=set();evidence={}
-        for iteration in range(15):
+        reused=[]
+        for iteration in range(22):
             result=run.next_batch(self.out,limit=8,running=1)
             status=result['status']
             if status=='dispatch':
                 stage=result['stage'];waves.append((stage,result['count']))
                 for call in result['calls']:
                     role=call['role'];args=call['args']
-                    self.assertNotIn(args['name'],names);names.add(args['name'])
+                    if call['tool']=='send_message':
+                        self.assertIn(args['agent'],names);self.assertNotIn('model',args)
+                        self.assertEqual(args['agent'],'mc-'+role);reused.append(args['agent'])
+                    else:
+                        self.assertNotIn(args['name'],names);names.add(args['name'])
                     if call['job']=='roofers': self.assertEqual(args['model'],'roof-model')
+                    elif shared and call['job']=='integrators' and call['tool']=='subagent':
+                        self.assertEqual(args['model'],'panel-model')
                     else:self.assertNotIn('model',args)
-                    if stage in ('prepare','design'):
+                    if stage.startswith('fusion-'):
+                        phase=result['phase'];path=panel._report_rel(phase,role)
+                        digest=panel._sources(self.out,plan,phase,set(panel.PHASE_SCOPES[phase]))
+                        self.assertTrue(all(v in args.get('message',args.get('prompt','')) for v in digest.values()))
+                        data=dict(schema=panel.SCHEMA_FUSION_REPORT,role=role,phase=phase,source_sha256=digest,
+                                  sources=list(digest),decision='merge',rules=['保留东侧庭院'],issues=[],rework=[],files_written=[path])
+                    elif stage in ('prepare','design'):
+                        if shared and stage=='design':self.assertIn('保留东侧庭院',args['prompt'])
                         path='proposals/'+role+'.json'
                         data=dict(schema=t.SCHEMA_PROPOSAL,role=role,kind='short' if stage=='prepare' else 'draft',
                                   size=plan['size'],data_version=5023,notes='fixture',files_written=[path])
@@ -106,4 +139,11 @@ class ProjectBatches(unittest.TestCase):
             else:self.fail(status)
         else:self.fail('workflow did not finish')
         self.assertEqual(len(names),29)
-        self.assertEqual(waves,[('prepare',4),('design',6),('integrate',3),('build',7),('build',4),('review',5)])
+        self.assertEqual([w for w in waves if not w[0].startswith('fusion-')],
+                         [('prepare',4),('design',6),('integrate',3),('build',7),('build',4),('review',5)])
+        if shared:
+            self.assertEqual(len(waves),9)
+            self.assertEqual(len(reused),9)
+            self.assertEqual(len(set(reused)),3)
+            self.assertEqual(set(t._load(self.out/'设计规范.json')['decisions']),set(policy.PHASES))
+            self.assertEqual(t._load(self.out/'派发进度.json')['reserved'],195500)

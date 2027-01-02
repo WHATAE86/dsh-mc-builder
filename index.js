@@ -6,7 +6,7 @@ const fail = (code, message) => ({ ok: false, error: { code, message, details: {
 
 // Return only the intersection of explicit user grants and advertised models.
 // Secrets, connection settings and ungranted providers stay on the host.
-async function models(ctx, signal) {
+export async function models(ctx, signal) {
   const routes = ctx.get?.('subagentModelSelection')?.allowedRoutes()
   const llm = ctx.get?.('llm')
   if (!routes?.length || !llm) return { available: false, models: [] }

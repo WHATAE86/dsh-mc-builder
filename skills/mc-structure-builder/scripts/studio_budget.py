@@ -63,7 +63,11 @@ def validate_allocation(team, settings):
     if total > limit: raise ValueError(f'含主管共 {total} 人，超过上限 {limit}，请减少人数或提高项目总人数预算')
     if total > 1 and seats < 2: raise ValueError('有子任务时，同时工作人数至少为 2（含主管）')
     if total > 1 and not team['designers']: raise ValueError('团队至少需要 1 名方案设计师')
-    if team['integrators'] and team['designers'] < 2: raise ValueError('独立融合至少需要 2 份方案')
+    if team['integrators'] and team['designers'] < 2:
+        from studio_policy import normalize_management, phase_jobs
+        m=normalize_management(settings.get('management'))
+        if not any(phase_jobs(team,m,phase) for phase in ('prepare','build','review') if phase in m.get('fusionPhases',('prepare','build','review'))):
+            raise ValueError('仅融合设计时至少需要 2 份方案；也可让融合师负责其他有成果的阶段')
     if not batch and max(stage_sizes(team).values()) >= seats:
         raise ValueError('单个阶段人数超过可用并发，请开启自动分批或减少该阶段人数')
     return total

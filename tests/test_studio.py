@@ -310,6 +310,17 @@ class StudioFlow(unittest.TestCase):
             with self.subTest(models=models), self.assertRaises(ValueError):
                 self.call('settings', settings=dict(valid, roleModels=models))
 
+    def test_competing_builders_need_scope_not_more_budget(self):
+        for mode in ('auto', 'assisted'):
+            policy = dict(mode=mode, collaboration={'builders':'compete'})
+            opts = dict(mode='custom', maxAgents=6, projectLimit=12, management=policy,
+                        customTeam=dict(designers=2, integrators=1, builders=2))
+            row = self.call('estimate', settings=opts)[0]
+            self.assertIn('竞争施工', row['policyError'])
+            self.assertNotIn('overBudget', row)
+            policy['fusionScopes'] = ['designers', 'builders']
+            self.assertIn('build', self.call('estimate', settings=opts)[0]['fusionPhases'])
+
     def test_v13_estimate_bridge(self):
         team = dict(planners=2, researchers=2, designers=6, integrators=3,
                     builders=3, roofers=2, interiors=2, landscape=2, decorators=2,
@@ -371,7 +382,7 @@ class StudioFlow(unittest.TestCase):
             self.assertEqual(presets[0]['name'], '住宅方案')
             self.assertEqual(set(presets[0]['settings']),
                              {'mode','maxAgents','projectLimit','autoBatch','tokenBudget',
-                              'roleModels','customTeam','variants','independentReview','retries','research'})
+                              'roleModels','customTeam','variants','independentReview','retries','research','management'})
             self.assertEqual(len(presets[0]['settings']['customTeam']), 13)
             self.assertEqual(presets[0]['settings']['customTeam']['designers'], 4)
             with self.assertRaisesRegex(ValueError, '同名'):
