@@ -6,7 +6,7 @@ import hashlib
 import json
 import numpy as np
 
-from . import audit, render
+from . import audit, mobility, render
 from .grid import Grid, parse_state
 
 
@@ -236,7 +236,10 @@ def inspect_model(g, plan, interior=True):
     floating = plan.get('floating', [])
     if floating and not plan.get('floating_reason','').strip():
         raise ValueError('浮空主体需注明用户许可与范围')
-    connected = audit.attachment_audit(g, allow_floating_boxes=floating)
+    if 'floating_anchors' in plan:
+        connected = mobility.anchored_attachment(g, floating, plan['floating_anchors'])
+    else:
+        connected = audit.attachment_audit(g, allow_floating_boxes=floating)
     count, defects = _decorations(g)
     connected['problems'] += count
     connected['samples'] = defects + connected['samples']
@@ -277,6 +280,8 @@ def inspect_model(g, plan, interior=True):
         add('C1','门廊全厚净空',dict(problems=len(blocked),samples=blocked))
     if 'entry_axes' in plan:
         add('C9','主路对齐并直达内厅',entry_axes(g,plan['entry_axes']))
+    if 'no_jump_routes' in plan:
+        add('C10','指定主路逐格无跳跃通行',mobility.no_jump_routes(g,plan['no_jump_routes']))
     if 'garden_zones' in plan:
         add('E11','约定园林分区与树冠',garden_zones(g,plan['garden_zones']))
     fluid = audit.fluid_containment_audit(g)

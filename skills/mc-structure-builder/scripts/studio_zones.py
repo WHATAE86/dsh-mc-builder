@@ -218,9 +218,14 @@ def _check(out, plan, member, rows, fills):
     sx, sy, sz = site['size']
     # owners 为 -1（场外）、0（未分配）或从 1 起算的区域号。两端哨兵均禁止。
     limits = np.full(len(site['zones']) + 2, -1, dtype=np.int32)
+    floors = np.zeros_like(limits)
     for index, zone in enumerate(site['zones'], 1):
         if zone['id'] in ids:
             limits[index] = zone.get('max_y', sy - 1)
+            if plan.get('settings',{}).get('scheduling')=='dependencies':
+                from studio_schedule import write_band
+                try:floors[index],limits[index]=write_band(site,zone,role)
+                except ValueError as exc:return [str(exc)]
     kind = 'fills' if fills else 'blocks'
     for n, row in enumerate(rows, 1):
         if (not isinstance(row, (list, tuple)) or len(row) != (7 if fills else 4)
@@ -235,12 +240,13 @@ def _check(out, plan, member, rows, fills):
             return [f'{role} {kind} 第 {n} 条坐标越界或范围倒置']
         if fills:
             # 仅检查 XZ 足迹和顶标高，不展开 Y 层。不能只看四角，内部可能有保护区。
-            bad = limits[owners[z:z1+1, x:x1+1]] < y1
+            footprint=owners[z:z1+1,x:x1+1]
+            bad = (limits[footprint] < y1) | (floors[footprint] > y)
             if not bad.any():
                 continue
             dz, dx = divmod(int(bad.argmax()), x1 - x + 1)
             x, z = x + dx, z + dz
-        elif y <= limits[owners[z, x]]:
+        elif floors[owners[z,x]] <= y <= limits[owners[z, x]]:
             continue
         return [f'{role} {kind} 第 {n} 条区域越界或超出限高：{(x, y1, z)}']
     return []

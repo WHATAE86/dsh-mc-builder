@@ -3,13 +3,15 @@ name: mc-structure-builder
 description: 设计、生成或检查 Minecraft Java 建筑投影（.litematic），含可走楼梯、门廊、建筑群、离线预览和分区。
 ---
 
-# 建筑生成 · 1.6.0
+# 建筑生成 · 1.7.0
 
 子智能体仅完成分工。主管先读 `mc_studio(action='defaults')`（失败用 `studio.py defaults`，不可用则询问）。**新项目第一题始终确认 Java 版本**；同轮用 ask_user_question 补齐风格、X东西宽/Y高/Z南北长、原创或底稿、内饰园林、中文名。确认模式（ask 必问）、复用和自动/手选；本次明确要求优先。复述不可改的轮廓、轴线、留白、可建区、版本/DataVersion、布局和文件名。多人项目第一步只问「确认建筑方案，下一步看分工？」不合并成「确认方案和分工并开工」。映射不明查目标版本或存档。仅查旧文件不重复访谈。
 
 **多人开工前必须另行确认分工**。建筑方案确认后只可准备计划。标准、精品、大师均走 `studio_team.py plan` 和 `studio_run.py next` 的真实分批施工；AI 智能组队用 `studio_manager.py propose --smart` 先预览。按 `references/team.md` 先报实际总人数、施工人数、模型与预计 Token，说明缩编，再按阶段列成员与区域，不用宽表。`staffing_required` 或缺岗先让用户选四种处理方式，不能直接确认或自动改配置。名单确定后，用 `ask_user_question` 单独问「确认分工并启动子智能体 / 调整分工 / 暂停」。未明确同意、跳过或要求修改均不得开工或委派。按原生工具真实派发，不允许主管模拟多人分工。已确认的相同名单不逐批重问。
 
 ## 用什么做
+
+多人先读 `references/performance.md`。模型分配独立于人数，所有档位核对席位路由并按实时容量派发；不把全部授权模型当作实际调用。预览明确标注草模，人工选稿或无多数时给「全不满意，重新设计」「放大」「增稿」「深化/融合优点」「查看历史/恢复」「暂停」，不能强迫四选一。浮岛项目按 `references/quick.md` 登记实体锚点，迎宾主路登记免跳路径。根据真实计时说明进度，不把模型缓存用量当账单。
 
 S = 技能 Base directory 下的 scripts。用 Python 3.10+、NumPy、Pillow。新建或重做项目先读 `references/project.md`（主管执行，不让用户填表）。设计按需查 `references/design.md`。不要整包读源码、报告或日志。
 

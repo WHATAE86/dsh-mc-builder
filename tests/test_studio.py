@@ -96,7 +96,7 @@ class StudioFlow(unittest.TestCase):
         self.assertFalse(estimates[0]['independent_review'])
         self.assertTrue(estimates[2]['fuse_role'])
         self.assertFalse(self.home.exists())
-        with self.assertRaises(ValueError):self.call('estimate',settings=dict(maxAgents=9))
+        with self.assertRaises(ValueError):self.call('estimate',settings=dict(maxAgents=129))
 
     def test_candidates_and_backups_are_not_interchangeable(self):
         catalog.review(self.lib,'small','verified')
@@ -248,7 +248,7 @@ class StudioFlow(unittest.TestCase):
         for ver, opts in [(4189, {}), (5023, {'reuse':'original'}), (5023, {'selected':[]})]:
             with self.assertRaises(ValueError):
                 Library(ver, studio=self.studio(), **opts).place(grid, 'sample:small', (0,0,0))
-        for invalid in [{'maxAgents':9}, {'memory':1}, {'github':'file:///tmp'}]:
+        for invalid in [{'maxAgents':129}, {'memory':1}, {'github':'file:///tmp'}]:
             with self.assertRaises(ValueError): self.call('settings', settings=invalid)
 
     def test_v13_settings_defaults_and_legacy_compatibility(self):
@@ -287,8 +287,9 @@ class StudioFlow(unittest.TestCase):
         self.assertEqual(result['tokenBudget'], 250000)
         self.assertEqual(result['roleModels']['designers']['model'], 'deepseek-chat')
         self.assertNotIn('sk-', (self.home / 'studio.json').read_text(encoding='utf8'))
-        # Project total can exceed the 8-agent concurrency cap, but concurrency cannot.
-        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, maxAgents=9))
+        self.call('settings',settings=dict(opts,maxAgents=36))
+        self.assertEqual(self.call('defaults')['maxAgents'],36)
+        with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, maxAgents=129))
         with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, projectLimit=29))
         with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, projectLimit=129))
         with self.assertRaises(ValueError): self.call('settings', settings=dict(opts, tokenBudget=-1))
@@ -395,7 +396,8 @@ class StudioFlow(unittest.TestCase):
             self.assertEqual(presets[0]['name'], '住宅方案')
             self.assertEqual(set(presets[0]['settings']),
                              {'mode','maxAgents','projectLimit','autoBatch','tokenBudget',
-                              'roleModels','customTeam','variants','independentReview','retries','research','management'})
+                              'roleModels','customTeam','variants','independentReview','retries','research','management',
+                              'modelPolicy','seatModels','parallelMode','draftQuality','scheduling'})
             self.assertEqual(len(presets[0]['settings']['customTeam']), 13)
             self.assertEqual(presets[0]['settings']['customTeam']['designers'], 4)
             with self.assertRaisesRegex(ValueError, '同名'):

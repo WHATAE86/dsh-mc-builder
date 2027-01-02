@@ -31,11 +31,15 @@ export function apply(ctx) {
     try {
       if (request?.action === 'models') return { ok: true, value: await models(ctx, signal) }
       if (['settings', 'savePreset'].includes(request?.action)) {
-        const routes = Object.values(request.payload?.settings?.roleModels || {})
-        if (routes.length) {
+        const cfg = request.payload?.settings || {}
+        const routes = [...Object.values(cfg.roleModels || {}),
+          ...Object.values(cfg.seatModels || {}).flatMap(group => Object.values(group || {}))]
+        // Inactive preferences may refer to grants that no longer exist. They
+        // confer no authority; activation, planning and dispatch recheck grants.
+        if (routes.length && cfg.mode !== 'energy' && cfg.modelPolicy !== 'default') {
           const allowed = ctx.get?.('subagentModelSelection')?.allowedRoutes() || []
           if (routes.some(r => !allowed.some(a => a.provider === r?.provider && a.model === r?.model))) {
-            return fail('MODEL_NOT_ALLOWED', '有岗位选择了未授权模型，请改为跟随 DSH 或选择可用模型。')
+            return fail('MODEL_NOT_ALLOWED', '有岗位或席位使用未授权模型。请在进阶 → 模型分配中清除或更换，或改为跟随默认。')
           }
         }
       }

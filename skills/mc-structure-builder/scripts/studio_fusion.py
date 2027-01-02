@@ -359,10 +359,10 @@ def _dispatch_calls(plan: dict, state: dict, phase: str, members: list[dict],
     fusion = state.setdefault('fusion', {})
     first = fusion.setdefault('first', {})
     cfg = plan.get('settings') or {}
-    model_args = T._model_args(cfg, 'integrators')
     out = Path(plan['out']).resolve()
     calls = []
     for member in members:
+        model_args = T._model_args(cfg, 'integrators',member.get('index',0)+1)
         role = member['role']
         base = member.get('agent') or f'mc-{role}'
         prompt = _prompt(out, plan, state, phase, member, scopes, digest, mgmt)

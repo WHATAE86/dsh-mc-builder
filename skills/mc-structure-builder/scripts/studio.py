@@ -29,13 +29,17 @@ DEFAULT = dict(mode='ask', reuse='original', selection='auto', maxAgents=6, vari
                research=True, extract=False, independentReview=True, split=True, memory=True,
                github=URL, selected=[], customTeam={})
 V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={},management={})
-V13_KEYS = frozenset(V13_DEFAULT)
+RUN_DEFAULTS = dict(modelPolicy='default',seatModels={},parallelMode='custom',draftQuality='standard',scheduling='dependencies')
+RUN_OPTIONS = dict(modelPolicy=('default','auto','quality','speed','economy','manual'),
+                   parallelMode=('custom','save','balanced','fast','host'),
+                   draftQuality=('quick','standard','fine','high'),scheduling=('dependencies','batch'))
+V13_KEYS = frozenset(V13_DEFAULT) | RUN_DEFAULTS.keys()
 OPTIONS = {'mode':('ask','energy','standard','premium','master','smart','custom'),
            'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
-LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3),
+LIMITS = {'maxAgents':(1,TEAM_MAX),'variants':(1,4),'retries':(0,3),
           'projectLimit':(1,TEAM_MAX),'tokenBudget':(0,100_000_000)}
 PRESET_FIELDS = ('mode','maxAgents','projectLimit','autoBatch','tokenBudget','roleModels',
-                 'customTeam','variants','independentReview','retries','research','management')
+                 'customTeam','variants','independentReview','retries','research','management',*RUN_DEFAULTS)
 _MODEL_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/@+-]{0,127}$')
 _MODEL_FORBIDDEN = re.compile(r'(?i)(secret|password|api[_-]?key|bearer|sk-|://|\.\.|[\s;|&$<>`\'"\\\x00-\x1f])')
 
@@ -50,8 +54,15 @@ def _defaults():
 
 
 def _view(settings):
-    """Expose v1.3 defaults without turning legacy stored settings into extended mode."""
-    return {**_defaults(), **settings}
+    """Migrate old preferences without activating custom routes for a fixed team."""
+    base={**_defaults(), **RUN_DEFAULTS,'seatModels':{},**settings}
+    if 'modelPolicy' not in settings and settings.get('mode') in ('custom','smart'):
+        mgmt=base['management']
+        if settings.get('roleModels') or mgmt.get('modelLocks'):
+            base['modelPolicy']='manual'
+        elif (settings['mode']=='smart' or mgmt.get('mode') in ('auto','assisted')) and mgmt.get('autoModels',True):
+            base['modelPolicy']='auto'
+    return base
 
 
 def _extended(raw):
@@ -63,23 +74,8 @@ def _extended(raw):
 
 
 def _validate_role_models(models):
-    """Only role → {provider, model} identifier pairs; never credentials, URLs or commands."""
-    if not isinstance(models,dict) or len(models)>len(TEAM_ROLES):
-        raise ValueError('模型配置无效：仅支持岗位到 provider/model 的映射')
-    clean = {}
-    for role, spec in models.items():
-        if role not in TEAM_ROLES:
-            raise ValueError('模型岗位无效：'+str(role)[:40])
-        if not isinstance(spec,dict) or set(spec)!={'provider','model'}:
-            raise ValueError('模型字段仅支持 provider 与 model，不能携带凭据、URL 或命令')
-        for key in ('provider','model'):
-            value = spec[key]
-            if not isinstance(value,str) or not value or value.strip()!=value:
-                raise ValueError('模型字段无效：'+role+'.'+key)
-            if not _MODEL_ID.fullmatch(value) or _MODEL_FORBIDDEN.search(value):
-                raise ValueError('模型字段不能包含凭据、URL 或命令：'+role+'.'+key)
-        clean[role] = dict(provider=spec['provider'], model=spec['model'])
-    return clean
+    from studio_routes import normalize_roles
+    return normalize_roles(models)
 
 
 def _settings(raw, *, extended=None, strict_team=True):
@@ -105,6 +101,11 @@ def _settings(raw, *, extended=None, strict_team=True):
             if key in LIMITS and not LIMITS[key][0] <= settings[key] <= LIMITS[key][1]:
                 raise ValueError('设置超限：'+key)
         settings['roleModels'] = _validate_role_models(settings['roleModels'])
+        for key, choices in RUN_OPTIONS.items():
+            if key in settings and settings[key] not in choices:raise ValueError('未知执行选项：'+key)
+        if 'seatModels' in settings:
+            from studio_routes import normalize_seats
+            settings['seatModels']=normalize_seats(settings['seatModels'])
         settings['management'] = normalize_management(settings['management'])
         if 'fusionPhases' in settings['management']:
             raise ValueError('主管决定的阶段只保存在当前项目')

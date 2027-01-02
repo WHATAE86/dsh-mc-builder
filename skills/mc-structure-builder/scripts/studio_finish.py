@@ -222,6 +222,9 @@ def finish(out, delivery, review=None, *, team=None, retries=3):
             latest = Path(temp) / '验收.json'
             store(latest, info)
             latest.replace(root / latest.name)
+            if project:
+                import studio_clock
+                studio_clock.finish(project,info)
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError) as exc:
         return dict(ok=False, verdict='pause', failures=[str(exc)], issues=[])
     return info

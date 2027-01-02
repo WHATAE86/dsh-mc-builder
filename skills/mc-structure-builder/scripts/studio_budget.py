@@ -11,7 +11,8 @@ STAGES = {
 ROLE_KEYS = tuple(job for roles in STAGES.values() for job in roles)
 LEGACY = ('planners','designers','integrators','reviewers')
 MAX_PROJECT = 128
-MAX_CONCURRENT = 8
+MAX_CONCURRENT = MAX_PROJECT
+PARALLEL = {'save':5, 'balanced':9, 'fast':17, 'host':MAX_PROJECT}
 LEAD_ESTIMATE = 6000
 RATES = {'prepare': 2500, 'design': 8000, 'integrate': 4000, 'build': 6000, 'review': 3500}
 
@@ -20,6 +21,14 @@ def _number(value, low, high, name):
     if type(value) is not int or not low <= value <= high:
         raise ValueError(f'{name}需要 {low}–{high} 的整数')
     return value
+
+
+def parallel_limit(settings):
+    """The effective launch cap includes the lead. The live tree can only lower this."""
+    mode=settings.get('parallelMode','custom')
+    if mode=='custom':return _number(settings.get('maxAgents',8),1,MAX_CONCURRENT,'同时工作人数')
+    if mode not in PARALLEL:raise ValueError('未知并行策略')
+    return PARALLEL[mode]
 
 
 def normalize_team(team):
@@ -35,7 +44,7 @@ def stage_sizes(team):
 def automatic_team(settings):
     """Conservative fallback for a blank plan. An explicit all-zero team is solo."""
     team=normalize_team({})
-    cap=min(settings.get('projectLimit',30),settings.get('maxAgents',6))
+    cap=min(settings.get('projectLimit',30),parallel_limit({'maxAgents':6,**settings}))
     if cap<=1: return team
     team['designers']=1
     remaining=cap-2
@@ -57,7 +66,7 @@ def automatic_team(settings):
 
 def validate_allocation(team, settings):
     team = normalize_team(team)
-    seats = _number(settings.get('maxAgents',8),1,MAX_CONCURRENT,'同时工作人数')
+    seats = parallel_limit(settings)
     limit = _number(settings.get('projectLimit',seats),1,MAX_PROJECT,'项目总人数')
     _number(settings.get('tokenBudget',0),0,100_000_000,'Token 预算')
     batch = settings.get('autoBatch',True)
@@ -79,7 +88,7 @@ def validate_allocation(team, settings):
 def summary(team, settings):
     roles=normalize_team(team)
     validate_allocation(roles,settings)
-    slots=max(1,settings.get('maxAgents',8)-1)
+    slots=max(1,parallel_limit(settings)-1)
     sizes=stage_sizes(roles)
     estimate=LEAD_ESTIMATE+sum(n*RATES[s] for s,n in sizes.items())
     budget=settings.get('tokenBudget',0)

@@ -26,10 +26,11 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-from studio_budget import (ROLE_KEYS as JOB_KEYS, STAGES as BUDGET_STAGES,
+from studio_budget import (ROLE_KEYS as JOB_KEYS, STAGES as BUDGET_STAGES, parallel_limit, MAX_CONCURRENT,
                            automatic_team, normalize_team, validate_allocation, summary)
 from studio_policy import normalize_management, management_summary
 import studio_tiers as tiers
+import studio_routes as routes
 
 SCHEMA_PLAN = "mc-studio/plan/1"
 SCHEMA_PROPOSAL = "mc-studio/proposal/1"
@@ -38,13 +39,14 @@ SCHEMA_OPINION = "mc-studio/independent-opinion/1"
 SCHEMA_FUSION = "mc-studio/fusion/1"
 SCHEMA_REVIEW = "mc-studio/review/1"
 
-MAX_HEADCOUNT = 8          # 含主管；最多 7 个子智能体
+MAX_HEADCOUNT = 8          # Only for the archived four-role workflow and the legacy demo.
 MAX_VOLUME = 64_000_000    # X*Y*Z 体素上限，防止 OOM
 MAX_BLOCKS = 200_000       # 单份设计数据 JSON 坐标上限
 MAX_FUSED_BLOCKS = 300_000
 NATIVE_TOOLS = ["subagent", "send_message", "list_agents"]
 EXTENDED_STAGES = ("prepare", "design", "integrate", "build", "review")
-EXT_SETTING_KEYS = ("projectLimit", "autoBatch", "tokenBudget", "roleModels", "management")
+RUN_KEYS = ('parallelMode','modelPolicy','seatModels','scheduling','draftQuality','modelRouting')
+EXT_SETTING_KEYS = ("projectLimit", "autoBatch", "tokenBudget", "roleModels", "management", *RUN_KEYS)
 
 # Legacy draft-only defaults for old fixtures and the offline demo. New teams use tiers.
 MODES: dict[str, dict[str, Any]] = {
@@ -236,7 +238,7 @@ def _validate_role_models(raw: Any) -> dict[str, dict[str, str]]:
 def _extended_settings(ui: dict, overrides: dict, *, reuse: str, selection: str) -> dict[str, Any]:
     """13 键扩展团队：总人数与同时工作人数分开，按阶段自动分批。"""
     source = {**ui, **overrides}
-    cap = _int(source.get('maxAgents', MAX_HEADCOUNT), 'maxAgents', 1, MAX_HEADCOUNT)
+    cap = parallel_limit(source)
     project_limit = _int(source.get('projectLimit', cap), 'projectLimit', 1, 128)
     auto_batch = source.get('autoBatch', True)
     if type(auto_batch) is not bool:
@@ -253,9 +255,13 @@ def _extended_settings(ui: dict, overrides: dict, *, reuse: str, selection: str)
     team = automatic_team(auto_cfg) if raw_team == {} else normalize_team(raw_team)
     total = validate_allocation(team, budget_cfg)
     stats = management_summary(team, budget_cfg) if 'management' in source else summary(team,budget_cfg)
-    policy_fields = {}
+    policy_fields = {k:source[k] for k in RUN_KEYS if k in source}
+    if 'seatModels' in source:policy_fields['seatModels']=routes.normalize_seats(source['seatModels'])
+    if source.get('modelPolicy','manual') not in routes.POLICIES:raise ValueError('未知模型策略')
+    if source.get('draftQuality','high') not in ('quick','standard','fine','high'):raise ValueError('草模精度无效')
+    if source.get('scheduling','batch') not in ('batch','dependencies'):raise ValueError('调度方式无效')
     if 'management' in source:
-        policy_fields = dict(management=budget_cfg['management'],
+        policy_fields.update(management=budget_cfg['management'],
                              **{key:stats[key] for key in ('extraSeats','fusionPhases','fusionCalls')})
     base = dict(MODES['master'])
     for key in base:
@@ -316,7 +322,11 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
         source.setdefault('projectLimit',30)
         source.setdefault('maxAgents',6)
         team,notes=tiers.allocation(effective,source)
-        source.update(customTeam=team,roleModels={},management={'mode':'manual'})
+        prefs=source.get('management') or {}
+        source.update(customTeam=team,management={'mode':'manual', 'modelLocks':prefs.get('modelLocks',[]),
+                                                 'autoModels':prefs.get('autoModels',True)})
+        if source.get('modelPolicy','default')=='default':
+            source.update(roleModels={},seatModels={})
         cfg=_extended_settings(source,{},reuse=reuse,selection=selection)
         cfg.update(mode=effective,target=1+sum(tiers.TIERS[effective]),construction=tiers.crew(team),downgraded=notes,
                    stageBatches=management_summary(team,source)['stageBatches'])
@@ -343,8 +353,8 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
     if "independentReview" in overrides:
         base["independent_review"] = overrides["independentReview"]
 
-    cap = _int(overrides.get("maxAgents", ui.get("maxAgents", MAX_HEADCOUNT)),
-               "maxAgents", 1, MAX_HEADCOUNT)
+    cap = min(MAX_HEADCOUNT,_int(overrides.get("maxAgents", ui.get("maxAgents", MAX_HEADCOUNT)),
+               "maxAgents", 1, MAX_CONCURRENT))
     headcount = _int(overrides.get("headcount", overrides.get("agents", base["headcount"])),
                      "headcount", 1, MAX_HEADCOUNT)
     if effective == "custom" and "headcount" not in overrides:
@@ -483,10 +493,9 @@ def _seat_direction(job: str, index: int, count: int) -> str:
     return base
 
 
-def _model_args(cfg: dict, job: str) -> dict[str, str]:
+def _model_args(cfg: dict, job: str, index: int = 1) -> dict[str, str]:
     """仅显式配置的岗位携带 provider/model；未配置则完全省略，跟随 DSH。"""
-    spec = (cfg.get('roleModels') or {}).get(job)
-    return dict(spec) if spec else {}
+    return dict(routes.resolve(cfg,job,index))
 
 
 def _extended_role_prompt(spec: dict, plan: dict, cfg: dict, role: str,
@@ -496,8 +505,7 @@ def _extended_role_prompt(spec: dict, plan: dict, cfg: dict, role: str,
     size = plan['size']
     vol = size[0] * size[1] * size[2]
     token_text = f"{cfg['tokenBudget']} tokens" if cfg['tokenBudget'] else '不限（0，派发预算上限不设限）'
-    model_map = cfg.get('roleModels') or {}
-    job_models = model_map.get(spec['job'])
+    job_models = _model_args(cfg,spec['job'],index+1)
     model_text = (f"本岗位模型={job_models['provider']}/{job_models['model']}（宿主最终校验）"
                   if job_models else '跟随 DSH 会话模型；主管沿用会话')
     research_text = ('；research=false：调研仅用本地资料，禁止联网'
@@ -741,7 +749,7 @@ def _dispatch_calls(plan: dict, *, stage: str = "design",
             cfg = plan.get('settings', {})
             return [{"tool": "subagent", "stage": stage, "job": r['job'], "role": r['role'],
                      "args": {"description": r['description'], "name": r['agent'],
-                              "prompt": r['prompt'], **_model_args(cfg, r['job'])}}
+                              "prompt": r['prompt'], **_model_args(cfg, r['job'],r.get('index',0)+1)}}
                     for r in members]
         if stage == 'rework':
             valid = {r['role'] for r in plan.get('roles', []) if r.get('kind') == 'draft'}
@@ -797,6 +805,9 @@ def roster(out: Path, plan: dict, confirmed: str | None = None, *, accept_lead=F
     import studio_zones as zones
     site=out/'总体规划.json'
     issues=zones.validate(out,plan)
+    if not issues and cfg.get('scheduling')=='dependencies':
+        from studio_schedule import validate
+        issues=validate(out,plan)
     if issues:raise ValueError('; '.join(issues[:3]))
     frozen=dict(plan,site_sha256=_sha256(site)) if site.is_file() else plan
     digest = hashlib.sha256(json.dumps(frozen, ensure_ascii=False, sort_keys=True,
@@ -820,7 +831,7 @@ def roster(out: Path, plan: dict, confirmed: str | None = None, *, accept_lead=F
         for member in plan.get(group, []):
             job = member.get('job') or groups[member['kind']]
             rows.append(dict(stage=member['stage'], job=JOB_SPECS[job]['label'],
-                             agent=member['agent'], model=_model_args(cfg,job) or '跟随 DSH 默认',
+                             agent=member['agent'], model=_model_args(cfg,job,member.get('index',0)+1) or '跟随 DSH 默认',
                              work=member.get('direction') or member.get('description') or JOB_SPECS[job]['task']))
     by_model = {}
     by_stage = {}
@@ -835,6 +846,9 @@ def roster(out: Path, plan: dict, confirmed: str | None = None, *, accept_lead=F
         row['modelCode'] = bucket['code']
         by_stage.setdefault(row['stage'],[]).append(row['agent'])
     return dict(status=status, digest=digest, calls=[], team=cfg['team'],
+                modelPolicy=cfg.get('modelPolicy','legacy'),modelRouting=cfg.get('modelRouting'),
+                parallelMode=cfg.get('parallelMode','custom'),maxAgents=cfg.get('maxAgents'),
+                scheduling=cfg.get('scheduling','batch'),draftQuality=cfg.get('draftQuality','high'),
                 construction=len(plan.get('builders',[])),shortages=gaps,
                 choices=tiers.CHOICES if status=='staffing_required' else [],
                 target=cfg.get('target'),downgraded=cfg.get('downgraded',[]),
@@ -867,7 +881,7 @@ def staged_dispatch(plan: dict) -> dict[str, Any]:
 def _batches(plan: dict) -> list[dict[str, Any]]:
     """按同时工作上限把各阶段拆成顺序批次，供 studio_run.py next 逐批派发。"""
     cfg = plan.get('settings', {})
-    slots = max(1, _int(cfg.get('maxAgents', MAX_HEADCOUNT), 'maxAgents', 1, MAX_HEADCOUNT) - 1)
+    slots = max(1, _int(cfg.get('maxAgents', MAX_HEADCOUNT), 'maxAgents', 1, MAX_CONCURRENT) - 1)
     batches: list[dict[str, Any]] = []
     for stage in EXTENDED_STAGES:
         calls = dispatch_calls(plan, stage=stage)
@@ -1200,6 +1214,10 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
             try:
                 _plan_fragment(data)
                 if isinstance(data.get("blocks"), list):
+                    from studio_rounds import quality_for, QUALITY_LIMITS
+                    level=quality_for(out,plan,role)
+                    if not data['blocks'] or len(data['blocks'])>QUALITY_LIMITS[level]:
+                        raise ValueError(f'{role} 的 {level} 草稿须有 1–{QUALITY_LIMITS[level]} 个方块，缩尺或精简后重交')
                     grid_from_design(data)
                 else:
                     buildable = False
@@ -1682,7 +1700,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reuse", choices=REUSES)
     p.add_argument("--selection", choices=SELECTIONS)
     p.add_argument("--solo", action="store_true", help="等价 energy，总人数 1，无子智能体")
-    p.add_argument("--max-agents", type=int, help="总人数上限（含主管/融合/评审，<=8）")
+    p.add_argument("--max-agents", type=int, help="自定义同时工作上限（含主管，1–128），仍受宿主容量限制")
+    p.add_argument('--models',type=Path,help='当前 mc_studio models 授权目录')
+    p.add_argument('--routing',type=Path,help='项目选模建议：reason、roleModels、seatModels')
     p.add_argument("--variants", type=int)
     p.add_argument("--retries", type=int)
     p.add_argument("--data-version", type=int, required=True, help="必须显式输入已核对的 DataVersion")
@@ -1735,6 +1755,15 @@ def main(argv: list[str] | None = None) -> int:
             if 'projectLimit' in settings:
                 overrides.setdefault('projectLimit', settings['projectLimit'])
         settings = settings or {}
+        if args.max_agents is not None:overrides['parallelMode']='custom'
+        tier=explicit_mode or settings.get('mode')
+        if not args.solo and tier in tiers.TIERS:
+            source={**settings,**overrides}
+            if 'modelPolicy' not in source:source['modelPolicy']='default'
+            allocation,_=tiers.allocation(tier,source)
+            settings=routes.apply(source,allocation,args.models,args.routing)
+        elif args.routing is not None:
+            raise ValueError('自定义与智能团队请用 studio_manager.py propose --routing')
         if not args.solo and (explicit_mode or settings.get('mode'))=='custom' and settings.get('management',{}).get('mode') in ('auto','assisted'):
             raise ValueError('主管组队或辅助模式需先运行 studio_manager.py propose，不能跳过组队确认')
         size = tuple(int(v.strip()) for v in args.size.replace("x", ",").split(","))
@@ -1742,6 +1771,8 @@ def main(argv: list[str] | None = None) -> int:
                          selection=args.selection or settings.get('selection','auto'), solo=args.solo, settings=settings,
                          explicit_mode=explicit_mode, data_version=args.data_version,
                          size=size, **overrides)
+        if plan.get('extended') and 'modelPolicy' in plan['settings']:
+            for stage in EXTENDED_STAGES:routes.validate_calls(dispatch_calls(plan,stage=stage),args.models)
         _store(out / "任务清单.json", plan)
         _store(out / "派发指令.json", staged_dispatch(plan))
         short({"headcount": plan["settings"]["headcount"],

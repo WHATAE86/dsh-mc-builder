@@ -19,6 +19,7 @@ if str(SCRIPTS) not in sys.path:
 
 import studio as S
 import studio_team as T
+import studio_routes as routes
 from studio_budget import (ROLE_KEYS, LEAD_ESTIMATE, MAX_PROJECT,
                            normalize_team, automatic_team, validate_allocation)
 from studio_policy import DEFAULT_MANAGEMENT, PHASES, normalize_management, management_summary
@@ -212,7 +213,7 @@ def _load_settings(args):
 
 
 def _base_settings(settings):
-    keys = ('maxAgents', 'projectLimit', 'autoBatch', 'tokenBudget', 'roleModels', 'customTeam',
+    keys = ('maxAgents', 'projectLimit', 'autoBatch', 'tokenBudget', 'roleModels', 'customTeam', *T.RUN_KEYS,
             'reuse', 'selection', 'research', 'retries', 'extract', 'memory', 'split')
     return {k: settings.get(k) for k in keys}
 
@@ -238,6 +239,12 @@ def propose(args):
         mgmt_raw=normalize_management({**mgmt_raw,'mode':'assisted'})
     mode = mgmt_raw['mode']
     proposal = _clean_proposal(T._load(Path(args.proposal)) if args.proposal else {}, manual=(mode == 'manual'))
+    routing=args.routing
+    strategy=settings.get('modelPolicy')
+    if strategy=='default':settings={**settings,'roleModels':{},'seatModels':{}}
+    if strategy and proposal.get('roleModels'):
+        if routing:raise ValueError('请勿同时在人数提案与选模建议中指定岗位模型')
+        routing=dict(roleModels=proposal.pop('roleModels'),reason=proposal.get('reason',''))
     models = _load_models(args.models)
     if mode != 'manual' and not args.proposal:
         raise ValueError(f'{mode} 模式需要主管提案 --proposal')
@@ -273,12 +280,16 @@ def propose(args):
             proposal = dict(proposal, proposedLocks=locks_suggested)
 
     merged_settings = _with_management({**settings, 'roleModels': role_models}, mgmt)
+    if strategy or routing or settings.get('seatModels'):
+        merged_settings=routes.apply(merged_settings,team,args.models,routing)
+        role_models=merged_settings['roleModels']
     for private_key in ('github','selected'):
         merged_settings.pop(private_key,None)
     summary = management_summary(team, merged_settings)
     digest = _digest(dict(kind='propose', brief=brief.strip(), size=size, data_version=args.data_version,
                           mode=mode, base=_base_settings(settings), management=mgmt,
-                          team=team, roleModels=role_models, reason=reason))
+                          team=team, roleModels=role_models, reason=reason,
+                          seatModels=merged_settings.get('seatModels',{}),modelRouting=merged_settings.get('modelRouting')))
     if 'digest' in proposal and proposal['digest'] != digest:
         raise ValueError('提案摘要与当前内容不一致，请重新预览确认')
     budget = settings.get('tokenBudget', 0)
@@ -315,6 +326,7 @@ def propose(args):
         _save(out / PLAN_FILE, plan)
         _save(out / DISPATCH_FILE, T.staged_dispatch(plan))
     result = dict(status=status, mode=mode, digest=digest, team=team, roleModels=role_models,
+                  seatModels=merged_settings.get('seatModels',{}),modelRouting=merged_settings.get('modelRouting'),
                   construction=len(plan['builders']),shortages=gaps,choices=T.tiers.CHOICES if gaps else [],
                   reason=reason, summary=summary, settings=merged_settings,
                   proposalFile=PROPOSAL_FILE,
@@ -380,6 +392,8 @@ def adjust(args):
         current_team = normalize_team(cfg['team'])
         target_team = normalize_team(raw.get('team'))
         fusion_issued = any(r.startswith(('integrators', 'fusion-')) for r in issued_set)
+        if raw.get('roleModels') and cfg.get('modelPolicy') in ('default','manual'):
+            raise ValueError('当前模型策略不允许 AI 改动岗位模型')
         last_stage=max((T.EXTENDED_STAGES.index(s) for s in started_set if s in T.EXTENDED_STAGES),default=-1)
         role_models = _clean_role_models(raw.get('roleModels'), models, mgmt, cfg.get('roleModels', {}),
                                          auto_models=mgmt['autoModels'],
@@ -393,6 +407,11 @@ def adjust(args):
         updated_mgmt = normalize_management({**mgmt, **({'fusionPhases': list(new_fusion)} if new_fusion else {})})
         new_cfg = _with_management({**cfg, 'team': target_team, 'roleModels': role_models,
                                     'customTeam': target_team}, updated_mgmt)
+        if 'modelPolicy' in cfg or cfg.get('seatModels'):
+            # Re-check every explicit seat against current grants. Do not auto-reroute
+            # existing members on a size-only adjustment, even if rates have changed.
+            checked=routes.recommend({**new_cfg,'modelPolicy':'manual'},target_team,args.models)
+            new_cfg['modelRouting']=dict(modelPolicy=cfg.get('modelPolicy','legacy'),summary=checked['summary'],reason=reason)
 
         added = {}
         for job in ROLE_KEYS:
@@ -504,6 +523,7 @@ def main(argv=None):
     src.add_argument('--settings-file', type=Path)
     pr.add_argument('--proposal', type=Path)
     pr.add_argument('--models', type=Path)
+    pr.add_argument('--routing',type=Path,help='独立项目选模建议（不改人数）')
     pr.add_argument('--confirmed', action='store_true')
     pr.add_argument('--smart',action='store_true',help='本次选择智能组队，强制提案预览与确认，不改个人设置')
     pr.add_argument('--within',type=int,help='仅本次重排时限制总人数，不能提高项目上限')

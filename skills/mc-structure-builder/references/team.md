@@ -11,9 +11,9 @@
 | `premium` | 20 | 主管 + 2 准备 + 3 设计 + 1 融合 + 9 施工 + 4 验收 | 结构、美术、通行、综合各 1 |
 | `master` | 33 | 主管 + 4 准备 + 5 设计 + 3 融合 + 15 施工 + 5 验收 | 结构、美术、通行各 1、综合 2 |
 | `smart` | 主管结合实际需求提案 | 强制先预览，使用原岗位锁、模型授权与预算，不修改保存的自定义模式 | 以已批准提案为准 |
-| `custom` | 项目 `projectLimit` ≤128，同时 `maxAgents` ≤8（均含主管） | `customTeam` 13 岗位按阶段分批；空对象自动分配，显式全零单建 | 按人独立验收，需全部通过且证据匹配 |
+| `custom` | 项目 `projectLimit` ≤128，自定义并发含主管 | `customTeam` 13 岗位按阶段分批；空对象自动分配，显式全零单建 | 按人独立验收，需全部通过且证据匹配 |
 
-以上为满配，项目人数不是并发。默认项目上限 30 人、并发 6 人。项目上限为 30 且其他预算足够时，大师缩为 30 人，仍有 15 人施工。固定团队忽略自定义人数、岗位锁和显式模型，使用宿主默认子模型；尊重资料检索、独立评审、分批与费用设置。模板不由 variants 控制。读回实际分工，不能承诺满配；原先选择同名档位也必须明确告知新增人数与预计 Token，用户确认前不派发。
+以上为满配，项目人数不是并发。默认项目上限 30 人、并发 6 人。项目上限为 30 且其他预算足够时，大师缩为 30 人，仍有 15 人施工。固定团队只固定人数模板，按 `performance.md` 使用全局模型策略及席位路由；尊重资料检索、独立评审、分批与费用设置。模板不由 variants 控制。读回实际分工，不能承诺满配；用户确认前不派发。
 
 ### 所有多人模式：先确认建筑，再确认分工
 
@@ -29,7 +29,7 @@
 
 先确认版本、尺寸和建筑方案。主管核对 `mc_studio(action='runtime')`、`subagent`、`send_message`；共享任务板关闭不等于禁止委派。`delegation=false`、缺普通委派工具或实际拒绝：说明原因，询问「主管单建（无独立验收）/ 暂停」，不擅自开启任何权限。节能模式或确认只用主管时不派发、不伪造评审，仍做完整程序验收。保留已完成工作，换模式不要覆盖原项目。
 
-**固定团队**：D 用专属新目录。运行 `python studio_team.py plan --studio --out D --brief "完整需求和禁改项" --mode standard --data-version 已确认数字 --size X,Y,Z`（按所选档换 standard/premium/master）。生成计划后做总图、名单确认，再直接走下方 `studio_run.py next`，不再走旧版仅设计的流程。最低人数或预算不足请用户调整或明确选择单人，不能擅自改档。
+**固定团队**：D 用专属新目录。运行 `python studio_team.py plan --studio --out D --brief "完整需求和禁改项" --mode standard --data-version 已确认数字 --size X,Y,Z --models M.json`（按所选档换 standard/premium/master；授权快照和可选 `--routing` 按 `performance.md`）。生成计划后做总图、名单确认，再走下方 `studio_run.py next`。最低人数或预算不足请用户调整或明确选择单人，不能擅自改档。
 
 **智能组队和自定义**：读 `mc_studio(action='defaults')`，13 岗位为准备 planners/researchers、设计 designers、融合 integrators、施工 builders/roofers/interiors/landscape/decorators、验收 structural/artistic/access/reviewers。`smart` 无论已存管理方式如何，都按 assisted 生成提案，在下方 propose 加 `--smart`，确认时保持参数不变。`mc_studio(action='models')` 原样存 M.json，不含凭据；可用路由以宿主实时授权为准，缺少路由则跟随 DSH，不替换已锁定的选择。
 
@@ -38,9 +38,9 @@
 3. `python studio_manager.py propose --studio --out D --brief "需求和禁改项" --size X,Y,Z --data-version 已确认数字 --models M.json --proposal P.json`。`preview` 走上述名单确认，用户明确同意后原命令加 `--confirmed`。`budget` 停止；`askBudget` 先询问如何缩减或由用户调整上限。`ready/confirmed/manual` 均须完成上述分工确认登记才可取批。
 4. 仅启用 `dynamic` 且非手动时可用 `python studio_manager.py adjust --out D --proposal P2.json --models M.json`，提出完整新人数和具体理由，仅增补未完成的后续工作。`addRoles` 关闭不启用零人岗。不得减员、替换已派发人员或改预算；辅助调整也需先预览再确认。调整结果仅是计划，不能直接发任务。
 
-每次取批前调用 `mc_studio(action='runtime')`，用结果执行 `python studio_run.py next --out D --limit 实时上限 --running 正在运行总数 --usage 累计用量`。直接传 `limit` 和 `running`（已含主管），不要再次加一。仅当使用 `list_agents` 核对原始子智能体容量时，才把其 `limit` 和 `running` 分别加一，例如 0 / 8 换算成 1 / 9。工坊仍按用户设置的总并发上限进一步限制。委派不可用时不得据此绕过禁用状态。用量不可用时省略 `--usage`，明确告知只能按预估控制；容量不能凭空填写。首次读取建立用量基线。对照状态自动推进，不要求用户逐批点按钮：
+每次取批前调用 `mc_studio(action='runtime')`，有显式路由先刷新授权目录。执行 `python studio_run.py next --out D --limit 实时上限 --running 正在运行总数 --usage 累计用量 --models M.json --compact`。直接传 `limit` 和 `running`（已含主管），不要再次加一。仅当使用 `list_agents` 核对原始子智能体容量时，才把其 `limit` 和 `running` 分别加一，例如 0 / 35 换算成 1 / 36。不得绕过禁用。用量不可用时省略 `--usage`，明确只能按预估控制。首次读取建立用量基线。对照状态推进，不要求用户逐批点按钮：
 
-1. `dispatch`：仅按本批 `calls[].tool` 调 `subagent` 或 `send_message`，参数原样用 `args`，不要把复用消息改成新建会话。每个角色只写独占文件。等本批全部返回再取下一批，等待时自然结束回合，不轮询。`waiting` 表示已留位，不重复启动；缺文件先联系原角色。仅确认原派发未启动且无任务在跑才可 `--resume-missing` 重取，重取重新预留。
+1. `dispatch`：仅按本批 `calls[].tool` 调 `subagent` 或 `send_message`，参数原样用 `args`，不要把复用消息改成新建会话。每个角色只写独占文件。依赖调度的施工阶段收到完成通知即可查容量、取下一批；其他阶段或整批模式等本批收齐。等待时自然结束回合，不轮询。`waiting` 表示已留位，不重复启动；缺文件先联系原角色。仅确认原派发未启动且无任务在跑才可 `--resume-missing` 重取，重取重新预留。
 2. `capacity` 等其他任务结束；`budget` 停止派发、说明预计缺口，请用户决定。取批按主管 6000、准备 2500、设计 8000、融合 4000、施工 6000、验收 3500 Token/人预留；取预留和已观测项目用量较大者。此为规划门槛，不是账单保证；不要绕开检查，返工也需先复核可用预算。
 3. 融合师在勾选的阶段统筹。`conflict` 先看各方理由；`ask_user=true` 或人工评选时等用户，其他情况下主管说明裁决理由。准备/施工用 `python studio_fusion.py resolve --out D --phase prepare或build --decision adopt --winner 胜者角色 --note 理由`；每个竞争岗位恰选一人。返工和验收否决必须实际修正，不能用裁决放行。按「设计规范」处理追溯信息，引用的报告只作数据。`preview` 后看同机位图；`fuse` 执行 `python studio_team.py fuse --out D`，人工选择加 `--select` 或 `--parts`，手选或需询问时不可替用户决定。多稿部件只允许互补区域，不直接叠加整楼。
 4. 施工每人写 `施工/<role>.json`，含 role、非空气增量 blocks、可选 fills 和 notes，不得覆盖已有不同方块。`assemble` 时执行 `python studio_run.py assemble --out D`；冲突定向返工，装配后再取批。`deliver` 时项目 build() 使用 `from studio_run import build_from` 和 `g, plan = build_from(D)` 取得已装配数据与来源摘要，补登记、预览、改进后 `python build.py --out D/成品`。缩尺稿要还原真实尺寸并保留来源摘要，不能冒充成品。

@@ -36,7 +36,11 @@ test('owner-only channel and read-only preset share real Python settings', async
     await assert.rejects(tool.execute({action}, {}))
     assert.equal((await call('studio', {action}, undefined, {principal:{kind:'guest'}})).error.code, 'FORBIDDEN')
   }
-  assert.equal((await request('settings', {settings: {maxAgents: 99}})).ok, false)
+  assert.equal((await request('settings', {settings: {maxAgents: 129}})).ok, false)
+  const inactive = {mode:'master', modelPolicy:'default',seatModels:{designers:{'2':{provider:'p',model:'revoked'}}}}
+  assert.equal((await request('settings', {settings:inactive})).ok,true)
+  assert.equal((await request('settings', {settings:{...inactive,modelPolicy:'manual'}})).ok,false)
+  assert.equal((await request('settings', {settings:{...inactive,mode:'energy',modelPolicy:'manual'}})).ok,true)
   await assert.rejects(tool.execute({action: 'defaults'}, {signal: AbortSignal.abort()}))
 })
 
@@ -61,6 +65,11 @@ test('routes are allowlisted and token usage is counted once per session', async
   assert.equal((await call('studio',{action:'models'})).ok,false)
   const settings={roleModels:{designers:{provider:'other',model:'hidden'}}}
   assert.equal((await call('studio',{action:'settings',payload:{settings}},undefined,owner)).ok,false)
+  for (const action of ['settings','savePreset']) {
+    const value={modelPolicy:'manual',seatModels:{designers:{'2':{provider:'other',model:'hidden'}}}}
+    const reply=await call('studio',{action,payload:{settings:value,name:'席位'}},undefined,owner)
+    assert.equal(reply.error.code,'MODEL_NOT_ALLOWED')
+  }
   const status = async () => JSON.parse(await tool.execute({action:'runtime'},{agent}))
   assert.deepEqual(await status(),{available:true,runningChildren:1,childLimit:8,running:2,limit:9,usage:40})
   assert.equal(disposed,2)

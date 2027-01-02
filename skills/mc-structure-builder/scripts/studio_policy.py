@@ -1,6 +1,6 @@
 """Management policy and the shared panel's conservative workload estimate."""
 from copy import deepcopy
-from studio_budget import STAGES, ROLE_KEYS, RATES, normalize_team, summary
+from studio_budget import STAGES, ROLE_KEYS, RATES, normalize_team, summary, parallel_limit
 
 SCOPES=(*STAGES['prepare'],'designers',*STAGES['build'],'review')
 PHASES=('prepare','design','build','review')
@@ -56,7 +56,7 @@ def management_summary(team,settings):
     total=1+sum(team.values())+extra
     if total>settings.get('projectLimit',settings.get('maxAgents',8)):
         raise ValueError(f'每阶段新建融合团队后需要 {total} 人，超过项目上限；请复用融合师或提高人数预算')
-    slots=max(1,settings.get('maxAgents',8)-1)
+    slots=max(1,parallel_limit(settings)-1)
     waves=(n+slots-1)//slots
     stats['stageBatches']['integrate']=waves if 'design' in phases else 0
     for phase in phases:

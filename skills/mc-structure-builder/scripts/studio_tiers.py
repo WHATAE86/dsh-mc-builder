@@ -1,7 +1,7 @@
 """Construction-first presets. Project seats and live concurrency are independent."""
 import re
 
-from studio_budget import STAGES, ROLE_KEYS, RATES, LEAD_ESTIMATE, normalize_team
+from studio_budget import STAGES, ROLE_KEYS, RATES, LEAD_ESTIMATE, normalize_team, parallel_limit
 
 
 # Same order as the 13 rows of the workshop. The lead is never a child seat.
@@ -28,11 +28,11 @@ def allocation(mode, settings):
     if not review:
         for job in STAGES['review']: allowed[job]=0
         notes.append('独立验收已关闭，改为主管复核')
-    cap=settings.get('maxAgents',6)
+    cap=parallel_limit({'maxAgents':6,**settings})
     limit=settings.get('projectLimit',30)
     budget=settings.get('tokenBudget',0)
     batch=settings.get('autoBatch',True)
-    if type(cap) is not int or not 2<=cap<=8:
+    if cap<2:
         raise ValueError('多人团队至少需要 2 个同时工作席位（含主管），请提高并发或选单人建造')
     if type(limit) is not int or not 1<=limit<=128 or type(budget) is not int or not 0<=budget<=100_000_000:
         raise ValueError('人数或 Token 预算无效')
