@@ -22,7 +22,7 @@ PLUGIN = Path(__file__).resolve().parents[3]
 URL = 'https://github.com/WHATAE86/mc-building-library.git'
 DEFAULT = dict(mode='ask', reuse='mixed', selection='auto', maxAgents=6, variants=3, retries=1,
                research=True, extract=True, independentReview=True, split=True, memory=True,
-               github=URL, selected=[])
+               github=URL, selected=[], customTeam={})
 OPTIONS = {'mode':('ask','energy','standard','premium','master','custom'),
            'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
 LIMITS = {'maxAgents':(1,8),'variants':(1,4),'retries':(0,3)}
@@ -35,7 +35,7 @@ def home():
 def _settings(raw):
     if not isinstance(raw,dict) or set(raw)-DEFAULT.keys():
         raise ValueError('未知工坊设置')
-    settings = {**DEFAULT, 'selected':[], **raw}
+    settings = {**DEFAULT, 'selected':[], 'customTeam':{}, **raw}
     for key, default in DEFAULT.items():
         v = settings[key]
         if type(v) is not type(default) or (key in OPTIONS and v not in OPTIONS[key]):
@@ -44,6 +44,9 @@ def _settings(raw):
             raise ValueError('设置超限：'+key)
     if settings['github']:
         repository._validate_url(settings['github'])
+    if settings['customTeam']:
+        from studio_team import validate_team
+        validate_team(settings['customTeam'], settings['maxAgents'] if settings['mode']=='custom' else 8)
     if len(settings['selected']) > 64 or any(not isinstance(key,str) or len(key)>129 or key.count(':')!=1 for key in settings['selected']):
         raise ValueError('最多选 64 件，标识为 库:构件')
     return settings
@@ -278,6 +281,13 @@ class Studio:
         return result
 
     def collect(self, path):
+        if path.is_dir():
+            packs = [p for p in path.glob('候选构件*.zip') if p.is_file() and not catalog._is_link(p)]
+            if not packs: raise ValueError('这里没有候选包。请检查成品目录，或在开启「构件提炼」后完成验收。')
+            if len(packs)>1: raise ValueError('目录中有多个候选包，请粘贴要收集的那份 ZIP 的完整路径。')
+            path = packs[0]
+        if not path.is_file() or path.suffix.lower()!='.zip':
+            raise ValueError('请粘贴候选构件 ZIP 的完整路径，不是投影或图片。')
         with tempfile.TemporaryDirectory(dir=self.home) as work:
             source=catalog.import_archive(path,Path(work)/'drafts')
             items=catalog.scan(source)['items']
@@ -297,7 +307,7 @@ class Studio:
             for i in accepted:
                 png=source/'previews'/(i['id']+'.png')
                 catalog.put(self.personal,i,png if png.exists() else None)
-            return {'message':f'已收集 {len(accepted)} 件待审核，跳过 {len(items)-len(accepted)} 件重复项'}
+            return {'count':len(accepted),'message':f'已收集 {len(accepted)} 件待审核，跳过 {len(items)-len(accepted)} 件重复项'}
 
     def execute(self,action,p):
         if action=='defaults':
@@ -308,8 +318,11 @@ class Studio:
             modes = ('energy','standard','premium','master','custom') if settings['mode']=='ask' else (settings['mode'],)
             result = []
             for mode in modes:
+                if mode=='custom' and settings['mode']=='ask' and 1+sum(settings['customTeam'].values())>settings['maxAgents']:
+                    result.append(dict(mode=mode,overBudget=True,team=settings['customTeam']))
+                    continue
                 cfg = settings_for_mode(explicit_mode=mode, settings=settings)
-                result.append({k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role')})
+                result.append({k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role','team')})
             return result
         if action not in ('search','info') and not self.personal.exists():
             catalog.init(self.personal,'personal','个人候选库')

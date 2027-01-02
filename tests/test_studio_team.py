@@ -125,6 +125,64 @@ class StudioTeamTests(unittest.TestCase):
                           'files_written': [f"proposals/{r['role']}.json", f"roles/{r['role']}.md"]})
         return plan
 
+    def _custom(self, integrators=2, reviewers=2, planners=0):
+        team=dict(planners=planners,designers=2,integrators=integrators,reviewers=reviewers)
+        plan=self._plan(mode='custom',settings={'customTeam':team,'maxAgents':8,'independentReview':False})
+        self.assertEqual(plan['settings']['team'],team)
+        T._store(self.out/'任务清单.json',plan)
+        for n,role in enumerate(('architect','facade')):
+            T._store(self.out/'proposals'/f'{role}.json',self._draft(role,[[1+n,1,1,'minecraft:stone']]))
+        return plan
+
+    def test_panel_dispatch_and_limits(self):
+        plan=self._custom(planners=1)
+        stages=T.staged_dispatch(plan)['stages']
+        self.assertEqual([len(stages[s]) for s in ('design','integrate','review')],[3,2,2])
+        self.assertEqual(len({c['args']['name'] for calls in stages.values() for c in calls}),7)
+        for m in plan['integrators']+plan['reviewers']:
+            self.assertEqual(m['prompt'].count(m['opinion_file']),4)
+        team=plan['settings']['team']
+        for invalid in (dict(team,integrators=4),dict(team,planners=True),dict(team,designers=1),dict(team,designers=-1)):
+            with self.assertRaises(ValueError):T.settings_for_mode('custom',customTeam=invalid)
+        with self.assertRaisesRegex(ValueError,'超过上限'):T.settings_for_mode('custom',customTeam=team,maxAgents=7)
+        with self.assertRaisesRegex(ValueError,'分工表'):T.settings_for_mode('custom',customTeam=team,variants=3)
+        solo=self._plan(mode='custom',customTeam={k:0 for k in team})
+        self.assertEqual(solo['settings']['headcount'],1)
+        self.assertEqual(T.dispatch_calls(solo),[])
+        self.assertEqual(self._custom(0,0)['settings']['headcount'],3)
+
+    def test_majority_and_tie_require_all_files(self):
+        plan=self._custom(3,1)
+        def vote(member,selection):
+            path=member['opinion_file']
+            T._store(self.out/path,dict(schema=T.SCHEMA_INTEGRATOR,choice='whole',select=selection,files_written=[path]))
+        vote(plan['integrators'][0],'architect')
+        vote(plan['integrators'][1],'facade')
+        with self.assertRaisesRegex(ValueError,'融合意见-3'):T.fuse(self.out)
+        vote(plan['integrators'][2],'facade')
+        result=T.fuse(self.out)
+        self.assertEqual(result['source_role'],'facade')
+        self.assertEqual(len(result['integrator_votes']),3)
+        self._custom(2,1)
+        with self.assertRaisesRegex(ValueError,'未过半'):T.fuse(self.out)
+        self.assertEqual(T.fuse(self.out,select='architect')['source_role'],'architect')
+
+    def test_reviewers_must_all_approve_the_same_build(self):
+        plan=self._custom(0,3)
+        T.render_comparison(self.out);T.fuse(self.out)
+        dest=self.out/'成品';dest.mkdir();lite=dest/'示例.litematic';lite.write_bytes(b'fixture')
+        gate=dest/'交付审查报告.json';T._store(gate,dict(ok=True,sha256=T._sha256(lite)))
+        evidence=dict(gate_ok=True,gate_sha256=T._sha256(gate),litematic_sha256=T._sha256(lite),
+                      comparison_sha256=T._sha256(self.out/'方案对比.png'),fusion_sha256=T._sha256(self.out/'融合方案.json'))
+        def write_review(i,verdict='pass',ev=evidence):
+            path=plan['reviewers'][i]['opinion_file']
+            T._store(self.out/path,dict(schema=T.SCHEMA_OPINION,files_written=[path],verdict=verdict,evidence=ev))
+        write_review(0);write_review(1)
+        self.assertNotEqual(T.review(self.out)['verdict'],'pass')
+        write_review(2,'rework');self.assertNotEqual(T.review(self.out)['verdict'],'pass')
+        write_review(2,ev=dict(evidence,gate_sha256='old'));self.assertNotEqual(T.review(self.out)['verdict'],'pass')
+        write_review(2);self.assertEqual(T.review(self.out)['verdict'],'pass')
+
     def test_constraints_reject_stacking_and_self_score(self):
         plan = self._setup_design('standard')
         a = self._draft('architect', [[1, 1, 1, 'minecraft:stone']])

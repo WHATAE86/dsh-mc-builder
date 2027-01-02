@@ -126,6 +126,25 @@ def check_volume(size: Any) -> tuple[int, int, int]:
 
 
 # --------------------------------------------------------------------------- 模式与人数
+ROLE_LIMITS = {'planners': 1, 'designers': 4, 'integrators': 3, 'reviewers': 3}
+
+
+def validate_team(team, cap=MAX_HEADCOUNT):
+    """Explicit teams never silently lose an assigned role."""
+    if not isinstance(team, dict) or set(team) != set(ROLE_LIMITS):
+        raise ValueError('请分别指定规划、设计、融合和验收人数')
+    for key, limit in ROLE_LIMITS.items():
+        _int(team[key], key, 0, limit)
+    total = 1 + sum(team.values())
+    if total > cap:
+        raise ValueError(f'含主管共 {total} 人，超过上限 {cap}，请减员或提高人数上限')
+    if total > 1 and not team['designers']:
+        raise ValueError('团队建造至少需要 1 名设计师；只用主管时请将其他角色全部设为 0')
+    if team['integrators'] and team['designers'] < 2:
+        raise ValueError('独立融合需要至少 2 份方案，请增加设计师或把融合人数设为 0')
+    return total
+
+
 def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
                       selection: str = "auto", settings: dict | None = None,
                       explicit_mode: str | None = None, **overrides: Any) -> dict[str, Any]:
@@ -188,13 +207,25 @@ def settings_for_mode(mode: str = "standard", *, reuse: str = "mixed",
         drafts = max(1, drafts)
         if desired > drafts:
             downgraded.append(f"设计稿角色由 {desired} 降级到 {drafts}")
-    total = 1 + drafts + int(short) + int(fuse_role) + int(independent_review)
+    team = dict(planners=int(short), designers=drafts, integrators=int(fuse_role), reviewers=int(independent_review))
+    explicit = overrides.get('customTeam', ui.get('customTeam', {}))
+    if effective == 'custom' and explicit != {}:
+        validate_team(explicit, cap)
+        team = dict(explicit)
+        if 'variants' in overrides and desired != max(1,team['designers']):
+            raise ValueError('已指定自定义分工，不能用 --variants 改变设计人数，请修改分工表')
+        if 'independentReview' in overrides and bool(overrides['independentReview']) != bool(team['reviewers']):
+            raise ValueError('已指定自定义分工，请在分工表中修改独立验收人数')
+        drafts,short = team['designers'],bool(team['planners'])
+        fuse_role,independent_review = bool(team['integrators']),bool(team['reviewers'])
+        downgraded = []
+    total = 1 + sum(team.values())
     if total > cap or total > MAX_HEADCOUNT:
         raise ValueError(f"人数计算 {total} 超出上限 {cap}")
     return dict(mode=effective, reuse=reuse, selection=selection, headcount=total,
                 subagents=total - 1, maxAgents=cap, drafts=drafts, short=short,
                 fuse_role=fuse_role, independent_review=independent_review,
-                downgraded=downgraded,
+                downgraded=downgraded,team=team,
                 variants=max(1, drafts),
                 retries=_int(base["retries"], "retries", 0, 3),
                 research=bool(base["research"]), extract=bool(base["extract"]),
@@ -238,6 +269,32 @@ def _role_prompt(spec: dict, plan: dict, cfg: dict) -> str:
         "局部原点，无重复坐标；短任务可省略）、warnings、files_written。"
         "不得提交 .litematic 叠加，不得填写自评分；融合选优由 CLI 依据客观约束与数据指标决定。"
     )
+
+
+def _panel(template, count, focuses):
+    members = []
+    for n in range(count):
+        member = dict(template)
+        original = member['opinion_file']
+        suffix = f'-{n+1}' if n else ''
+        member['role'] += suffix
+        member['agent'] += suffix
+        path = original.replace('.json', suffix+'.json')
+        member['opinion_file'] = path
+        member['owned_files'] = [path]
+        member['prompt'] = member['prompt'].replace(original, path)
+        if count > 1:
+            member['description'] = focuses[n]
+            member['prompt'] += (f"\n独立席位 {n+1}/{count}，重点：{focuses[n]}。仍须检查完整方案。"
+                                 f"不读取同组意见。只写 {path}，files_written 必须为 ['{path}']。")
+        members.append(member)
+    return members
+
+
+def _members(plan, role):
+    # Keep old project files with only one integrator/reviewer readable.
+    singular = plan.get(role)
+    return plan.get(role+'s', [singular] if singular else [])
 
 
 def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
@@ -303,6 +360,10 @@ def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
             "evidence:{gate_ok:bool, gate_sha256:'...', litematic_sha256:'...', comparison_sha256:'...', fusion_sha256:'...'}, "
             "issues:[], notes:'...', files_written:['评审/独立意见.json']}。"
         )
+    integrators = _panel(integrator, cfg['team']['integrators'],
+                         ('融合 · 整体构图与轮廓', '融合 · 动线与结构衔接', '融合 · 材料与细节统一'))
+    reviewers = _panel(reviewer, cfg['team']['reviewers'],
+                       ('验收 · 需求与视觉', '验收 · 支撑与玩家通行', '验收 · 室内与版本一致性'))
     return {
         "schema": SCHEMA_PLAN,
         "out": str(Path(out).resolve()),
@@ -315,8 +376,8 @@ def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
                    "agents": cfg["subagents"], "retries": cfg["retries"],
                    **cfg["budget"]},
         "roles": roles,
-        "integrator": integrator,
-        "reviewer": reviewer,
+        "integrator": integrators[0] if integrators else None, 'integrators':integrators,
+        "reviewer": reviewers[0] if reviewers else None, 'reviewers':reviewers,
         "slots": [r["slot"] for r in roles if r["kind"] == "draft"],
         "stage_order": (["design", "preview", "check", "integrate", "fuse", "deliver", "review"]
                         if integrator else ["design", "preview", "check", "fuse", "deliver", "review"]),
@@ -332,16 +393,11 @@ def dispatch_calls(plan: dict, *, stage: str = "design",
                  "args": {"description": f"{r['role']}: {r['direction']}",
                           "name": r["agent"], "prompt": r["prompt"]}}
                 for r in plan["roles"]]
-    if stage == "integrate" and plan.get("integrator"):
-        r = plan["integrator"]
-        return [{"tool": "subagent", "stage": "integrate", "role": r["role"],
+    if stage in ('integrate','review'):
+        members = _members(plan, 'integrator' if stage=='integrate' else 'reviewer')
+        return [{"tool": "subagent", "stage": stage, "role": r["role"],
                  "args": {"description": r["description"], "name": r["agent"],
-                          "prompt": r["prompt"]}}]
-    if stage == "review" and plan.get("reviewer"):
-        r = plan["reviewer"]
-        return [{"tool": "subagent", "stage": "review", "role": r["role"],
-                 "args": {"description": r["description"], "name": r["agent"],
-                          "prompt": r["prompt"]}}]
+                          "prompt": r["prompt"]}} for r in members]
     if stage == "rework":
         role_names = {r["role"] for r in plan["roles"]}
         return [{"tool": "send_message", "stage": "rework", "role": role,
@@ -525,15 +581,18 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
         and plan["data_version"] > 0 and len(plan.get("size", [])) == 3,
         f"DataVersion={plan.get('data_version')} size={plan.get('size')}")
     roles = plan.get("roles", [])
-    headcount = 1 + len(roles) + int(bool(plan.get("integrator"))) + int(bool(plan.get("reviewer")))
+    integrators, reviewers = _members(plan,'integrator'), _members(plan,'reviewer')
+    headcount = 1 + len(roles) + len(integrators) + len(reviewers)
     cap = cfg.get("maxAgents", MAX_HEADCOUNT)
-    add("headcount_budget", 1 <= headcount <= cap <= MAX_HEADCOUNT,
+    add("headcount_budget", 1 <= headcount <= cap <= MAX_HEADCOUNT and headcount==cfg['headcount'],
         f"headcount={headcount}(含主管/融合/评审) <= {cap}; energy={cfg.get('mode')=='energy'}")
     add("energy_zero_subagents", cfg.get("mode") != "energy" or headcount == 1,
         "energy 仅主管，无子智能体" if cfg.get("mode") == "energy" else "非 energy")
+    actual_team = dict(planners=sum(r['kind']=='short' for r in roles), designers=sum(r['kind']=='draft' for r in roles),
+                       integrators=len(integrators), reviewers=len(reviewers))
     add("staged_integrator_reviewer",
-        bool(plan.get('integrator')) == bool(cfg.get('fuse_role'))
-        and bool(plan.get('reviewer')) == bool(cfg.get('independent_review')),
+        bool(integrators) == bool(cfg.get('fuse_role')) and actual_team == cfg.get('team',actual_team)
+        and bool(reviewers) == bool(cfg.get('independent_review')),
         "融合与独立评审按实际席位分阶段派发")
     add("budget_retries", 0 <= cfg.get("retries", -1) <= 3, f"retries={cfg.get('retries')}")
     add("delivery_policy", "deliver.py" in plan.get("delivery_policy", "")
@@ -544,7 +603,7 @@ def check_constraints(out: str | Path) -> dict[str, Any]:
     names: list[str] = []
     agents: list[str] = []
     iso_ok = True
-    for r in roles + [x for x in (plan.get("integrator"), plan.get("reviewer")) if x]:
+    for r in roles + integrators + reviewers:
         names.append(r.get("role"))
         agents.append(r.get("agent"))
         for f in r.get("owned_files", []):
@@ -634,14 +693,47 @@ def _rank(proposals: dict[str, dict], plan: dict) -> list[str]:
     return sorted(drafts, key=score, reverse=True)
 
 
-def _integrator_opinion(out: Path) -> dict | None:
-    p = out / "融合/融合意见.json"
-    if not p.is_file():
-        return None
-    op = _load(p)
-    if op.get("schema") != SCHEMA_INTEGRATOR:
-        raise ValueError("融合意见 schema 不是 mc-studio/integrator/1")
-    return op
+def _opinions(out, plan, role, schema):
+    members = _members(plan, role)
+    count = plan['settings'].get('team', {}).get(role+'s', int(bool(plan.get(role))))
+    if len(members) != count:
+        raise ValueError('意见席位与计划不符')
+    template = INTEGRATOR_SPEC if role == 'integrator' else REVIEWER_SPEC
+    for n, member in enumerate(members):
+        path = template['opinion_file'].replace('.json', f'-{n+1}.json') if n else template['opinion_file']
+        if member.get('opinion_file') != path:
+            raise ValueError('意见文件与分工不一致')
+        op = _load(out/path) if (out/path).is_file() else None
+        if not isinstance(op,dict) or op.get('schema')!=schema or (count > 1 and op.get('files_written')!=[path]):
+            op = None
+        yield path,op
+
+
+def _consensus(out, plan, overridden):
+    votes = {}
+    choices = {}
+    valid = {r['role'] for r in plan['roles'] if r['kind']=='draft'}
+    for path,op in _opinions(out,plan,'integrator',SCHEMA_INTEGRATOR):
+        if op is None:
+            raise ValueError(f'缺少独立融合角色意见或格式错误：{path}，请先派发 integrate 阶段')
+        choice,select,parts = op.get('choice'),op.get('select'),op.get('parts')
+        if choice=='whole' and isinstance(select,str) and select in valid and not parts:
+            vote = {'choice':'whole','select':select}
+        elif choice=='parts' and isinstance(parts,dict) and parts and not select and all(
+                slot and isinstance(r,str) and r in valid for slot,r in parts.items()):
+            vote = {'choice':'parts','parts':parts}
+        elif choice=='auto' and not parts and not select and len(_members(plan,'integrator'))==1:
+            vote = {'choice':'auto'}
+        else:
+            raise ValueError(f'{path}：请明确选择有效的整稿或部件组合')
+        votes[path] = vote
+        key=json.dumps(vote,sort_keys=True,ensure_ascii=False)
+        choices[key] = choices.get(key,0)+1
+    if not votes: return None, votes
+    winner = max(choices,key=choices.get)
+    if choices[winner]*2 <= len(votes) and not overridden:
+        raise ValueError('融合意见未过半，请展示分歧并由用户指定 --select 或 --parts：'+str(votes))
+    return json.loads(winner), votes
 
 
 def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
@@ -653,18 +745,16 @@ def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
     cfg = plan["settings"]
     if not check_constraints(out)['ok']:
         raise ValueError('设计稿约束未通过，请先修复后再融合')
-    opinion = _integrator_opinion(out) if plan.get('integrator') else None
     if cfg.get('selection') == 'manual' and not select and not parts:
         raise ValueError('manual 模式必须由用户明确选择 select/parts，不能用融合意见代替')
+    opinion,votes = _consensus(out,plan,bool(select or parts))
     override = False
-    if opinion and choice == "auto" and not select and not parts:
+    if opinion and not select and not parts:
         choice = opinion.get("choice", "auto")
         select = opinion.get("select")
         parts = opinion.get("parts")
     elif opinion and (choice != "auto" or select or parts):
         override = True
-    if plan.get("integrator") and opinion is None and cfg.get("mode") != "energy":
-        raise ValueError("缺少独立融合角色意见 融合/融合意见.json，请先派发 integrate 阶段")
     if parts:
         choice = "parts"
     elif select:
@@ -750,21 +840,14 @@ def fuse(out: str | Path, *, choice: str = "auto", select: str | None = None,
                   "integrator_opinion": "融合/融合意见.json" if opinion else None,
                   "integrator_override": override,
                   "conflicts": [], "warnings": warnings, "stacking": False}
+    result['integrator_votes'] = votes
+    if opinion and not override and result.get('source_role'):
+        result['select_reason'] = '独立融合意见过半' if len(votes)>1 else '独立融合意见'
     _store(out / "融合方案.json", result)
     return result
 
 
 # --------------------------------------------------------------------------- 评审与有限返工
-def _opinion(out: Path) -> dict | None:
-    p = out / "评审/独立意见.json"
-    if not p.is_file():
-        return None
-    op = _load(p)
-    if op.get("schema") != SCHEMA_OPINION:
-        raise ValueError("独立意见 schema 不是 mc-studio/independent-opinion/1")
-    return op
-
-
 def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = None) -> dict[str, Any]:
     """读取成品闸门与独立评审意见；绝不自行假设通过。"""
     out = Path(out)
@@ -774,7 +857,7 @@ def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = 
     comp = _load(out / "方案对比.json") if (out / "方案对比.json").is_file() else {}
     chk = _load(out / "约束检查.json") if (out / "约束检查.json").is_file() else {}
     props = load_proposals(out)
-    op = _opinion(out)
+    opinions = list(_opinions(out,plan,'reviewer',SCHEMA_OPINION))
     lites = sorted((out / "成品").glob("*.litematic")) if (out / "成品").is_dir() else []
     lite_sha = _sha256(lites[0]) if len(lites) == 1 else None
     gate_file = out / '成品' / '交付审查报告.json'
@@ -786,21 +869,22 @@ def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = 
     sheet_ok = sheet.is_file() and _sha256(sheet) == comp.get('sheet_sha256')
     needs_independent = bool(cfg.get("independent_review"))
 
-    ev = (op or {}).get("evidence", {})
-    opinion_ok = not needs_independent
+    results = []
+    opinion_ok = not needs_independent and not opinions
     # 实际核对独立意见里的证据摘要，不接受空口通过
     if needs_independent:
         gate_file = out / "成品" / "交付审查报告.json"
         gate_sha = _sha256(gate_file) if gate_file.is_file() else None
         comp_sha = comp.get("sheet_sha256")
         fus_sha = _sha256(out / "融合方案.json") if (out / "融合方案.json").is_file() else None
-        opinion_ok = bool(
-            op and op.get("verdict") == "pass" and ev.get("gate_ok") is True
-            and gate_ok and ev.get("gate_sha256") == gate_sha
-            and (ev.get("litematic_sha256") == lite_sha if lite_sha else False)
-            and (ev.get("comparison_sha256") == comp_sha if comp_sha else False)
-            and fus_sha and ev.get('fusion_sha256') == fus_sha and sheet_ok
-        )
+        for path, op in opinions:
+            ev = (op or {}).get('evidence',{})
+            passed = bool(op and isinstance(ev,dict) and op.get('verdict')=='pass' and not op.get('issues')
+                          and ev.get('gate_ok') is True and gate_ok and ev.get('gate_sha256')==gate_sha
+                          and ev.get('litematic_sha256')==lite_sha and ev.get('comparison_sha256')==comp_sha
+                          and fus_sha and ev.get('fusion_sha256')==fus_sha and sheet_ok)
+            results.append(dict(file=path,ok=passed,issues=(op or {}).get('issues',[])))
+        opinion_ok = bool(results) and all(r['ok'] for r in results)
 
     checks = [
         {"id": "R1", "name": "角色文件隔离与溯源",
@@ -823,10 +907,12 @@ def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = 
          "detail": "最终成品需由 deliver.py + review_gate.py 出具 PASS 报告"},
         {"id": "R7", "name": "成品后的独立评审意见",
          "ok": opinion_ok,
-         "detail": ("读取 评审/独立意见.json 并核对摘要" if needs_independent
+         "detail": (f"独立验收通过 {sum(r['ok'] for r in results)}/{len(results)}" if needs_independent
                     else "由主管核读 0.8 闸门（无独立评审子智能体）")},
     ]
     issues = [f"{c['id']} {c['name']}" for c in checks if not c["ok"]]
+    issues.extend(f"{r['file']}：{str(r['issues'])[:240] if r['issues'] else '意见缺失、未通过或证据不符'}"
+                  for r in results if not r['ok'])
     rec_p = out / "评审记录.json"
     history = _load(rec_p) if rec_p.is_file() else []
     if not isinstance(history, list):
@@ -850,6 +936,7 @@ def review(out: str | Path, *, rework: bool = False, gate_report: dict | None = 
               "checks": checks, "issues": issues, "retries_used": retries_used,
               "max_retries": max_retries, "rework_issued": rework_issued,
               "independent_review": needs_independent,
+              'review_results': results,
               "review_agent": plan["reviewer"]["agent"] if plan.get("reviewer") else None,
               "tool_calls": calls,
               "proposal_files": {k: v.get("file", "") for k, v in props.items()},

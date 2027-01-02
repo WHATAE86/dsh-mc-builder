@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     const MODE_KEYS = ['ask', 'energy', 'standard', 'premium', 'master', 'custom']
     const REUSE_KEYS = ['mixed', 'reuse', 'original', 'specified']
     const SELECTION_KEYS = ['auto', 'manual']
+    const TEAM_LIMITS = { planners:1, designers:4, integrators:3, reviewers:3 }
 
     const DEFAULT_SETTINGS = {
       mode: 'ask',
@@ -34,6 +35,7 @@ window.__ModuleLoader__.load({
       memory: true,
       github: 'https://github.com/WHATAE86/mc-building-library.git',
       selected: [],
+      customTeam: {},
     }
 
     const DICT = {
@@ -168,7 +170,7 @@ window.__ModuleLoader__.load({
         'sync.import': '导入 ZIP / 目录',
         'sync.importPath': '整库 ZIP 或库文件夹的完整路径',
         'sync.collect': '收集到待审核区',
-        'sync.collectPath': '项目候选包的完整路径',
+        'sync.collectPath': '候选 ZIP 或所在成品文件夹的完整路径',
         'sync.export': '导出备份',
         'sync.exportPath': '保存到新文件（含 .zip 后缀）',
         'sync.check': '检查更新',
@@ -188,8 +190,9 @@ window.__ModuleLoader__.load({
         'sync.ready': '共 {count} 件，可导出 {ready} 件',
         'sync.choose': '请先选库。只做本地备份不需要联网。',
         'sync.newParts': '从建筑成品收集新构件',
-        'sync.collectHint': '只想收下刚建好的楼梯或家具？粘贴交付目录里的「候选构件.zip」路径。它们进入个人候选库，不会新建库或上传。',
-        'sync.reviewHint': '下一步：在「构件库 → 候选」打开详情，将状态改为「已验证」，再复制到自己的库。',
+        'sync.collectHint': '① 打开「设置 → 构件提炼」。成品通过验收且有合适零件时，项目里才会生成「候选构件.zip」。② 在电脑上右键该文件 → 复制文件地址，粘贴到下方，不用解压。',
+        'sync.reviewHint': '③ 收集后只进入本机个人候选库。点「查看待审核构件」→「详情」→ 把状态改为「已验证」。想分类保存，再选目标库并点「复制入库」。不上传、不自动选用。',
+        'sync.collectExample': '也可粘贴只含一个候选包的文件夹路径。整库 ZIP 走「库管理」，这里不能直接导入投影。',
         'sync.review': '查看待审核构件',
         'sync.download': '从 GitHub 下载',
         'sync.linkHelp': '本地库不能直接上传。要跨设备使用它，可先导出 ZIP；要同步，请选择从 GitHub 下载的库。',
@@ -208,7 +211,7 @@ window.__ModuleLoader__.load({
         'sync.reverted': '本机已恢复到所选版本，GitHub 未改变。',
         'sync.invalidUrl': '仓库地址需符合 https://github.com/owner/name.git',
         'settings.modeTitle': '运行模式',
-        'settings.modeHint': '控制谁来设计、谁来验收。第一次建议选「标准」；多人和返工通常会消耗更多 Token。',
+        'settings.modeHint': '想单独调设计、融合或验收人数？选「自定义」。多人和返工通常会消耗更多 Token。',
         'settings.reuseTitle': '复用策略',
         'settings.reuseHint': '决定建筑零件从哪里来，不改变团队人数。',
         'help.ask': '每次开工前再选模式。下方对照表按当前人数和方案上限计算。',
@@ -216,7 +219,20 @@ window.__ModuleLoader__.load({
         'help.standard': '只做一稿，最多 3 人。适合日常建筑，人数足够时可另请 AI 验收。',
         'help.premium': '最多 6 人。适合大型建筑群，可比较不同草模，再择优融合。',
         'help.master': '最多 8 人、4 稿。适合重点项目；人数仍受右侧上限约束。',
-        'help.custom': '按你设定的上限分配设计、融合与验收角色，不保证用满所有席位。',
+        'help.custom': '主管固定 1 人，其他角色按下方人数派发。不会自动减员，也不用把名额用满。',
+        'team.title': '自定义分工',
+        'team.planners': '场地规划', 'team.designers': '方案设计', 'team.integrators': '独立融合', 'team.reviewers': '独立验收',
+        'job.planners': '0–1 人，核对地形、留白和动线。0 人时由主管负责。',
+        'job.designers': '每人设计 1 份草模，最多 4 稿。全部设为 0 时由主管单建。',
+        'job.integrators': '0–3 人，分别比较构图、通行、细节。过半才采用，平票由你选；0 人由主管统筹。',
+        'job.reviewers': '0–3 人，独立检查观感、通行和室内。全部通过才算通过；0 人由主管复核。',
+        'team.count': '已分配 {used} / {limit} 人（含主管 1 人）',
+        'team.excess': '超出 {n} 人。请减少人数或提高「最多智能体」，最多共 8 人。',
+        'team.needDraft': '团队至少要有 1 名设计师。只用主管时请将四项都设为 0。',
+        'team.needTwo': '独立融合需要至少 2 名设计师；只有一稿时请把融合人数设为 0。',
+        'team.reset': '按上限重新分配', 'team.adjust': '请调整自定义人数',
+        'team.budgetHint': '人数上限含主管。自定义时「方案数量」和「独立验收」改由分工表控制，其他模式的设置保留。返工 0–3 轮，0 为不自动返工。',
+        'team.counts': '规划 {p} · 设计 {d} · 融合 {i} · 验收 {r}',
         'help.mixed': '有合适的就用，没有就原创。通常不必手动选用。',
         'help.reuse': '先找兼容构件，尽量减少重复设计。没有合适的再原创。',
         'help.original': '从头设计，不调用已有构件。收藏和选用清单不会丢失。',
@@ -400,7 +416,7 @@ window.__ModuleLoader__.load({
         'sync.import': 'Import ZIP / directory',
         'sync.importPath': 'Absolute host path to ZIP or directory',
         'sync.collect': 'Collect delivery candidates',
-        'sync.collectPath': 'Absolute host path to candidate ZIP',
+        'sync.collectPath': 'Full path to the candidate ZIP or its output folder',
         'sync.export': 'Export ZIP',
         'sync.exportPath': 'Absolute host path for output ZIP',
         'sync.check': 'Check remote',
@@ -420,8 +436,9 @@ window.__ModuleLoader__.load({
         'sync.ready': '{ready} of {count} eligible for export',
         'sync.choose': 'Select a library first. Local backup works offline.',
         'sync.newParts': 'Collect parts from a finished build',
-        'sync.collectHint': 'Paste the project candidate ZIP path to add parts to your private review queue. No new library or upload.',
-        'sync.reviewHint': 'Open a candidate’s details, set its status to Verified and copy it to your library.',
+        'sync.collectHint': '1. Enable extraction. A passed build with suitable parts can produce a candidate ZIP. 2. Copy and paste its file path below. Do not unzip.',
+        'sync.reviewHint': '3. Review candidates → Details → Verified. Choose a destination to copy the part. No automatic upload or selection.',
+        'sync.collectExample': 'A folder with exactly one candidate ZIP also works. Import full libraries in Libraries; schematics are not candidate packs.',
         'sync.review': 'Review candidates',
         'sync.download': 'Download from GitHub',
         'sync.linkHelp': 'Use ZIP to transfer a local library. For sync, select a GitHub library.',
@@ -440,7 +457,7 @@ window.__ModuleLoader__.load({
         'sync.reverted': 'Restored locally. GitHub was not changed.',
         'sync.invalidUrl': 'Expected https://github.com/owner/name.git',
         'settings.modeTitle': 'Operating mode',
-        'settings.modeHint': 'Main flow requires user choice, default Ask; controls build depth and agent scale',
+        'settings.modeHint': 'Choose Custom to set design, integration and review counts individually. More agents and rework cost extra tokens.',
         'settings.reuseTitle': 'Reuse strategy',
         'settings.reuseHint': 'Independent of mode; controls component reuse',
         'help.ask': 'Decide per project. Compare plans under your current limits below.',
@@ -448,7 +465,20 @@ window.__ModuleLoader__.load({
         'help.standard': 'One draft and up to three agents for daily builds.',
         'help.premium': 'Up to six agents comparing and combining complex designs.',
         'help.master': 'Up to eight agents and four drafts, subject to your limits.',
-        'help.custom': 'Allocate design, integration and review within your limits. Not all seats need to be filled.',
+        'help.custom': 'One lead is fixed. Allocate other roles below. No automatic reductions or need to use every slot.',
+        'team.title': 'Custom assignments',
+        'team.planners': 'Site planning', 'team.designers': 'Designers', 'team.integrators': 'Integration', 'team.reviewers': 'Reviewers',
+        'job.planners': '0–1 checks terrain and paths. The lead handles this at zero.',
+        'job.designers': 'One draft each, up to four. Set all four roles to zero for solo.',
+        'job.integrators': '0–3 compare form, routes and details. Strict majority or you decide. Zero delegates to the lead.',
+        'job.reviewers': '0–3 independent checks. All must pass. At zero the lead reviews.',
+        'team.count': '{used} / {limit} agents including the lead',
+        'team.excess': 'Over by {n}. Reduce assignments or raise the limit (max 8).',
+        'team.needDraft': 'Teams need at least one designer. Set all roles to zero for solo.',
+        'team.needTwo': 'Use at least two designers for integration, or set integrators to zero.',
+        'team.reset': 'Reallocate automatically', 'team.adjust': 'Adjust custom team size',
+        'team.budgetHint': 'The limit includes the lead. Custom assignments replace the draft count and review switch here. Other modes keep their settings. Rework: 0–3 rounds; zero turns it off.',
+        'team.counts': 'Plan {p} · Design {d} · Merge {i} · Review {r}',
         'help.mixed': 'Reuse suitable parts and design the rest. No manual selection required.',
         'help.reuse': 'Look for compatible parts first; design new ones as needed.',
         'help.original': 'Design from scratch without library components.',
@@ -554,6 +584,11 @@ window.__ModuleLoader__.load({
 .mcb-estimate{display:flex;justify-content:space-between;gap:8px;font-size:12px;line-height:1.6;padding:6px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .mcb-estimate strong{flex-shrink:0}
 .mcb-estimate span{text-align:right;color:var(--dsw-alias-label-secondary)}
+.mcb-assignment{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:13px}
+.mcb-budget{display:flex;gap:5px;margin:10px 0}
+.mcb-budget i{flex:1;height:6px;background:var(--dsw-alias-border-l1);border-radius:4px}
+.mcb-budget i[data-used]{background:var(--dsw-alias-brand-primary)}
+.mcb-assignmentError{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:1.55;margin:6px 0}
 .mcb-saveBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:12px 20px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .mcb-stack{display:flex;flex-direction:column;gap:12px;min-width:0}
 .mcb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -918,12 +953,24 @@ window.__ModuleLoader__.load({
           useEffect(() => { void refresh() }, [refresh])
 
           const settings = settingsDraft || normalizeSettings(data && data.settings)
+          const custom = settings.mode === 'custom'
+          const allocation = settings.customTeam || {}
+          const automatic = !Object.keys(allocation).length
+          const assigned = automatic ? estimate?.find(row => row.mode === 'custom')?.team : allocation
+          const used = assigned ? 1 + Object.values(assigned).reduce((a,b)=>a+b,0) : 0
+          const teamError = !custom || !assigned ? '' : used > settings.maxAgents
+            ? formatVars(labelOf(t,'team.excess'), {n:used-settings.maxAgents})
+            : !assigned.designers && used>1 ? labelOf(t,'team.needDraft')
+              : assigned.integrators && assigned.designers<2 ? labelOf(t,'team.needTwo') : ''
+          const teamText = team => formatVars(labelOf(t,'team.counts'), {
+            p:team.planners, d:team.designers, i:team.integrators, r:team.reviewers,
+          })
           const savedRepo = data?.settings?.github ?? DEFAULT_SETTINGS.github
           const repoUrl = (paths.repoUrl ?? savedRepo).trim()
-          const teamInput = JSON.stringify({ mode: settings.mode, maxAgents: settings.maxAgents,
+          const teamInput = JSON.stringify({ mode: settings.mode, maxAgents: settings.maxAgents, customTeam:allocation,
             variants: settings.variants, independentReview: settings.independentReview })
           useEffect(() => {
-            if (tab !== 'settings' || !data) return
+            if (tab !== 'settings' || !data || teamError) return
             let active = true
             setEstimate(null)
             setEstimateError('')
@@ -934,7 +981,7 @@ window.__ModuleLoader__.load({
               } catch (error) { if (active) setEstimateError(error.message || String(error)) }
             }, 180)
             return () => { active = false; clearTimeout(timer) }
-          }, [tab, teamInput, !!data])
+          }, [tab, teamInput, !!data, teamError])
           const libraries = (data && data.libraries) || []
           const trash = data?.trash || []
           const syncTarget = libraries.find(lib => lib.id === syncLibrary)
@@ -1118,12 +1165,13 @@ window.__ModuleLoader__.load({
             })
           }
           function doCopyBrief() {
+            if (teamError) { notify(teamError,'error'); return }
             const chosen = Array.from(selectedKeys).sort()
             const lines = [
               (brief || '').trim(),
               `${labelOf(t, 'brief.mode')}: ${labelOf(t, `mode.${settings.mode}`)}`,
               `${labelOf(t, 'brief.reuse')}: ${labelOf(t, `reuse.${settings.reuse}`)}`,
-              `${labelOf(t, 'brief.variants')}: ${settings.variants}`,
+              custom && assigned ? teamText(assigned) : `${labelOf(t, 'brief.variants')}: ${settings.variants}`,
               `${labelOf(t, 'brief.selected')}: ${chosen.length ? chosen.join(', ') : labelOf(t, 'brief.none')}`,
             ]
             const text = lines.filter(Boolean).join('\n')
@@ -1526,6 +1574,7 @@ window.__ModuleLoader__.load({
                   h('section', { className: 'mcb-formCard' },
                     h('h3', null, icon('plus', 14), ' ', labelOf(t, 'sync.newParts')),
                     help('sync.collectHint'),
+                    help('sync.collectExample',true),
                     h('label', { className: 'mcb-label',htmlFor:'mcb-candidates' }, labelOf(t, 'sync.collectPath')),
                     h('div', { className: 'mcb-inlineForm' },
                       h('div', null,
@@ -1537,7 +1586,10 @@ window.__ModuleLoader__.load({
                       ),
                       h('button', {
                         type: 'button', className: 'mcb-btn', disabled: !!busy || !paths.collect.trim(),
-                        onClick: () => void execute(labelOf(t, 'sync.collect'), () => call('collect', { path: paths.collect.trim() }),{after:()=>setPath('collect','')}),
+                        onClick: () => void execute(labelOf(t, 'sync.collect'), () => call('collect', { path: paths.collect.trim() }),{after:result=>{
+                          setPath('collect','')
+                          if (result.count) browse('personal','candidate')
+                        }}),
                       }, labelOf(t, 'sync.collect')),
                     ),
                     help('sync.reviewHint',true),
@@ -1636,16 +1688,35 @@ window.__ModuleLoader__.load({
                       key: mode, type: 'button', className: 'mcb-choice',
                       'data-active': settings.mode === mode || undefined,
                       'aria-pressed': settings.mode === mode,
-                      onClick: () => patchSettings({ mode }),
+                      onClick: () => patchSettings({ mode, ...(teamError && mode!=='custom' ? {customTeam:data?.settings?.customTeam || {}} : {}) }),
                     }, labelOf(t, `mode.${mode}`))),
                   ),
                   help(`help.${settings.mode}`,true),
+                  custom && h('div',null,
+                    h('div',{className:'mcb-row',style:{justifyContent:'space-between'}},
+                      h('h3',null,labelOf(t,'team.title')),
+                      h('button',{type:'button',className:'mcb-btn mcb-sm',disabled:automatic,
+                        onClick:()=>patchSettings({customTeam:{}})},labelOf(t,'team.reset'))),
+                    assigned && h(React.Fragment,null,
+                      h('div',{className:'mcb-budget','aria-hidden':true},
+                        ...Array.from({length:settings.maxAgents},(_,index)=>h('i',{key:index,'data-used':index<used||undefined}))),
+                      h('strong',{style:{fontSize:13},'aria-live':'polite'},formatVars(labelOf(t,'team.count'),{used,limit:settings.maxAgents})),
+                      teamError && h('p',{role:'alert',className:'mcb-assignmentError'},teamError),
+                      ...Object.entries(TEAM_LIMITS).map(([key,limit])=>h('div',{className:'mcb-assignment',key},
+                        h('div',null,h('label',{htmlFor:`mcb-role-${key}`},labelOf(t,`team.${key}`)),
+                          h('p',{className:'mcb-hint',id:`mcb-job-${key}`},labelOf(t,`job.${key}`))),
+                        h('select',{className:'mcb-select',id:`mcb-role-${key}`,value:assigned[key],
+                          'aria-describedby':`mcb-job-${key}`,onChange:e=>patchSettings({customTeam:{...assigned,[key]:Number(e.target.value)}})},
+                          ...Array.from({length:limit+1},(_,n)=>h('option',{key:n,value:n},n))),
+                      )),
+                    ),
+                  ),
                   h('h3',null,labelOf(t,'help.preview')),
-                  h('div',{'aria-live':'polite'},estimateError || (estimate ? estimate.map(row =>
+                  h('div',{'aria-live':'polite'},teamError ? labelOf(t,'team.adjust') : estimateError || (estimate ? estimate.map(row =>
                     h('div',{key:row.mode,className:'mcb-estimate'},
                       h('strong',null,labelOf(t,`mode.${row.mode}`)),
-                      h('span',null,[formatVars(labelOf(t,'help.team'),{people:row.headcount,drafts:row.variants}),
-                        row.fuse_role && labelOf(t,'help.fusion'),labelOf(t,row.independent_review?'help.reviewOn':'help.reviewOff')].filter(Boolean).join(' · ')),
+                      h('span',null,row.overBudget ? labelOf(t,'team.adjust') : [formatVars(labelOf(t,'help.team'),{people:row.headcount,drafts:row.variants}),
+                        row.mode==='custom' ? teamText(row.team) : [row.fuse_role && labelOf(t,'help.fusion'),labelOf(t,row.independent_review?'help.reviewOn':'help.reviewOff')].filter(Boolean).join(' · ')].join(' · ')),
                     )) : labelOf(t,'common.loading'))),
                 ),
                 h('section',{className:'mcb-formCard'},
@@ -1694,12 +1765,12 @@ window.__ModuleLoader__.load({
                 ),
                 h('section', { className: 'mcb-formCard' },
                   h('h3', null, labelOf(t, 'settings.switches')),
-                  h('div', { className: 'mcb-numRow' },
+                  h('div', { className: 'mcb-numRow', style:custom ? {gridTemplateColumns:'repeat(2,1fr)'} : undefined },
                     ...[
                       ['maxAgents', labelOf(t, 'settings.maxAgents'), 1, 8],
                       ['variants', labelOf(t, 'settings.variants'), 1, 4],
                       ['retries', labelOf(t, 'settings.retries'), 0, 3],
-                    ].map(([key, title, min, max]) => h('div', { key },
+                    ].filter(([key])=>!custom || key!=='variants').map(([key, title, min, max]) => h('div', { key },
                       h('label', { className: 'mcb-label', htmlFor: `mcb-num-${key}` }, title),
                       h('input', {
                         id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
@@ -1711,14 +1782,15 @@ window.__ModuleLoader__.load({
                       }),
                     )),
                   ),
-                  help('help.numbers',true),
+                  help(custom?'team.budgetHint':'help.numbers',true),
+                  custom && assigned && h('strong',{style:{fontSize:12}},teamText(assigned)),
                   ...[
                     ['research', 'settings.research'],
                     ['extract', 'settings.extract'],
                     ['independentReview', 'settings.independentReview'],
                     ['split', 'settings.split'],
                     ['memory', 'settings.memory'],
-                  ].map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
+                  ].filter(([key])=>!custom || key!=='independentReview').map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
                     h('div', null, h('strong',null,labelOf(t,labelKey)),help(`help.${key}`)),
                     h('button', {
                       type: 'button', role: 'switch', className: 'mcb-switch',
@@ -1732,7 +1804,7 @@ window.__ModuleLoader__.load({
                 help('help.save'),
                 h('div',{className:'mcb-row'},settingsDirty && help('settings.unsaved'),
                   h('button',{type:'button',className:'mcb-btn','data-variant':'primary',
-                    disabled:!!busy || !settingsDirty || !!(settings.github && !validUrl(settings.github)),onClick:doSaveSettings},
+                    disabled:!!busy || !settingsDirty || !!teamError || !!(settings.github && !validUrl(settings.github)),onClick:doSaveSettings},
                     icon('check',14),labelOf(t,'settings.save'))),
               ),
             ),

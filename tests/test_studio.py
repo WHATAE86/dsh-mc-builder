@@ -32,6 +32,26 @@ class StudioFlow(unittest.TestCase):
     def call(self, action, **payload):
         return self.studio().execute(action, payload)
 
+    def test_collect_by_delivery_folder(self):
+        with self.assertRaisesRegex(ValueError,'没有候选包'):self.call('collect',path=str(self.base))
+        (self.base/'候选构件.zip').write_bytes(self.archive.read_bytes())
+        self.assertEqual(self.call('collect',path=str(self.base))['count'],1)
+        self.assertEqual(self.call('collect',path=str(self.base))['count'],0)
+        (self.base/'候选构件_2.zip').write_bytes(self.archive.read_bytes())
+        with self.assertRaisesRegex(ValueError,'多个候选包'): self.call('collect',path=str(self.base))
+
+    def test_custom_settings_round_trip(self):
+        team=dict(planners=0,designers=2,integrators=2,reviewers=1)
+        opts=dict(mode='custom',customTeam=team,maxAgents=6)
+        self.call('settings',settings=opts)
+        self.assertEqual(self.call('defaults')['customTeam'],team)
+        self.assertEqual(self.call('estimate',settings=opts)[0]['team'],team)
+        with self.assertRaises(ValueError):self.call('settings',settings=dict(opts,maxAgents=5))
+        self.assertEqual(self.call('defaults')['maxAgents'],6)
+        basic=dict(opts,mode='ask',maxAgents=4)
+        self.assertTrue(self.call('estimate',settings=basic)[-1]['overBudget'])
+        self.assertEqual(self.call('estimate',settings=dict(opts,mode='energy'))[0]['headcount'],1)
+
     def test_create_local_copy_and_transfer(self):
         with patch('studio.repository.clone') as clone, patch('studio.repository.publish') as publish:
             uid = self.call('create', name='  我的东方建筑  ')['library']
