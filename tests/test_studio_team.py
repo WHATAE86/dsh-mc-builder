@@ -276,6 +276,25 @@ class StudioTeamTests(unittest.TestCase):
         r2 = T.review(self.out, rework=True, gate_report={'ok': False})
         self.assertFalse(r2['rework_issued'])  # standard? premium retries=1 → 有限返工
 
+    def test_roster_requires_separate_confirmation_before_native_args(self):
+        def run(*args):
+            r = subprocess.run([sys.executable, '-B', '-X', 'utf8', str(S / 'studio_team.py'),
+                                *args, '--out', str(self.out)], capture_output=True, text=True, encoding='utf8')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout)
+        plan = self._plan(mode='premium')
+        T._store(self.out / '任务清单.json', plan)
+        listing = run('roster')
+        self.assertEqual(listing['status'], 'confirmation_required')
+        self.assertEqual(run('dispatch','--stage','design','--emit'), listing)
+        self.assertEqual(listing['calls'], [])
+        self.assertNotIn('prompt', str(listing))
+        self.assertEqual(run('roster','--confirmed',listing['digest'])['status'], 'confirmed')
+        for stage in ('design','integrate','review'):
+            self.assertEqual(run('dispatch','--stage',stage,'--emit'), T.dispatch_calls(plan,stage=stage))
+        self.assertEqual(T.roster(self.out, self._plan(mode='energy'))['status'], 'solo')
+        self.assertEqual(T.roster(self.out, self._plan(mode='master'))['status'], 'confirmation_required')
+
     def test_cli_plan_dispatch_settings_file(self):
         settings = {'mode': 'ask', 'reuse': 'reuse', 'selection': 'manual',
                     'maxAgents': 8, 'retries': 0, 'independentReview': False}

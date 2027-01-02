@@ -24,13 +24,33 @@ class ProjectBatches(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.out=Path(temp.name).resolve()
 
-    def plan(self,**changes):
+    def plan(self,*,approved=True,**changes):
         opts=dict(maxAgents=8,projectLimit=30,customTeam=TEAM,autoBatch=True,tokenBudget=0,
                   roleModels={'roofers':dict(provider='test',model='roof-model')})
         opts.update(changes)
         plan=t.make_plan('测试住宅',self.out,mode='custom',settings=opts,size=[33,24,33],data_version=5023)
         t._store(self.out/'任务清单.json',plan)
+        if approved and plan['settings']['subagents']:
+            t.roster(self.out,plan,t.roster(self.out,plan)['digest'])
         return plan
+
+    def test_unconfirmed_team_cannot_start_or_reserve_work(self):
+        for mode in ('auto','manual','assisted'):
+            with self.subTest(mode=mode):
+                plan=self.plan(approved=False,management=dict(mode=mode,showPlan=False))
+                listing=run.next_batch(self.out,limit=8,running=1,resume=True)
+                self.assertEqual(listing['status'],'confirmation_required')
+                self.assertEqual(listing['calls'],[])
+                self.assertEqual(listing['headcount'],30)
+                self.assertEqual(len(listing['members']),29)
+                self.assertNotIn('prompt',str(listing))
+                self.assertTrue(any(row['model']=={'provider':'test','model':'roof-model'} for row in listing['members']))
+                self.assertFalse((self.out/'派发进度.json').exists())
+        t.roster(self.out,plan,listing['digest'])
+        changed=self.plan(approved=False,roleModels={},management=dict(mode='assisted'))
+        with self.assertRaises(ValueError):t.roster(self.out,changed,listing['digest'])
+        self.assertEqual(run.next_batch(self.out,limit=8,running=1)['status'],'confirmation_required')
+        self.assertFalse((self.out/'派发进度.json').exists())
 
     def test_runtime_capacity_and_no_duplicate_reservations(self):
         self.plan()

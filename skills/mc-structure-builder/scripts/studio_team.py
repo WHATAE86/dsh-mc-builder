@@ -759,19 +759,48 @@ def dispatch_calls(plan: dict, *, stage: str = "design",
     return []
 
 
+def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
+    """Summarize the plan without tool arguments. Only the lead records user assent."""
+    cfg = plan['settings']
+    digest = hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True,
+                                      separators=(',', ':')).encode('utf8')).hexdigest()
+    receipt = out / '分工确认.json'
+    if confirmed is not None:
+        if confirmed != digest:
+            raise ValueError('分工与展示的计划不一致，请重新展示并确认')
+        if cfg['subagents']:
+            _store(receipt, dict(digest=digest))
+    approved = receipt.is_file() and _load(receipt).get('digest') == digest
+    status = ('solo' if not cfg['subagents'] else
+              'confirmed' if approved else 'confirmation_required')
+    groups = {'short':'planners', 'draft':'designers', 'integrate':'integrators', 'review':'reviewers'}
+    rows = []
+    for group in ('roles','integrators','builders','reviewers'):
+        for member in plan.get(group, []):
+            job = member.get('job') or groups[member['kind']]
+            rows.append(dict(stage=member['stage'], job=JOB_SPECS[job]['label'],
+                             agent=member['agent'], model=_model_args(cfg,job) or '跟随 DSH 默认',
+                             work=member.get('direction') or member.get('description') or JOB_SPECS[job]['task']))
+    return dict(status=status, digest=digest, calls=[], team=cfg['team'],
+                headcount=cfg['headcount'] + cfg.get('extraSeats',0), lead=1,
+                order=plan['stage_order'], members=rows, fusionPhases=cfg.get('fusionPhases',[]),
+                reusePanel=cfg.get('management',{}).get('reusePanel',True),
+                hint='主管按实际项目补齐负责区域、工作内容和执行顺序，展示名单后单独确认；未确认不得委派。')
+
+
 def staged_dispatch(plan: dict) -> dict[str, Any]:
     if plan.get('extended'):
         batches = _batches(plan)
         return {"native_tools": NATIVE_TOOLS,
                 "note": "扩展团队按 prepare→design→integrate→build→review 顺序受控分批派发；"
-                        "派发指令.json 仅作计划，请使用 studio_run.py next 逐批执行",
+                        "仅作计划，先用 roster 展示并确认分工，再用 studio_run.py next 逐批执行",
                 "sequence": plan['stage_order'],
                 "stages": {s: dispatch_calls(plan, stage=s) for s in EXTENDED_STAGES},
                 "batches": batches, "batchCount": len(batches),
                 "peak": plan['settings'].get('peak'),
                 "runner": "studio_run.py next", "extended": True}
     return {"native_tools": NATIVE_TOOLS,
-            "note": "按 stage_order 分阶段派发；主控调用 subagent 后自然结束当轮等待返回，不轮询",
+            "note": "仅作计划，先用 roster 展示并确认分工，按 stage_order 分阶段真实派发，不轮询",
             "sequence": plan["stage_order"],
             "stages": {s: dispatch_calls(plan, stage=s) for s in ("design", "integrate", "review")}}
 
@@ -1637,6 +1666,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--studio', action='store_true', help='读取工坊默认选项，不导出远端地址')
     p.add_argument("--settings-json", help="UI settings JSON 内联（兼容别名）")
 
+    roster_cmd = sub.add_parser('roster', parents=[common])
+    roster_cmd.add_argument('--confirmed', metavar='DIGEST', help='仅在用户明确批准已展示的名单后登记该计划摘要')
     d = sub.add_parser("dispatch", parents=[common])
     d.add_argument("--stage", default="all", choices=["all", "design", "integrate", "review"])
     d.add_argument("--emit", action="store_true")
@@ -1691,8 +1722,16 @@ def main(argv: list[str] | None = None) -> int:
                "subagents": plan["settings"]["subagents"],
                "stage_order": plan["stage_order"], "downgraded": plan["settings"]["downgraded"]})
         return 0
+    if args.cmd == 'roster':
+        short(roster(out, _load(out / '任务清单.json'), args.confirmed))
+        return 0
     if args.cmd == "dispatch":
         plan = _load(out / "任务清单.json")
+        if args.emit and not plan.get('extended'):
+            listing = roster(out, plan)
+            if listing['status'] == 'confirmation_required':
+                short(listing)
+                return 0
         data = staged_dispatch(plan)
         _store(out / "派发指令.json", data)
         if plan.get('extended'):

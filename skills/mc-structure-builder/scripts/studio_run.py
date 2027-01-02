@@ -238,6 +238,8 @@ def next_batch(folder, *, limit, running, spent=0, usage=None, resume=False, del
         if not delegation and plan['settings']['subagents']:
             return {'status':'unavailable','calls':[],'choices':['solo','pause'],
                     'message':'当前不能派发子智能体。可确认改由主管单人建造（无独立验收）或暂停，已有成果保留。'}
+        listing=T.roster(out,plan)
+        if listing['status']=='confirmation_required':return listing
         state=T._load(path) if path.exists() else dict(plan=stamp,spent=0,reserved=LEAD_ESTIMATE,pending=[],waves=0)
         if state['plan']!=stamp:raise ValueError('分工已更改，请另建项目目录')
         if usage is not None:
