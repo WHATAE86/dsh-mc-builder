@@ -18,11 +18,9 @@ window.__ModuleLoader__.load({
     const STATUS_KEYS = ['featured', 'verified', 'candidate', 'retired']
     const FIXED_TEAMS = ['standard', 'premium', 'master']
     const MODE_KEYS = ['ask', 'energy', ...FIXED_TEAMS, 'smart', 'custom']
-    const MODEL_POLICIES = ['default', 'auto', 'quality', 'speed', 'economy', 'manual']
+    const MODEL_POLICIES = ['default', 'auto']
     const PARALLEL_MODES = ['custom', 'save', 'balanced', 'fast', 'host']
     const PARALLEL_SEATS = { save: 4, balanced: 8, fast: 16 }
-    const DRAFT_QUALITIES = ['quick', 'standard', 'fine', 'high']
-    const SCHEDULES = ['dependencies', 'batch']
     const REUSE_KEYS = ['mixed', 'reuse', 'original', 'specified']
     const SELECTION_KEYS = ['auto', 'manual']
     const ROLE_KEYS = [
@@ -104,7 +102,7 @@ window.__ModuleLoader__.load({
       modelPolicy: 'default',
       seatModels: {},
       parallelMode: 'custom',
-      draftQuality: 'standard',
+      draftQuality: 'auto',
       scheduling: 'dependencies',
       maxAgents: 6,
       projectLimit: 30,
@@ -137,44 +135,21 @@ window.__ModuleLoader__.load({
         'tab.settings': '进阶',
         'tab.browse': '浏览构件',
         'home.start': '新建会话 → 建筑生成',
-        'home.guide': '关闭工坊后，选择这个预设并描述想建的建筑。保存设置不会开工。',
+        'home.guide': '保存不会开工。新建「建筑生成」会话，描述需求即可。草稿精度和施工安排由 AI 决定。',
         'home.mode': '建造模式',
         'home.selection': '谁来选稿',
         'home.auto': 'AI 选稿',
         'home.manual': '我来选',
         'home.reuse': '构件使用',
         'home.original': '从头原创',
-        'home.more': '分工、模型、预算与方案',
+        'home.more': '模型、构件和预算',
         'home.team': '岗位人数',
         'home.custom': '如需逐岗编辑人数，请选「自定义团队」。',
         'home.modelPolicy': '模型分配',
         'modelPolicy.default': '跟随默认',
-        'modelPolicy.auto': 'AI 智能选择',
-        'modelPolicy.quality': '质量优先',
-        'modelPolicy.speed': '速度优先',
-        'modelPolicy.economy': '费用优先',
-        'modelPolicy.manual': '手动指定',
-        'policyHelp.default': '所有子智能体跟随 DSH 默认模型。已指定的岗位、席位模型和锁会保留，但本次不使用。',
-        'policyHelp.auto': '主管按任务从已授权模型中选择，保留指定席位和岗位模型锁。',
-        'policyHelp.quality': '优先考虑任务质量，可能增加用时和费用。保留指定席位和岗位模型锁。',
-        'policyHelp.speed': '优先考虑响应速度，不保证实际耗时。保留指定席位和岗位模型锁。',
-        'policyHelp.economy': '优先考虑降低费用，不保证最低价。保留指定席位和岗位模型锁。',
-        'policyHelp.manual': '在进阶页指定岗位或单个席位。先用席位模型，其次是岗位模型，其余跟随 DSH。',
-        'models.disabled': '当前不允许主管自动选模。可在进阶的「模型分配」中开启。',
-        'models.confirm': '此策略需要允许主管从授权目录中选模。确认同时开启自动选模？原有席位和岗位模型锁不变。',
-        'models.role': '岗位',
-        'models.all': '全岗统一',
-        'models.one': '单个席位',
-        'models.number': '席位编号（1–127）',
-        'models.inherit': '不指定，按分配策略执行',
-        'models.override': '席位设置优先于岗位设置。编号从 1 开始；未启用的席位只保留设置，不增加人数。',
-        'models.inspect': '检查已指定项（{count}）',
-        'models.check': '检查或修改…',
-        'models.invalid': '有 {count} 项不在当前授权目录中，请在「检查已指定项」中查看。',
-        'models.mark': '不可用',
-        'models.current': '当前计划：该岗位 {count} 席。',
-        'models.idle': '第 {seat} 席仅保存偏好，本次不派发。',
-        'models.undecided': '席位数待本次组队提案确认。',
+        'modelPolicy.auto': 'AI 自动选择',
+        'policyHelp.default': '助手使用 DSH 默认模型。',
+        'policyHelp.auto': 'AI 只从 DSH 已授权的模型中按任务选择，开工前展示结果。',
         'parallel.live': '预估峰值未扣除宿主占用；实际派发以 DSH 剩余名额为准。',
         'home.cost': '多人协作和返工可能增加用量。',
         'home.limits': '项目上限 {agents} 人 · Token 预算 {tokens}',
@@ -404,17 +379,14 @@ window.__ModuleLoader__.load({
         'team.needTwo': '融合师还没有可处理的成果。请选择有人的融合范围，或安排至少两稿并勾选方案设计。',
         'team.needScope': '「{role}」有多人竞争。请在「跨阶段融合 → 融合范围」勾选该岗位，或把该岗位改为分工。',
         'team.depth': '多人开工需要 DSH「设置 → 子智能体」中的最大递归深度至少为 1，无需开启团队任务板。',
-        'team.needBatch': '单个阶段人数超过并发设置。请开启「自动分批」、提高并发或减少该阶段人数。',
         'team.reset': '改回自动分配', 'team.adjust': '请先按上方提示调整人数',
         'team.budgetHint': '手动分工时，方案数量与独立验收由岗位人数决定。返工 0–3 轮，0 表示不自动返工。',
-        'team.autoHint': '自动分配时可设 1–4 稿。手动填写分工后，改由方案设计人数决定。返工 0–3 轮。',
         'team.example30': '填入 30 人示例',
         'team.example30Hint': '示例为 29 名助手和 1 名主管，保留已锁人数及现有上限。点岗位旁的「？」看例子；保存不会启动任务。',
         'team.recommendNote': '点岗位旁「？」可看通俗例子和小型 / 普通 / 大型建议人数；建议仅供参考，不是限制。',
         'team.researchOffNote': '「资料检索」已关闭：建筑参考调研岗位仅使用本地资料，不联网。',
         'team.fixLimit': '把项目总人数改为 {used}',
         'team.fixSeats': '把同时工作上限改为 2',
-        'team.fixBatch': '开启自动分批',
         'team.fixZero': '清零全部分工',
         'team.counts': '共 {used} 人 · 准备 {p} · 设计 {d} · 融合 {i} · 施工 {b} · 验收 {r}',
         'team.onlySolo': '仅主管 1 人',
@@ -429,22 +401,10 @@ window.__ModuleLoader__.load({
         'parallelMode.fast': '高速 · 16 个子智能体',
         'parallelMode.host': '宿主实时上限',
         'help.parallelMode': '只有自定义人数包含主管。其他档位限制同时工作的子智能体数量，实际并发由宿主按实时可用名额决定。',
-        'settings.draftQuality': '首轮草稿精度',
-        'draftQuality.quick': '快速 · 1.5 万方块',
-        'draftQuality.standard': '标准 · 5 万方块',
-        'draftQuality.fine': '精细 · 10 万方块',
-        'draftQuality.high': '高精度 · 20 万方块',
-        'help.draftQuality': '每份首轮设计稿的非空气方块数上限。草模可缩尺，不限制最终成品。',
-        'settings.scheduling': '调度方式',
-        'scheduling.dependencies': '按依赖补位',
-        'scheduling.batch': '按批次执行',
-        'help.scheduling': '按依赖补位：前置任务完成且有空位时继续派发。按批次执行：等当前批次结束再开始下一批。',
-        'settings.autoBatch': '自动分批',
-        'help.autoBatch': '人数超过并发上限时，允许按调度方式分批派发；关闭后超出上限会报错。',
         'settings.tokenBudget': 'Token 预算（0 为不限）',
         'help.tokenBudget': '本次任务的计划用量门槛，0 表示不限，范围 0–100000000；派发前按预估或实际累计（可用时）核对，预计超出仍可保存；不中断已开始的调用，也不是账单硬上限。',
         'settings.budgetTitle': '人数与用量预算',
-        'settings.budgetNote': 'Token 预估来自后端按人数和阶段计算的计划值（含主管 6000，准备 2500/人、设计 8000/人、融合 4000/人、施工 6000/人、验收 3500/人，不含返工），仅供规划，不等于真实计费。',
+        'settings.budgetNote': 'AI 在限额内安排工作。预估不含返工，不是账单上限。',
         'settings.presets': '团队方案',
         'settings.presetName': '方案名称',
         'settings.presetSave': '保存为方案',
@@ -458,14 +418,6 @@ window.__ModuleLoader__.load({
         'settings.presetOverwriteTitle': '覆盖同名方案？',
         'settings.presetOverwriteMessage': '已有方案「{name}」。确认用当前团队配置覆盖它？',
         'settings.presetHint': '方案只保存团队配置和预算，不动构件库偏好；载入后仍需点「保存设置」。',
-        'settings.modelToggle': '模型',
-        'settings.modelCustom': '已指定模型',
-        'settings.modelRefresh': '刷新模型目录',
-        'settings.modelUnavailable': '没有可选的已授权模型。请先在 DSH 授权并刷新，或使用「跟随默认」。',
-        'settings.modelExpired': '原选择已不可用，请清除或重新选择：',
-        'settings.modelAvailable': '仅列出已授权模型。主管始终使用当前会话模型。',
-        'settings.modelError': '模型目录读取失败：{message}。请刷新后重试。',
-        'settings.modelClear': '清除此项',
         'mgmt.title': '主管管理方式',
         'mgmt.hint': '这里设置自定义团队的管理方式。AI 智能组队始终由主管推荐、你来确认，不改这里的选择。',
         'mgmt.mode.auto': 'AI 全权管理',
@@ -475,21 +427,11 @@ window.__ModuleLoader__.load({
         'mgmt.help.assisted': '主管给出建议后先展示团队，等你确认才开工；硬预算与锁同样必须尊重。',
         'mgmt.help.manual': '主管按下方分工表执行，不更改人数。模型另按「模型分配」设置。',
         'mgmt.more': '权限与项目调整',
-        'mgmt.routeOn': '自动选模：开（限授权模型）',
-        'mgmt.routeOff': '自动选模：关',
-        'mgmt.locks': '已锁 {counts} 项人数 · {models} 项模型',
+        'mgmt.locks': '已锁 {counts} 项人数',
         'mgmt.countLock': '锁定人数',
         'mgmt.countUnlock': '解锁人数',
         'mgmt.countLockHint': '锁定后主管建议不会改动此人数；填 0 表示不单独派 AI，由主管或相邻岗位顺带完成。',
         'mgmt.countUnlockHint': '人数未锁定，主管在 auto / assisted 模式下可按需求提议调整。',
-        'mgmt.modelLock': '锁定模型',
-        'mgmt.modelUnlock': '解锁模型',
-        'mgmt.modelLockHint': '锁定后主管不会替此岗位换模型；未指定模型时就是锁「跟随 DSH」。',
-        'mgmt.modelUnlockHint': '自动选模时，主管可为未锁定岗位选择已授权模型。',
-        'mgmt.modelLockedFollow': '已锁：跟随 DSH',
-        'mgmt.modelLockedCustom': '已锁模型',
-        'mgmt.autoModels': '允许主管自动选模',
-        'mgmt.help.autoModels': '只从已授权模型里为未锁定岗位选模，不更改已指定席位。',
         'mgmt.dynamic': '允许项目调整',
         'mgmt.help.dynamic': '开工后可为未派发的后续工作调整人手；已派发、已完成和在途工作不会改动。',
         'mgmt.addRoles': '允许中途启用 0 人岗位',
@@ -571,9 +513,8 @@ window.__ModuleLoader__.load({
         'help.fusion': '独立融合',
         'help.save': '保存后，在新建的「建筑生成」会话里描述建筑。这里不会直接开工。',
         'settings.selectionTitle': '评选方式',
-        'settings.variants': '方案数量',
         'settings.retries': '返工次数',
-        'settings.switches': '流程开关',
+        'settings.switches': '构件与流程',
         'settings.research': '资料检索',
         'settings.extract': '构件提炼',
         'settings.independentReview': '独立验收',
@@ -612,44 +553,21 @@ window.__ModuleLoader__.load({
         'tab.settings': 'Advanced',
         'tab.browse': 'Browse',
         'home.start': 'New session → 建筑生成',
-        'home.guide': 'Close the workshop, choose this preset in a new session and describe your build. Saving does not start a build.',
+        'home.guide': 'Saving does not start a build. Describe your project in a new session; AI handles draft detail and scheduling.',
         'home.mode': 'Build mode',
         'home.selection': 'Pick the design',
         'home.auto': 'Let AI pick',
         'home.manual': 'I’ll pick',
         'home.reuse': 'Components',
         'home.original': 'Design from scratch',
-        'home.more': 'Roles, models, budget & presets',
+        'home.more': 'Models, components & budget',
         'home.team': 'Role counts',
         'home.custom': 'Choose Custom team to edit individual role counts.',
         'home.modelPolicy': 'Model assignment',
         'modelPolicy.default': 'Follow default',
-        'modelPolicy.auto': 'AI selection',
-        'modelPolicy.quality': 'Quality first',
-        'modelPolicy.speed': 'Speed first',
-        'modelPolicy.economy': 'Cost first',
-        'modelPolicy.manual': 'Manual',
-        'policyHelp.default': 'All subagents use the DSH default. Saved role and seat choices and model locks are kept but not applied.',
-        'policyHelp.auto': 'The lead selects authorized models by task, respecting seat overrides and role model locks.',
-        'policyHelp.quality': 'Prioritize task quality, possibly at higher cost or latency. Seat overrides and model locks still apply.',
-        'policyHelp.speed': 'Favor faster responses without guaranteeing runtime. Seat overrides and model locks still apply.',
-        'policyHelp.economy': 'Favor lower costs without guaranteeing the lowest price. Seat overrides and model locks still apply.',
-        'policyHelp.manual': 'Assign roles or individual seats in Advanced. Seat choices override role choices; other seats follow DSH.',
-        'models.disabled': 'Auto selection is off. Enable it under Model assignment in Advanced.',
-        'models.confirm': 'This policy needs permission to choose authorized models. Enable auto selection as well? Seat assignments and role model locks are kept.',
-        'models.role': 'Role',
-        'models.all': 'Entire role',
-        'models.one': 'One seat',
-        'models.number': 'Seat number (1–127)',
-        'models.inherit': 'Unassigned · use policy',
-        'models.override': 'Seat choices override role choices. Numbers start at 1. Unused seats retain their settings without adding agents.',
-        'models.inspect': 'Review assignments ({count})',
-        'models.check': 'Inspect or change…',
-        'models.invalid': '{count} assignments are missing from the authorized catalog. See Review assignments.',
-        'models.mark': 'Unavailable',
-        'models.current': 'Current plan: {count} seats for this role.',
-        'models.idle': 'Seat {seat} saves a preference only; it will not run this time.',
-        'models.undecided': 'Seat counts depend on the next team proposal.',
+        'modelPolicy.auto': 'AI auto-select',
+        'policyHelp.default': 'Use the DSH default for all assistants.',
+        'policyHelp.auto': 'AI chooses from models authorized in DSH and shows the choices before launch.',
         'parallel.live': 'Estimated peaks exclude other host activity. Launches use only available DSH slots.',
         'home.cost': 'More agents and rework can increase usage.',
         'home.limits': 'Up to {agents} agents · Token budget: {tokens}',
@@ -879,17 +797,14 @@ window.__ModuleLoader__.load({
         'team.needTwo': 'Select a scope with contributors, or enable design integration with at least two drafts.',
         'team.needScope': 'Multiple {role} entries compete. Include this role in cross-stage integration scope or switch to split work.',
         'team.depth': 'For multiple agents, set maximum depth to at least 1 in DSH Settings → Subagents. The team board is optional.',
-        'team.needBatch': 'A stage exceeds the requested concurrency. Enable Auto batching, raise concurrency or reduce that stage.',
         'team.reset': 'Back to automatic', 'team.adjust': 'Fix the allocation above first',
         'team.budgetHint': 'Manual assignments determine drafts and independent review. Rework: 0–3 rounds; zero disables automatic rework.',
-        'team.autoHint': 'Choose 1–4 drafts for automatic allocation. Manual assignments use the number of designers instead. Rework: 0–3 rounds.',
         'team.example30': 'Fill 30-agent example',
         'team.example30Hint': 'Example: 29 helpers and 1 lead. Locked counts and current limits stay intact. Click ? for examples. Saving starts no tasks.',
         'team.recommendNote': 'Click ? beside each role for a plain example and small / normal / large suggested counts; suggestions are not limits.',
         'team.researchOffNote': 'Research is off: the architecture research role uses local material only, with no network lookup.',
         'team.fixLimit': 'Set project total to {used}',
         'team.fixSeats': 'Set concurrent limit to 2',
-        'team.fixBatch': 'Enable auto batching',
         'team.fixZero': 'Clear all roles',
         'team.counts': '{used} agents · Prepare {p} · Design {d} · Integrate {i} · Build {b} · Review {r}',
         'team.onlySolo': 'Lead only (1)',
@@ -904,22 +819,10 @@ window.__ModuleLoader__.load({
         'parallelMode.fast': 'Fast · 16 subagents',
         'parallelMode.host': 'Live host limit',
         'help.parallelMode': 'Only Custom includes the lead. Other presets limit concurrent subagents. The host determines actual concurrency based on live capacity.',
-        'settings.draftQuality': 'First-round drafts',
-        'draftQuality.quick': 'Quick · 15k blocks',
-        'draftQuality.standard': 'Standard · 50k blocks',
-        'draftQuality.fine': 'Fine · 100k blocks',
-        'draftQuality.high': 'High · 200k blocks',
-        'help.draftQuality': 'Non-air block limit per first-round draft. Drafts can be scaled down. The final build is not limited by this setting.',
-        'settings.scheduling': 'Scheduling',
-        'scheduling.dependencies': 'By dependency',
-        'scheduling.batch': 'By batch',
-        'help.scheduling': 'By dependency: start ready tasks as slots open. By batch: wait for the current batch to finish before starting the next.',
-        'settings.autoBatch': 'Auto batching',
-        'help.autoBatch': 'Allow the scheduler to split work when a stage exceeds concurrency. Turning this off reports an error instead.',
         'settings.tokenBudget': 'Token budget (0 = unlimited)',
         'help.tokenBudget': 'Planned usage threshold for this task, 0 for unlimited, 0–100000000. Checked before dispatch against the estimate or actual usage when available; it does not stop in-flight calls and is not a billing cap.',
         'settings.budgetTitle': 'Capacity & token budget',
-        'settings.budgetNote': 'Token estimates come from the backend plan based on headcount and stages (lead 6000, prepare 2500/agent, design 8000/agent, integrate 4000/agent, build 6000/agent, review 3500/agent; rework excluded). Planning guide only, not actual billing.',
+        'settings.budgetNote': 'AI works within these limits. Estimates exclude rework and are not billing caps.',
         'settings.presets': 'Team presets',
         'settings.presetName': 'Preset name',
         'settings.presetSave': 'Save preset',
@@ -933,14 +836,6 @@ window.__ModuleLoader__.load({
         'settings.presetOverwriteTitle': 'Overwrite existing preset?',
         'settings.presetOverwriteMessage': 'A preset named “{name}” already exists. Replace it with the current team configuration?',
         'settings.presetHint': 'Presets store only team configuration and budget, not library preferences; loading still requires Save settings.',
-        'settings.modelToggle': 'Model',
-        'settings.modelCustom': 'Custom model set',
-        'settings.modelRefresh': 'Refresh model list',
-        'settings.modelUnavailable': 'No authorized models available. Grant access in DSH and refresh, or choose Follow default.',
-        'settings.modelExpired': 'Unavailable. Clear or replace this selection: ',
-        'settings.modelAvailable': 'Only authorized models are listed. The lead always uses the session model.',
-        'settings.modelError': 'Could not read model catalog: {message}. Refresh to retry.',
-        'settings.modelClear': 'Clear selection',
         'mgmt.title': 'Supervisor management',
         'mgmt.hint': 'Set management for your custom team. AI team setup always asks you to confirm the proposal and leaves this choice unchanged.',
         'mgmt.mode.auto': 'AI manages',
@@ -950,21 +845,11 @@ window.__ModuleLoader__.load({
         'mgmt.help.assisted': 'The supervisor proposes a team and waits for your confirmation before starting; hard budgets and locks still apply.',
         'mgmt.help.manual': 'The lead keeps your role counts. Model assignment is configured separately.',
         'mgmt.more': 'Authority & project adjustments',
-        'mgmt.routeOn': 'Auto model: on (authorized only)',
-        'mgmt.routeOff': 'Auto model: off',
-        'mgmt.locks': '{counts} headcount locks · {models} model locks',
+        'mgmt.locks': '{counts} headcount locks',
         'mgmt.countLock': 'Lock headcount',
         'mgmt.countUnlock': 'Unlock headcount',
         'mgmt.countLockHint': 'Locked counts are never changed by supervisor proposals. 0 means no separate AI for this role — the lead or a neighbouring role covers it.',
         'mgmt.countUnlockHint': 'Count is unlocked; supervisor may propose changes in Auto / Assisted mode.',
-        'mgmt.modelLock': 'Lock model',
-        'mgmt.modelUnlock': 'Unlock model',
-        'mgmt.modelLockHint': 'The supervisor will not replace this role\'s model. With no model chosen, this locks Follow DSH.',
-        'mgmt.modelUnlockHint': 'Automatic selection can assign authorized models to unlocked roles.',
-        'mgmt.modelLockedFollow': 'Locked: Follow DSH',
-        'mgmt.modelLockedCustom': 'Model locked',
-        'mgmt.autoModels': 'Allow supervisor auto model choice',
-        'mgmt.help.autoModels': 'Chooses authorized models for unlocked roles without changing seat overrides.',
         'mgmt.dynamic': 'Allow project adjustments',
         'mgmt.help.dynamic': 'Allows adjusting headcount for undispatched later work after start; dispatched, finished and in-flight work is unchanged.',
         'mgmt.addRoles': 'Allow enabling 0-headcount roles',
@@ -1046,9 +931,8 @@ window.__ModuleLoader__.load({
         'help.fusion': 'Integrator',
         'help.save': 'Save, then describe the project in a new building session. Saving does not start a build.',
         'settings.selectionTitle': 'Selection',
-        'settings.variants': 'Variants',
         'settings.retries': 'Reworks',
-        'settings.switches': 'Workflow switches',
+        'settings.switches': 'Components & workflow',
         'settings.research': 'Research',
         'settings.extract': 'Component extraction',
         'settings.independentReview': 'Independent review',
@@ -1170,11 +1054,6 @@ window.__ModuleLoader__.load({
 .mcb-collabRow .mcb-select{width:auto;min-width:112px;flex:none}
 .mcb-lockBadges{display:flex;gap:6px;flex-wrap:wrap}
 .mcb-suggestRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.mcb-modelBtn{min-height:25px;padding:2px 7px;font-size:11px}
-.mcb-modelFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;align-items:end}
-.mcb-modelFields>*{min-width:0}
-.mcb-modelFields .mcb-label{margin:0}
-.mcb-modelFields .mcb-label>*{margin-top:5px}
 .mcb-presetBar{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .mcb-presetPick,.mcb-presetName{flex:1;min-width:170px;max-width:270px}
 .mcb-budgetGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px}
@@ -1281,7 +1160,7 @@ window.__ModuleLoader__.load({
 .mcb-confirm p{margin:0 0 14px;color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:1.55}
 .mcb-brief{margin:10px 20px 0;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);max-height:30%;overflow:auto}
 .mcb-dialog{box-sizing:border-box}
-.mcb-dialog:has(.mcb-homeShell){width:min(660px,96vw);height:min(552px,92dvh)}
+.mcb-dialog:has(.mcb-homeShell){width:min(600px,96vw);height:min(448px,92dvh)}
 .mcb-dialog:has(.mcb-homeShell .mcb-brief){height:min(760px,92dvh)}
 .mcb-shell :is(button,select,input,textarea):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .mcb-shell .mcb-tab:focus-visible{outline-offset:-3px}
@@ -1404,37 +1283,6 @@ window.__ModuleLoader__.load({
         result[key] = Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0
       })
       return result
-    }
-    function normalizeRoleModels(models, keys = ROLE_KEYS) {
-      const source = models && typeof models === 'object' ? models : {}
-      const result = {}
-      keys.forEach(key => {
-        const entry = source[key]
-        if (entry && typeof entry === 'object') {
-          const provider = typeof entry.provider === 'string' ? entry.provider : ''
-          const model = typeof entry.model === 'string' ? entry.model : ''
-          if (provider.trim() || model.trim()) result[key] = { provider: provider.trim(), model: model.trim() }
-        }
-      })
-      return result
-    }
-    function isSeatNumber(value) {
-      return /^[1-9]\d{0,2}$/.test(value) && Number(value) <= 127
-    }
-    function normalizeSeatModels(models) {
-      const result = {}
-      for (const role of ROLE_KEYS) {
-        const seats = models?.[role]
-        if (!seats || typeof seats !== 'object' || Array.isArray(seats)) continue
-        const numbers = Object.keys(seats).filter(isSeatNumber)
-        const entries = normalizeRoleModels(seats, numbers)
-        if (Object.keys(entries).length) result[role] = entries
-      }
-      return result
-    }
-    function roleModelKey(entry) {
-      if (!entry || !entry.provider || !entry.model) return ''
-      return JSON.stringify([entry.provider, entry.model])
     }
     function normalizeManagement(raw) {
       const src = raw && typeof raw === 'object' ? raw : {}
@@ -1641,28 +1489,22 @@ window.__ModuleLoader__.load({
         }
         function normalizeSettings(input) {
           const raw = input && typeof input === 'object' ? input : {}
-          const roleModels = normalizeRoleModels(raw.roleModels)
           const management = normalizeManagement(raw.management)
-          let modelPolicy = MODEL_POLICIES.includes(raw.modelPolicy) ? raw.modelPolicy : DEFAULT_SETTINGS.modelPolicy
-          if (raw.modelPolicy === undefined && ['custom', 'smart'].includes(raw.mode)) {
-            if (Object.keys(roleModels).length || management.modelLocks.length) modelPolicy = 'manual'
-            else if ((raw.mode === 'smart' || management.mode !== 'manual') && management.autoModels) modelPolicy = 'auto'
-          }
+          const modelPolicy = raw.modelPolicy === 'auto' && management.autoModels ? 'auto' : 'default'
           return Object.assign({}, DEFAULT_SETTINGS, raw, {
             selected: Array.isArray(raw.selected) ? raw.selected.slice() : [],
             modelPolicy,
             parallelMode: PARALLEL_MODES.includes(raw.parallelMode) ? raw.parallelMode : DEFAULT_SETTINGS.parallelMode,
-            draftQuality: DRAFT_QUALITIES.includes(raw.draftQuality) ? raw.draftQuality : DEFAULT_SETTINGS.draftQuality,
-            scheduling: SCHEDULES.includes(raw.scheduling) ? raw.scheduling : DEFAULT_SETTINGS.scheduling,
+            draftQuality: 'auto', scheduling: 'dependencies',
             maxAgents: clampInt(raw.maxAgents, 1, 128, DEFAULT_SETTINGS.maxAgents),
             projectLimit: clampInt(raw.projectLimit, 1, 128, DEFAULT_SETTINGS.projectLimit),
             tokenBudget: clampInt(raw.tokenBudget, 0, 100000000, DEFAULT_SETTINGS.tokenBudget),
             variants: clampInt(raw.variants, 1, 4, DEFAULT_SETTINGS.variants),
             retries: clampInt(raw.retries, 0, 3, DEFAULT_SETTINGS.retries),
-            autoBatch: raw.autoBatch === undefined ? DEFAULT_SETTINGS.autoBatch : !!raw.autoBatch,
+            autoBatch: true,
             customTeam: raw.customTeam && typeof raw.customTeam === 'object' && Object.keys(raw.customTeam).length
               ? normalizeTeam(raw.customTeam) : {},
-            roleModels, management, seatModels: normalizeSeatModels(raw.seatModels),
+            roleModels: {}, seatModels: {}, management: { ...management, modelLocks: [] },
           })
         }
         function validUrl(url) {
@@ -1779,12 +1621,8 @@ window.__ModuleLoader__.load({
           const [remote, setRemote] = useState(null)
           const [newName, setNewName] = useState('')
           const [estimate, setEstimate] = useState(null)
-          const [modelsInfo, setModelsInfo] = useState(null)
-          const modelsSeq = useRef(0)
           const [presetName, setPresetName] = useState('')
           const [selectedPreset, setSelectedPreset] = useState('')
-          const [modelRole, setModelRole] = useState('designers')
-          const [modelSeat, setModelSeat] = useState(null)
           const [openGroups, setOpenGroups] = useState({
             manageMore: false, fusionScopes: false, fusionCollab: false,
           })
@@ -1859,7 +1697,6 @@ window.__ModuleLoader__.load({
           const smart = settings.mode === 'smart'
           const fixed = FIXED_TEAMS.includes(settings.mode)
           const multiplayer = settings.mode !== 'energy'
-          const automaticModels = !['default', 'manual'].includes(settings.modelPolicy)
           const allocation = settings.customTeam || {}
           const automatic = !Object.keys(allocation).length
           const teamInput = JSON.stringify(teamPresetPayload(settings))
@@ -1877,13 +1714,10 @@ window.__ModuleLoader__.load({
           const used = 1 + ROLE_KEYS.reduce((sum, key) => sum + (assigned[key] || 0), 0) + fusionPreview.extraSeats
           const checkedTeam = !custom || awaitingTeam ? null : assigned
           const checkedUsed = used
-          const checkedSizes = checkedTeam ? stageSizes(checkedTeam) : sizes
           // Presets count subagents, while the legacy custom limit includes the lead.
           // Only the host can determine live capacity (including the host preset).
           const customParallel = settings.parallelMode === 'custom'
           const requestedSeats = customParallel ? settings.maxAgents - 1 : PARALLEL_SEATS[settings.parallelMode]
-          const checkedOverflow = checkedTeam && requestedSeats !== undefined &&
-            STAGES.some(stage => checkedSizes[stage.id] > requestedSeats)
           const missingScope = checkedTeam?.integrators && STAGES.find(s => s.id === 'build').roles.find(key =>
             checkedTeam[key] > 1 && mgmt.collaboration[key] === 'compete' &&
             (!mgmt.fusionScopes.includes(key) || !fusionPreview.phases.includes('build')))
@@ -1892,15 +1726,12 @@ window.__ModuleLoader__.load({
             : checkedUsed > 1 && requestedSeats === 0 ? labelOf(t, 'team.needSeats')
               : checkedUsed > 1 && !checkedTeam.designers ? labelOf(t, 'team.needDraft')
                 : missingScope ? formatVars(labelOf(t, 'team.needScope'), { role: labelOf(t, `team.${missingScope}`) })
-                : checkedTeam.integrators && !fusionPreview.phases.length ? labelOf(t, 'team.needTwo')
-                  : !settings.autoBatch && checkedOverflow ? labelOf(t, 'team.needBatch') : ''
+                : checkedTeam.integrators && !fusionPreview.phases.length ? labelOf(t, 'team.needTwo') : ''
           const teamFix = !checkedTeam ? null : checkedUsed > settings.projectLimit && checkedUsed <= 128
             ? { label: formatVars(labelOf(t, 'team.fixLimit'), { used: checkedUsed }), patch: { projectLimit: checkedUsed } }
             : checkedUsed > 1 && requestedSeats === 0
               ? { label: labelOf(t, 'team.fixSeats'), patch: { maxAgents: 2 } }
-              : !settings.autoBatch && checkedOverflow
-                ? { label: labelOf(t, 'team.fixBatch'), patch: { autoBatch: true } }
-                : null
+              : null
           const teamText = team => {
             const norm = normalizeTeam(team)
             const subs = Object.values(norm).reduce((a, b) => a + b, 0)
@@ -1971,25 +1802,6 @@ window.__ModuleLoader__.load({
                 tokens:settings.tokenBudget ? formatNumber(settings.tokenBudget) : labelOf(t,'home.noLimit')}),
             ].filter(Boolean).join(' · ')
           }
-          const loadModels = useCallback(async () => {
-            const seq = ++modelsSeq.current
-            setModelsInfo(null)
-            try {
-              const result = await call('models', {})
-              if (seq !== modelsSeq.current) return
-              setModelsInfo({
-                models: result?.available && Array.isArray(result.models) ? result.models.filter(roleModelKey) : [],
-                error: '',
-              })
-            } catch (error) {
-              if (seq === modelsSeq.current) setModelsInfo({ models: [], error: error?.message || String(error) })
-            }
-          }, [])
-          const needModels = !!data && multiplayer && (tab === 'settings' || (tab === 'home' && settings.modelPolicy !== 'default'))
-          useEffect(() => {
-            if (needModels) void loadModels()
-            return () => { ++modelsSeq.current }
-          }, [needModels, loadModels])
           const presets = Array.isArray(data?.presets) ? data.presets : []
           const preset = presets.find(entry => entry.name === selectedPreset) || null
           const libraries = (data && data.libraries) || []
@@ -2072,14 +1884,7 @@ window.__ModuleLoader__.load({
             } else patchSettings({ mode })
           }
           function choosePolicy(modelPolicy) {
-            if (mgmt.autoModels || ['default', 'manual'].includes(modelPolicy)) {
-              patchSettings({ modelPolicy })
-            } else {
-              confirmAction({
-                title: labelOf(t, 'mgmt.autoModels'), message: labelOf(t, 'models.confirm'),
-                run: () => patchSettings({ modelPolicy, management: { ...mgmt, autoModels: true } }),
-              })
-            }
+            patchSettings({ modelPolicy, management: { ...mgmt, autoModels: modelPolicy === 'auto' } })
           }
           function patchManagement(partial) {
             const current = settingsDraft?.management || normalizeSettings(data && data.settings).management
@@ -2102,13 +1907,6 @@ window.__ModuleLoader__.load({
               customTeam: nextTeam,
               management: normalizeManagement(Object.assign({}, mg, { countLocks })),
             })
-          }
-          function toggleModelLock(key) {
-            if (awaitingTeam) return
-            const mg = settings.management
-            const locked = mg.modelLocks.includes(key)
-            const modelLocks = locked ? mg.modelLocks.filter(entry => entry !== key) : mg.modelLocks.concat(key)
-            patchManagement({ modelLocks })
           }
           function applySuggestedTeam(size) {
             if (awaitingTeam) return
@@ -2301,33 +2099,6 @@ window.__ModuleLoader__.load({
                 { after: () => { if (selectedPreset === name) setSelectedPreset('') } }),
             })
           }
-          const availableModels = modelsInfo?.models || []
-          const catalog = new Map(availableModels.map(item => [roleModelKey(item), item]))
-          const bySeat = modelSeat !== null
-          const validSeat = !bySeat || isSeatNumber(modelSeat)
-          const roleLocked = mgmt.modelLocks.includes(modelRole)
-          const currentModel = bySeat ? settings.seatModels[modelRole]?.[modelSeat] : settings.roleModels[modelRole]
-          const assignments = []
-          if (needModels) for (const role of ROLE_KEYS) {
-            if (settings.roleModels[role]) assignments.push({ role, seat: null, entry: settings.roleModels[role] })
-            for (const [seat, entry] of Object.entries(settings.seatModels[role] || {})) assignments.push({ role, seat, entry })
-          }
-          const missingModel = entry => !!modelsInfo && !modelsInfo.error && !catalog.has(roleModelKey(entry))
-          const missingCount = assignments.filter(item => missingModel(item.entry)).length
-          function patchModel(value) {
-            if (!validSeat || (!bySeat && roleLocked)) return
-            const entry = catalog.get(value)
-            if (value && !entry) return
-            const next = { ...(bySeat ? settings.seatModels[modelRole] : settings.roleModels) }
-            const key = bySeat ? modelSeat : modelRole
-            if (entry) next[key] = { provider: entry.provider, model: entry.model }
-            else delete next[key]
-            if (!bySeat) return patchSettings({ roleModels: next })
-            const seatModels = { ...settings.seatModels }
-            if (Object.keys(next).length) seatModels[modelRole] = next
-            else delete seatModels[modelRole]
-            patchSettings({ seatModels })
-          }
           function doCopyBrief() {
             if (awaitingTeam) return
             if (teamError) { notify(teamError,'error'); return }
@@ -2402,7 +2173,7 @@ window.__ModuleLoader__.load({
             const isPair = key === 'selection'
             const caption = value => labelOf(t, isPair || value === 'original'
               ? `home.${value}` : `${key}.${value}`)
-            const tip = labelOf(t, key === 'mode' ? activeModeHelp : key === 'modelPolicy' ? `policyHelp.${selected}` : `help.${selected}`)
+            const tip = labelOf(t, key === 'mode' ? activeModeHelp : `help.${selected}`)
             return h('div', { className: 'mcb-homeField' },
               h('div', null,
                 isPair ? h('span', { id: 'mcb-selection' }, title) : h('label', { htmlFor: `mcb-quick-${key}` }, title),
@@ -2414,8 +2185,7 @@ window.__ModuleLoader__.load({
                   onClick: () => { if (selected !== value) patchSettings({ selection: value }) },
                 }, caption(value)))) : h('select', {
                   className: 'mcb-select', id: `mcb-quick-${key}`, value: selected,
-                  onChange: e => key === 'mode' ? chooseMode(e.target.value) : key === 'modelPolicy'
-                    ? choosePolicy(e.target.value) : patchSettings({ [key]: e.target.value }),
+                  onChange: e => chooseMode(e.target.value),
                 }, ...options.map(value => h('option', { key: value, value }, caption(value)))),
             )
           }
@@ -2429,74 +2199,16 @@ window.__ModuleLoader__.load({
                 onChange: e => patchSettings({ [key]: e.target.value }) },
               ...values.map(value => h('option', { key: value, value }, labelOf(t, `${key}.${value}`)))))
           }
-          function modelNotice() {
-            if (!modelsInfo) return null
-            if (modelsInfo.error) return help('settings.modelError', true, { message: modelsInfo.error })
-            if (!catalog.size) return help('settings.modelUnavailable', true)
-            if (missingCount) return help('models.invalid', true, { count: missingCount })
-            return null
-          }
           function modelEditor() {
-            const policy = settings.modelPolicy
-            const seats = fixed ? activePreview?.team?.[modelRole] :
-              custom && mgmt.mode === 'manual' && !awaitingTeam ? assigned[modelRole] : undefined
-            const currentKey = roleModelKey(currentModel)
-            const locked = !bySeat && roleLocked
-            const inspectLabel = formatVars(labelOf(t, 'models.inspect'), { count: assignments.length })
             return h('section', { className: 'mcb-formCard', 'data-section': 'models', tabIndex: -1 },
-              h('div', { className: 'mcb-row', style: { justifyContent: 'space-between' } },
-                h('h3', null, labelOf(t, 'home.modelPolicy')),
-                h('button', { type: 'button', className: 'mcb-btn mcb-sm', disabled: !modelsInfo,
-                  onClick: () => void loadModels() }, icon('refresh', 12), labelOf(t, 'settings.modelRefresh'))),
-              h('div', { className: 'mcb-modelFields' },
-                h('select', { className: 'mcb-select', value: policy, 'aria-label': labelOf(t, 'home.modelPolicy'),
-                  onChange: e => choosePolicy(e.target.value) },
-                ...MODEL_POLICIES.map(value => h('option', { key: value, value }, labelOf(t, `modelPolicy.${value}`)))),
-                assignments.length > 0 && h('label', { className: 'mcb-label' }, inspectLabel,
-                  h('select', { className: 'mcb-select', value: '', 'aria-label': inspectLabel,
-                    onChange: e => {
-                      const item = assignments[e.target.value]
-                      if (item) { setModelRole(item.role); setModelSeat(item.seat) }
-                    } },
-                  h('option', { value: '', disabled: true }, labelOf(t, 'models.check')),
-                  ...assignments.map(({ role, seat, entry }, index) => h('option', { key: `${role}-${seat}`, value: index },
-                    `${missingModel(entry) ? labelOf(t, 'models.mark') + ' · ' : ''}${labelOf(t, `team.${role}`)} ${seat ? '#' + seat : labelOf(t, 'models.all')} · ${entry.provider} / ${entry.model}`))))),
-              help(`policyHelp.${policy}`, policy === 'default'),
-              automaticModels && h(ToggleRow, { label: labelOf(t, 'mgmt.autoModels'), tip: labelOf(t, 'mgmt.help.autoModels'),
-                checked: mgmt.autoModels, onToggle: () => patchManagement({ autoModels: !mgmt.autoModels }) }),
-              h('div', { className: 'mcb-modelFields' },
-                h('label', { className: 'mcb-label' }, labelOf(t, 'models.role'),
-                  h('select', { className: 'mcb-select', value: modelRole,
-                    onChange: e => { setModelRole(e.target.value); setModelSeat(null) } },
-                  ...ROLE_KEYS.map(role => h('option', { key: role, value: role }, labelOf(t, `team.${role}`),
-                    mgmt.modelLocks.includes(role) ? ' · ' + labelOf(t, settings.roleModels[role] ? 'mgmt.modelLockedCustom' : 'mgmt.modelLockedFollow') : '')))),
-                h('div', { className: 'mcb-row' },
-                  ...[false, true].map(single => h('button', { key: String(single), type: 'button', className: 'mcb-btn mcb-sm',
-                    'data-active': bySeat === single || undefined, 'aria-pressed': bySeat === single,
-                    onClick: () => { if (bySeat !== single) setModelSeat(single ? '1' : null) } },
-                  labelOf(t, single ? 'models.one' : 'models.all')))),
-                bySeat && h('label', { className: 'mcb-label' }, labelOf(t, 'models.number'),
-                  h('input', { className: 'mcb-input', type: 'number', min: 1, max: 127, value: modelSeat,
-                    'aria-invalid': !validSeat, onChange: e => setModelSeat(e.target.value) })),
-                h('label', { className: 'mcb-label' }, labelOf(t, 'settings.modelToggle'),
-                  h('select', { className: 'mcb-select', value: catalog.has(currentKey) ? currentKey : '',
-                    disabled: locked || !validSeat || !catalog.size, onChange: e => patchModel(e.target.value) },
-                  h('option', { value: '' }, labelOf(t, !modelsInfo ? 'common.loading' : 'models.inherit')),
-                  ...Array.from(catalog, ([value, item]) => h('option', { key: value, value }, `${item.provider} / ${item.label || item.model}`))))),
-              h('div', { className: 'mcb-row' },
-                !bySeat && h('button', { type: 'button', className: 'mcb-btn mcb-sm', disabled: awaitingTeam,
-                  'aria-pressed': roleLocked, title: labelOf(t, roleLocked ? 'mgmt.modelLockHint' : 'mgmt.modelUnlockHint'),
-                  onClick: () => toggleModelLock(modelRole) }, icon(roleLocked ? 'lock' : 'unlock', 12),
-                labelOf(t, roleLocked ? 'mgmt.modelUnlock' : 'mgmt.modelLock')),
-                h('button', { type: 'button', className: 'mcb-btn mcb-sm', disabled: locked || !currentModel || !validSeat,
-                  onClick: () => patchModel('') }, labelOf(t, 'settings.modelClear')),
-                currentModel && h('span', { className: missingModel(currentModel) ? 'mcb-assignmentError' : 'mcb-hint', style: { overflowWrap: 'anywhere' } },
-                  missingModel(currentModel) && labelOf(t, 'settings.modelExpired'), currentModel.provider, ' / ', currentModel.model)),
-              h('p', { className: 'mcb-hint', role: 'status' }, Number.isInteger(seats)
-                ? formatVars(labelOf(t,'models.current'),{count:seats})
-                : labelOf(t,'models.undecided'),
-                bySeat && validSeat && Number(modelSeat)>seats && ' '+formatVars(labelOf(t,'models.idle'),{seat:modelSeat})),
-              help('models.override'), policy !== 'default' && (modelNotice() || (modelsInfo && help('settings.modelAvailable'))))
+              h('h3', { id: 'mcb-model-policy' }, labelOf(t, 'home.modelPolicy')),
+              h('div', { className: 'mcb-row', role: 'group', 'aria-labelledby': 'mcb-model-policy' },
+                ...MODEL_POLICIES.map(value => h('button', { key: value, type: 'button', className: 'mcb-btn',
+                  'data-active': settings.modelPolicy === value || undefined,
+                  'aria-pressed': settings.modelPolicy === value,
+                  onClick: () => { if (value !== settings.modelPolicy) choosePolicy(value) },
+                }, labelOf(t, `modelPolicy.${value}`)))),
+              help(`policyHelp.${settings.modelPolicy}`))
           }
 
           return h('div', { className: `mcb-shell${tab === 'home' ? ' mcb-homeShell' : ''}`, 'data-mc-studio': true },
@@ -2563,11 +2275,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'mcb-homeFields' },
                   quickField('mode', MODE_KEYS),
                   quickField('selection', SELECTION_KEYS),
-                  quickField('reuse', REUSE_KEYS),
-                  multiplayer && quickField('modelPolicy', MODEL_POLICIES),
                 ),
-                multiplayer && automaticModels && !mgmt.autoModels && help('models.disabled', true),
-                multiplayer && settings.modelPolicy !== 'default' && modelNotice(),
                 (custom || smart) && h('p', { className: 'mcb-hint', role: 'status' },
                   custom ? labelOf(t, `mgmt.mode.${mgmt.mode}`) : labelOf(t, 'estimate.proposal'), ' · ',
                   formatVars(labelOf(t, 'home.limits'), { agents: settings.projectLimit,
@@ -2579,7 +2287,7 @@ window.__ModuleLoader__.load({
                 settings.reuse === 'specified' && !settings.selected.length && help('help.noneSelected'),
                 h('div', { className: 'mcb-row mcb-homeLinks' },
                   h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'ghost',
-                    onClick: () => showSettings(multiplayer && settings.modelPolicy === 'manual' ? 'models' : 'shortcuts') }, icon('gear', 14), labelOf(t, 'home.more')),
+                    onClick: () => showSettings('shortcuts') }, icon('gear', 14), labelOf(t, 'home.more')),
                   settings.reuse === 'specified' && h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'ghost',
                     onClick: () => browse() }, icon('folder', 14), labelOf(t, 'tab.browse'), ` (${selectedKeys.size})`)),
               ),
@@ -3034,21 +2742,8 @@ window.__ModuleLoader__.load({
                           onChange: e => patchSettings({ [key]: clampInt(e.target.value, min, max, settings[key]) }),
                         }),
                       )),
-                      policyField('scheduling', SCHEDULES),
-                      policyField('draftQuality', DRAFT_QUALITIES),
                     ),
                     help('parallel.live'),
-                    h('div', { className: 'mcb-switchRow' },
-                      h('div', null,
-                        h('strong', null, labelOf(t, 'settings.autoBatch'),
-                          h(HelpTip, { text: labelOf(t, 'help.autoBatch'), label: labelOf(t, 'settings.autoBatch') })),
-                        help('help.autoBatch')),
-                      h('button', {
-                        type: 'button', role: 'switch', className: 'mcb-switch',
-                        'aria-checked': !!settings.autoBatch, 'aria-label': labelOf(t, 'settings.autoBatch'),
-                        onClick: () => patchSettings({ autoBatch: !settings.autoBatch }),
-                      }),
-                    ),
                     help('settings.budgetNote', true),
                   ),
                 ),
@@ -3074,11 +2769,9 @@ window.__ModuleLoader__.load({
                         toggle: () => toggleGroup('manageMore'),
                         children: [
                           labelOf(t, 'mgmt.more'),
-                          automaticModels && ' · ' + labelOf(t, mgmt.autoModels ? 'mgmt.routeOn' : 'mgmt.routeOff'),
                           ' · ',
                           formatVars(labelOf(t, 'mgmt.locks'), {
                             counts: mgmt.countLocks.length,
-                            models: mgmt.modelLocks.length,
                           }),
                         ],
                       })),
@@ -3173,12 +2866,9 @@ window.__ModuleLoader__.load({
                   awaitingTeam ? teamStatus() : h('strong', { style: { fontSize: 13 }, 'aria-live': 'polite' },
                     formatVars(labelOf(t, 'team.count'), { used, limit: settings.projectLimit })),
                   used > 1 && help('team.depth'),
-                  !!(mgmt.countLocks.length || mgmt.modelLocks.length) && h('div', { className: 'mcb-lockBadges' },
+                  !!mgmt.countLocks.length && h('div', { className: 'mcb-lockBadges' },
                     mgmt.countLocks.map(key => h('span', { key: 'c-' + key, className: 'mcb-chip' },
                       icon('lock', 11), labelOf(t, `team.${key}`), ' ', awaitingTeam ? '—' : assigned[key])),
-                    mgmt.modelLocks.map(key => h('span', { key: 'm-' + key, className: 'mcb-chip' },
-                      icon('gear', 11), labelOf(t, `team.${key}`), ' ',
-                      labelOf(t, settings.roleModels[key] ? 'mgmt.modelLockedCustom' : 'mgmt.modelLockedFollow'))),
                   ),
                   help('team.zeroHint'),
                   teamError && h(React.Fragment, null,
@@ -3212,9 +2902,7 @@ window.__ModuleLoader__.load({
                     ),
                     openStages[stage.id] && h('div', { className: 'mcb-stageRoles' },
                       ...stage.roles.map(key => {
-                        const hasModels = settings.roleModels[key] || settings.seatModels[key]
                         const countLocked = mgmt.countLocks.includes(key)
-                        const modelLocked = mgmt.modelLocks.includes(key)
                         return h('div', { key, className: 'mcb-roleRow' },
                             h('span', { className: 'mcb-roleName' },
                               h('label', { htmlFor: `mcb-role-${key}` }, labelOf(t, `team.${key}`)),
@@ -3229,22 +2917,6 @@ window.__ModuleLoader__.load({
                                 title: labelOf(t, countLocked ? 'mgmt.countLockHint' : 'mgmt.countUnlockHint'),
                                 disabled: awaitingTeam, onClick: () => toggleCountLock(key),
                               }, icon(countLocked ? 'lock' : 'unlock', 12)),
-                              h('button', {
-                                type: 'button', className: 'mcb-btn mcb-sm mcb-modelBtn',
-                                'data-active': !!hasModels || undefined,
-                                'aria-label': `${labelOf(t, 'settings.modelToggle')} · ${labelOf(t, `team.${key}`)}`,
-                                title: labelOf(t, hasModels ? 'settings.modelCustom' : 'home.modelPolicy'),
-                                onClick: () => { setModelRole(key); setModelSeat(null); showSettings('models') },
-                              }, icon('gear', 11), labelOf(t, 'settings.modelToggle')),
-                              h('button', {
-                                type: 'button', className: 'mcb-lockBtn',
-                                'data-active': modelLocked || undefined,
-                                'aria-pressed': modelLocked,
-                                'aria-label': labelOf(t, modelLocked ? 'mgmt.modelUnlock' : 'mgmt.modelLock')
-                                  + ' · ' + labelOf(t, `team.${key}`),
-                                title: labelOf(t, modelLocked ? 'mgmt.modelLockHint' : 'mgmt.modelUnlockHint'),
-                                disabled: awaitingTeam, onClick: () => toggleModelLock(key),
-                              }, icon(modelLocked ? 'lock' : 'unlock', 12)),
                               h('input', {
                                 id: `mcb-role-${key}`, className: 'mcb-input mcb-roleNum', type: 'number', disabled: countLocked || awaitingTeam,
                                 min: 0, max: Math.max(0, settings.projectLimit - 1), value: awaitingTeam ? '' : assigned[key], placeholder: '—',
@@ -3365,11 +3037,7 @@ window.__ModuleLoader__.load({
                           h('button', {
                             type: 'button', className: 'mcb-btn mcb-sm',
                             onClick: retryEstimate,
-                          }, icon('refresh', 12), labelOf(t, 'common.refresh')),
-                          !settings.autoBatch && h('button', {
-                            type: 'button', className: 'mcb-btn mcb-sm',
-                            onClick: () => patchSettings({ autoBatch: true }),
-                          }, labelOf(t, 'team.fixBatch')))) :
+                          }, icon('refresh', 12), labelOf(t, 'common.refresh')))) :
                         currentEstimate ? currentEstimate.map(row => {
                           if (row.policyError || row.needsProposal || row.mode === 'smart' || FIXED_TEAMS.includes(row.mode)) {
                             const summary = row.policyError || (row.needsProposal || row.mode === 'smart'
@@ -3467,19 +3135,12 @@ window.__ModuleLoader__.load({
                   h('section', { className: 'mcb-formCard' },
                     h('h3', null, labelOf(t, 'settings.switches')),
                     h('div', { className: 'mcb-numRow' },
-                      ...[
-                        ['variants', labelOf(t, 'settings.variants'), 1, 4],
-                        ['retries', labelOf(t, 'settings.retries'), 0, 3],
-                      ].filter(([key]) => key !== 'variants' || (custom && automatic)).map(([key, title, min, max]) => h('div', { key },
-                        h('label', { className: 'mcb-label', htmlFor: `mcb-num-${key}` }, title),
-                        h('input', {
-                          id: `mcb-num-${key}`, type: 'number', className: 'mcb-input',
-                          min, max, value: settings[key],
-                          onChange: e => patchSettings({ [key]: clampInt(e.target.value, min, max, settings[key]) }),
-                        }),
-                      )),
+                      h('label', { className: 'mcb-label', htmlFor: 'mcb-num-retries' }, labelOf(t, 'settings.retries')),
+                      h('input', { id: 'mcb-num-retries', type: 'number', className: 'mcb-input',
+                        min: 0, max: 3, value: settings.retries,
+                        onChange: e => patchSettings({ retries: clampInt(e.target.value, 0, 3, settings.retries) }) }),
                     ),
-                    help(custom ? (automatic ? 'team.autoHint' : 'team.budgetHint') : 'help.numbers', true),
+                    help(custom && !automatic ? 'team.budgetHint' : 'help.numbers', true),
                     (fixed || settings.mode === 'ask') && help('help.fixed'),
                     custom && !awaitingTeam && h('strong', { style: { fontSize: 12 } }, teamText(assigned)),
                     ...[
@@ -3503,7 +3164,7 @@ window.__ModuleLoader__.load({
                 h('div', null, issue ? h('div', { role: 'alert', className: 'mcb-assignmentError' },
                   issue, ' ', (validationError || saveError) && h('button', {
                     type: 'button', className: 'mcb-btn mcb-sm',
-                    onClick: () => fixed && estimateError ? retryEstimate() : showSettings(fixedError ? 'budget' : teamError ? 'team' : invalidRepo ? 'github' : saveError && multiplayer && missingCount ? 'models' : custom ? 'team' : 'mode'),
+                    onClick: () => fixed && estimateError ? retryEstimate() : showSettings(fixedError ? 'budget' : teamError ? 'team' : invalidRepo ? 'github' : custom ? 'team' : 'mode'),
                   }, labelOf(t, fixed && estimateError ? 'team.retry' : 'home.fix'))) :
                   tab === 'settings' ? help('help.save') : awaitingTeam ? teamStatus() : estimateWarning ?
                     h('div', { role: 'status', className: 'mcb-assignmentError' }, estimateWarning, ' ',

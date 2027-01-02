@@ -191,6 +191,7 @@ def _plan_with_management(brief, out, settings, team, size, data_version, camera
     cfg = {**settings, 'management': normalize_management(settings.get('management')),
            'customTeam': team}
     return T.make_plan(brief, out, mode='custom', explicit_mode='custom', settings=cfg,
+                       draftFocus=cfg.get('draftFocus','auto'),
                        reuse=cfg.get('reuse', 'mixed'), selection=cfg.get('selection', 'auto'),
                        size=size, data_version=data_version, camera=camera)
 
@@ -280,6 +281,7 @@ def propose(args):
             proposal = dict(proposal, proposedLocks=locks_suggested)
 
     merged_settings = _with_management({**settings, 'roleModels': role_models}, mgmt)
+    merged_settings['draftFocus']=args.draft_focus
     if strategy or routing or settings.get('seatModels'):
         merged_settings=routes.apply(merged_settings,team,args.models,routing)
         role_models=merged_settings['roleModels']
@@ -288,7 +290,7 @@ def propose(args):
     summary = management_summary(team, merged_settings)
     digest = _digest(dict(kind='propose', brief=brief.strip(), size=size, data_version=args.data_version,
                           mode=mode, base=_base_settings(settings), management=mgmt,
-                          team=team, roleModels=role_models, reason=reason,
+                          team=team, roleModels=role_models, reason=reason,draftFocus=merged_settings.get('draftFocus'),
                           seatModels=merged_settings.get('seatModels',{}),modelRouting=merged_settings.get('modelRouting')))
     if 'digest' in proposal and proposal['digest'] != digest:
         raise ValueError('提案摘要与当前内容不一致，请重新预览确认')
@@ -524,6 +526,7 @@ def main(argv=None):
     pr.add_argument('--proposal', type=Path)
     pr.add_argument('--models', type=Path)
     pr.add_argument('--routing',type=Path,help='独立项目选模建议（不改人数）')
+    pr.add_argument('--draft-focus',choices=('auto','massing','layout','detail'),default='auto',help='主管内部设计目的')
     pr.add_argument('--confirmed', action='store_true')
     pr.add_argument('--smart',action='store_true',help='本次选择智能组队，强制提案预览与确认，不改个人设置')
     pr.add_argument('--within',type=int,help='仅本次重排时限制总人数，不能提高项目上限')

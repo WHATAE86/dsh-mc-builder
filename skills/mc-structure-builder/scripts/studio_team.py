@@ -258,7 +258,7 @@ def _extended_settings(ui: dict, overrides: dict, *, reuse: str, selection: str)
     policy_fields = {k:source[k] for k in RUN_KEYS if k in source}
     if 'seatModels' in source:policy_fields['seatModels']=routes.normalize_seats(source['seatModels'])
     if source.get('modelPolicy','manual') not in routes.POLICIES:raise ValueError('未知模型策略')
-    if source.get('draftQuality','high') not in ('quick','standard','fine','high'):raise ValueError('草模精度无效')
+    if source.get('draftQuality','high') not in ('auto','quick','standard','fine','high'):raise ValueError('草模精度无效')
     if source.get('scheduling','batch') not in ('batch','dependencies'):raise ValueError('调度方式无效')
     if 'management' in source:
         policy_fields.update(management=budget_cfg['management'],
@@ -656,6 +656,12 @@ def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
                             settings=settings,
                             explicit_mode="energy" if solo else explicit_mode, **overrides)
     if cfg.get('extended'):
+        if cfg.get('draftQuality')=='auto':
+            from studio_drafts import choose
+            cfg['draftQuality']=choose(brief,sz,cfg,focus=overrides.get('draftFocus','auto'))
+            cfg['managedDrafts']=True
+        elif (settings or {}).get('managedDrafts'):
+            cfg['managedDrafts']=True
         plan = _make_extended_plan(brief, out, cfg, sz, camera, data_version)
         plan['batches'] = _batches(plan)
         return plan
@@ -1703,6 +1709,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-agents", type=int, help="自定义同时工作上限（含主管，1–128），仍受宿主容量限制")
     p.add_argument('--models',type=Path,help='当前 mc_studio models 授权目录')
     p.add_argument('--routing',type=Path,help='项目选模建议：reason、roleModels、seatModels')
+    p.add_argument('--draft-focus',choices=('auto','massing','layout','detail'),default='auto',help='主管按本轮设计目的决定，不向用户询问')
     p.add_argument("--variants", type=int)
     p.add_argument("--retries", type=int)
     p.add_argument("--data-version", type=int, required=True, help="必须显式输入已核对的 DataVersion")
@@ -1755,6 +1762,7 @@ def main(argv: list[str] | None = None) -> int:
             if 'projectLimit' in settings:
                 overrides.setdefault('projectLimit', settings['projectLimit'])
         settings = settings or {}
+        overrides['draftFocus']=args.draft_focus
         if args.max_agents is not None:overrides['parallelMode']='custom'
         tier=explicit_mode or settings.get('mode')
         if not args.solo and tier in tiers.TIERS:

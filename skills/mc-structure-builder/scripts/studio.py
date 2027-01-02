@@ -29,10 +29,10 @@ DEFAULT = dict(mode='ask', reuse='original', selection='auto', maxAgents=6, vari
                research=True, extract=False, independentReview=True, split=True, memory=True,
                github=URL, selected=[], customTeam={})
 V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={},management={})
-RUN_DEFAULTS = dict(modelPolicy='default',seatModels={},parallelMode='custom',draftQuality='standard',scheduling='dependencies')
+RUN_DEFAULTS = dict(modelPolicy='default',seatModels={},parallelMode='custom',draftQuality='auto',scheduling='dependencies')
 RUN_OPTIONS = dict(modelPolicy=('default','auto','quality','speed','economy','manual'),
                    parallelMode=('custom','save','balanced','fast','host'),
-                   draftQuality=('quick','standard','fine','high'),scheduling=('dependencies','batch'))
+                   draftQuality=('auto','quick','standard','fine','high'),scheduling=('dependencies','batch'))
 V13_KEYS = frozenset(V13_DEFAULT) | RUN_DEFAULTS.keys()
 OPTIONS = {'mode':('ask','energy','standard','premium','master','smart','custom'),
            'reuse':('mixed','reuse','original','specified'), 'selection':('auto','manual')}
@@ -56,12 +56,15 @@ def _defaults():
 def _view(settings):
     """Migrate old preferences without activating custom routes for a fixed team."""
     base={**_defaults(), **RUN_DEFAULTS,'seatModels':{},**settings}
-    if 'modelPolicy' not in settings and settings.get('mode') in ('custom','smart'):
-        mgmt=base['management']
-        if settings.get('roleModels') or mgmt.get('modelLocks'):
-            base['modelPolicy']='manual'
-        elif (settings['mode']=='smart' or mgmt.get('mode') in ('auto','assisted')) and mgmt.get('autoModels',True):
-            base['modelPolicy']='auto'
+    # Technical choices are project decisions, not user preferences. Never edit
+    # an existing project's task list or a stored profile as a side effect of reading.
+    base.update(draftQuality='auto',scheduling='dependencies',autoBatch=True)
+    # Project plans keep their frozen routes. New projects never inherit hidden
+    # overrides from a 1.7 profile or an imported team preset.
+    mgmt=base['management']
+    automatic=base['modelPolicy']=='auto' and mgmt.get('autoModels',True)
+    base.update(modelPolicy='auto' if automatic else 'default',roleModels={},seatModels={},
+                management={**mgmt,'modelLocks':[],'autoModels':automatic})
     return base
 
 

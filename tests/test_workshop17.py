@@ -91,7 +91,10 @@ class Handoffs(unittest.TestCase):
         app=studio.Studio(self.root/'home')
         app.execute('savePreset',dict(name='模型',settings=self.opts))
         saved=app.execute('state',{})['presets'][0]['settings']
-        for k in ('parallelMode','draftQuality','modelPolicy','seatModels','scheduling'):
+        self.assertEqual(saved['draftQuality'],'auto')
+        self.assertEqual(saved['modelPolicy'],'default')
+        self.assertEqual(saved['seatModels'],{})
+        for k in ('parallelMode','scheduling'):
             self.assertEqual(saved[k],self.opts[k])
         settings=dict(self.opts,mode='smart',modelPolicy='quality')
         t._store(self.root/'cfg',settings)

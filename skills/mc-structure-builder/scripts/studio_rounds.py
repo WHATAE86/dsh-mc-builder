@@ -405,6 +405,11 @@ def change(folder, action, *, roles=(), all_roles=False, sources=(), note='', qu
             raise ValueError('仅恢复可指定 --round；深化请使用 --source 轮号:角色=优点')
         elif quality is not None:
             levels.update(dict.fromkeys(targets, _level(quality)))
+        elif plan['settings'].get('managedDrafts'):
+            from studio_drafts import choose
+            for role in targets:
+                levels[role]=choose(plan['brief'],plan['size'],plan['settings'],action=action,
+                                    count=len(targets),previous=levels[role])
 
         panel = [c['role'] for c in T.dispatch_calls(plan, stage='integrate')]
         prior = state.get('designPanel', [])

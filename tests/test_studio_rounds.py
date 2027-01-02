@@ -152,6 +152,18 @@ class DesignRounds(unittest.TestCase):
         self.assertIn('重新独立评选', panel['args']['message'])
         self.assertEqual((self.out / '任务清单.json').read_bytes(), original_plan)
 
+    def test_managed_drafts_refine_then_restore_without_asking_for_quality(self):
+        self.start(draftQuality='auto')
+        self.assertEqual(rounds.quality_for(self.out,self.plan,'designers'),'quick')
+        self.cli('refine','--role','designers','--source','designers=主楼','--confirmed')
+        self.assertEqual(rounds.quality_for(self.out,self.plan,'designers'),'standard')
+        self.assertEqual(rounds.quality_for(self.out,self.plan,'designers-2'),'quick')
+        self.assertIn('50000',self.next()['calls'][0]['args']['message'])
+        self.write('designers',3)
+        self.assertEqual(self.next()['status'],'preview')
+        self.cli('restore','--round','1','--confirmed')
+        self.assertEqual(rounds.quality_for(self.out,self.plan,'designers'),'quick')
+
     def test_all_then_refine_across_rounds_and_restore_one_seat(self):
         self.start(draftQuality='standard')
         self.cli('redo', '--all', '--confirmed')

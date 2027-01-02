@@ -5,8 +5,8 @@
 ## 模型与用量
 
 1. 所有多人模式先读 `mc_studio(action='defaults')`，把 `mc_studio(action='models')` 的原始结果写入项目专用 M.json。只可信任精确的 provider/model 对，不复制凭据。固定团队 `studio_team.py plan` 和智能/自定义 `studio_manager.py propose` 都传 `--models M.json`。手动固定人数不代表固定模型。
-2. `modelPolicy=default` 不指定路由，不动已保存的偏好。`manual` 优先用 `seatModels` 的一基席号，然后是 `roleModels`，其余跟随 DSH。`auto/quality/speed/economy` 且 `management.autoModels=true` 时，按本次任务选择：智能兼顾难度与成本，质量看相关设计与视觉能力，速度看真实同类响应，费用看同提供方明确倍率。锁定项、用户指定席位不可覆盖。不依据名称猜能力，不把倍率当最终账单，没有可靠依据则说明并保留默认或请用户指定。
-3. 自动策略有依据时，另加 `--routing R.json`，提案与确认用同一文件，人数提案不再另填模型。格式示例（替换为真实授权标识）：`{"reason":"用户指定第二位设计师采用另一条路线做对照","roleModels":{"designers":{"provider":"p","model":"a"}},"seatModels":{"designers":{"2":{"provider":"p","model":"b"}}}}`。未授权、目录变化或冲突先停；无建议时不传 routing。费用优先仅在同提供方、全部标注明确倍率且最低唯一时可自动补空位。展示 `roster` 实际结果和选择依据。锁定后不得通过消息更换已启动者的模型。
+2. 仅两种模型策略。`default` 跟随宿主，不指定模型；`auto` 由主管根据需求、模型能力与成本依据从授权目录选择。没有可用授权或依据时沿用默认并说明，不猜能力或计费，不要求用户逐席指定。
+3. 自动选择有依据时，由主管提供 `--routing R.json`，提案与确认用同一文件，人数提案不再另填模型。示例（替换为真实授权标识）：`{"reason":"两套独立设计视角，按已知能力与项目预算选择","roleModels":{"designers":{"provider":"p","model":"a"}},"seatModels":{"designers":{"2":{"provider":"p","model":"b"}}}}`。未授权、目录变化或冲突先停；无建议时不传 routing。展示实际名单和选择依据。不能通过消息更改已启动者的模型。
 4. 每次派发显式模型前更新 M.json，运行 `studio_run.py next` 时带 `--models M.json --compact`。短指令指向项目内各席独立简报；传原始 args，不复述全项目或大段日志。调用失败须如实报告，不能把计划当作已经启动。旧会话不强行套用新策略。
 
 ## 施工并发与计时
@@ -18,17 +18,17 @@
 
 ## 设计稿不是成品
 
-`draftQuality` 为每份草稿非空气格上限：quick 15000、standard 50000、fine 100000、high 200000。大项目用缩尺、外壳和功能标记，四稿必须有实质差别。若缩尺，在确认的总图标注 `draftOnly:true`，实际施工用全尺寸，不叠草模。预览先展示对比图、各稿优点和代价。用户选稿或无多数时，`ask_user_question` 提供选稿、全部重做、局部重做、深化或融合、追加、放大、历史回退、暂停；可分层展示，禁止只让用户在现有稿中硬选。手选确认后仍按 `team.md` 完成独立评选和 `fuse --select`。
+首轮由主管在 `plan` 或 `propose` 内部按任务给出 `--draft-focus massing`（比轮廓）、`layout`（比布局）或 `detail`（看关键节点），确认时保持一致。不传则按尺寸、稿数、需求和预算自动判定。不要向用户询问等级、方块数或分批方式。重做或增稿默认先看构图，深化优先把细节留给入选稿。实际施工不受草稿上限限制。大型草稿用缩尺、外壳和功能标记；缩尺在总图标注 `draftOnly:true`，实际施工用全尺寸，不叠草模。手选或无多数时展示对比和差异，可选重做、深化、增稿、放大、历史、暂停，不强迫四选一。
 
 当前轮全部设计收齐并经 `next` 生成预览后，施工前可用以下命令（ROLE 换成实际角色，第一席通常是 designers，不是 designers-1）：
 
 ```text
 python studio_rounds.py history --out D
 python studio_rounds.py preview --out D --role designers-2 --round 1
-python studio_rounds.py redo --out D --all --quality quick --note 改变整体布局
-python studio_rounds.py redo --out D --role designers-2 --quality standard
+python studio_rounds.py redo --out D --all --note 改变整体布局
+python studio_rounds.py redo --out D --role designers-2
 python studio_rounds.py add --out D --role designers --note 增加围院方案
-python studio_rounds.py refine --out D --role designers --source 1:designers=岛屿轮廓 --source designers-2=屋顶 --quality fine
+python studio_rounds.py refine --out D --role designers --source 1:designers=岛屿轮廓 --source designers-2=屋顶
 python studio_rounds.py restore --out D --round 1
 ```
 
