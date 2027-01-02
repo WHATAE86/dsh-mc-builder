@@ -313,7 +313,11 @@ class RepositoryTests(unittest.TestCase):
             # Private preferences and candidates stay strictly local.
             (dest / ".mc-sync-prefs.json").write_text('{"favorite":true}', encoding="utf-8")
             _add_local_component(dest, "tower.draft", self.candidate, PNG)
+            self.assertTrue(repository.check(dest, URL)['up_to_date'])  # private draft isn't published
             _add_local_component(dest, "roof.gable", self.featured, PNG)
+            check = repository.check(dest, URL)
+            self.assertFalse(check['up_to_date'])
+            self.assertTrue(check['local_only_changes'])
             result = repository.publish(dest)
             hist = repository.history(dest)
         self.assertTrue(result["pushed"])

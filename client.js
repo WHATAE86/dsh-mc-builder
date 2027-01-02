@@ -55,7 +55,7 @@ window.__ModuleLoader__.load({
         'common.empty': '暂无内容',
         'common.all': '全部',
         'common.search': '检索构件名称、标签或说明…',
-        'common.pathHint': '输入宿主绝对路径（非浏览器文件名）',
+        'common.pathHint': '粘贴电脑上的完整路径',
         'common.urlHint': '仅支持 https://github.com/owner/name.git',
         'common.yes': '是',
         'common.no': '否',
@@ -99,13 +99,23 @@ window.__ModuleLoader__.load({
         'selection.manual': '人工评选',
         'lib.active': '当前库',
         'lib.all': '全部库',
-        'lib.target': '发布目标库',
+        'lib.target': '复制到哪个库',
         'lib.filter': '筛选库',
         'lib.count': '构件 {count} 件',
         'lib.version': '版本 {version}',
         'lib.empty': '尚未挂载任何构件库',
-        'lib.add': '挂载 / 导入',
-        'lib.unmount': '移除挂载',
+        'lib.add': '导入已有构件库',
+        'lib.unmount': '断开此库',
+        'lib.create': '新建本地库',
+        'lib.newName': '库名，例如：我的中式庭院',
+        'lib.createHint': '只填名称即可创建空库。保存在这台电脑，不需要 GitHub，也不会自动生成建筑。',
+        'lib.next': '建好后点新库的「添加构件」，再点卡片上的「复制入库」。原件保留；候选要先在详情中审核为「已验证」。',
+        'lib.fill': '添加构件',
+        'lib.browse': '查看构件',
+        'lib.importHint': '整库 ZIP 无需解压，导入为独立副本。选择文件夹则直接使用原目录，修改也会写回。',
+        'lib.importExample': '示例：D:\\建筑\\子午建筑库.zip。不要把项目生成的候选包当成整库导入。',
+        'lib.local': '仅本机',
+        'lib.linked': '已关联 Git 仓库',
         'lib.personal': '内置私有库',
         'counts.all': '全部 {count}',
         'counts.featured': '精选 {count}',
@@ -116,8 +126,8 @@ window.__ModuleLoader__.load({
         'item.favorited': '已收藏',
         'item.detail': '详情',
         'item.review': '审核',
-        'item.promote': '发布到目标库',
-        'item.promoteHint': '将精选或已验证构件复制到选定 Git 库（默认 meridian）',
+        'item.promote': '复制入库',
+        'item.promoteHint': '复制到选定的库，保留原件，不上传 GitHub',
         'item.dataVersion': '数据版本 {min}–{max}',
         'item.noPreview': '暂无缩略图',
         'detail.title': '构件详情',
@@ -132,11 +142,11 @@ window.__ModuleLoader__.load({
         'detail.loading': '读取构件详情…',
         'review.title': '审核构件',
         'review.message': '确认将 {id} 的状态变更为 {status}？此操作会同步更新索引。',
-        'promote.title': '发布到 Git 库',
-        'promote.message': '确认将 {id} 从 {library} 复制到可写 Git 库 {target}？',
+        'promote.title': '复制到另一个库',
+        'promote.message': '将「{id}」从「{library}」复制到「{target}」？保留原件，不上传 GitHub。',
         'promote.noTarget': '请先选择一个可写的目标库',
-        'remove.title': '移除挂载',
-        'remove.message': '确认从工作区移除库 {library}？仅移除挂载，不会删除磁盘文件。',
+        'remove.title': '断开此库',
+        'remove.message': '不再使用「{library}」？不会删除文件。以后可在库管理中重新导入原目录。',
         'publish.title': '发布到 GitHub',
         'publish.message': '确认将 {library} 发布到 {url}？本机已删除或停用的构件也会从远端移除。',
         'trash.tab': '回收站',
@@ -156,28 +166,77 @@ window.__ModuleLoader__.load({
         'restore.message': '确认将库 {library} 恢复到 {revision}？不会丢失本地用户工作。',
         'confirm.danger': '请核对名称和操作范围后再确认。',
         'sync.import': '导入 ZIP / 目录',
-        'sync.importPath': '宿主 ZIP 或目录绝对路径',
-        'sync.collect': '收集交付候选',
-        'sync.collectPath': '交付候选 ZIP 绝对路径',
-        'sync.export': '导出 ZIP',
-        'sync.exportPath': '导出目标 ZIP 绝对路径',
-        'sync.check': '检查远端',
-        'sync.clone': '克隆数据仓库',
-        'sync.pull': '拉取快进',
-        'sync.publish': '发布推送',
+        'sync.importPath': '整库 ZIP 或库文件夹的完整路径',
+        'sync.collect': '收集到待审核区',
+        'sync.collectPath': '项目候选包的完整路径',
+        'sync.export': '导出备份',
+        'sync.exportPath': '保存到新文件（含 .zip 后缀）',
+        'sync.check': '检查更新',
+        'sync.clone': '下载并导入',
+        'sync.pull': '更新本地库',
+        'sync.publish': '上传到 GitHub',
         'sync.history': '查看历史',
         'sync.restore': '恢复该版本',
         'sync.revisions': '版本历史',
         'sync.noRevisions': '暂无历史版本',
         'sync.repo': 'GitHub 仓库地址',
-        'sync.library': '操作库',
-        'sync.hosted': '克隆目标由宿主托管，仅填写 URL',
-        'sync.guide': '先从 GitHub 克隆建立托管库，再执行 pull / publish / restore；publish / restore 前需二次确认',
+        'sync.library': '选择要备份或同步的库',
+        'sync.hosted': '首次换机：填写已有数据的仓库地址，点「下载并导入」。需要 Git；已有相同库时无需重复下载。',
+        'sync.guide': '只想开始建造？这里可以跳过。换机可用 ZIP 或 GitHub；新建库和导入整库请去「库管理」。',
+        'sync.backup': '本地备份',
+        'sync.backupHint': '只导出已验证和精选构件及预览，不含待审核、回收站和个人设置。换机后在「库管理」导入。',
+        'sync.ready': '共 {count} 件，可导出 {ready} 件',
+        'sync.choose': '请先选库。只做本地备份不需要联网。',
+        'sync.newParts': '从建筑成品收集新构件',
+        'sync.collectHint': '只想收下刚建好的楼梯或家具？粘贴交付目录里的「候选构件.zip」路径。它们进入个人候选库，不会新建库或上传。',
+        'sync.reviewHint': '下一步：在「构件库 → 候选」打开详情，将状态改为「已验证」，再复制到自己的库。',
+        'sync.review': '查看待审核构件',
+        'sync.download': '从 GitHub 下载',
+        'sync.linkHelp': '本地库不能直接上传。要跨设备使用它，可先导出 ZIP；要同步，请选择从 GitHub 下载的库。',
+        'sync.updateHint': '检查只读。更新会下载新版本；有本地冲突时停止。历史恢复只更改本机。',
+        'sync.uploadHint': '仅有仓库写入权限时使用。上传已审核构件，也会同步删除；发布前请先导出备份。',
+        'sync.current': '本地已同步到最新版本，远端 {count} 件。',
+        'sync.localEdits': '本机有尚未上传的改动，远端 {count} 件。请先导出备份，再决定是否上传。',
+        'settings.discard': '放弃未保存的设置？',
+        'settings.discardHint': '点「取消」可返回工坊，在设置页保存后再关闭。',
+        'settings.discardButton': '放弃更改并关闭',
+        'sync.changed': '远端版本与本地不同，共 {count} 件。请先备份再更新。',
+        'sync.linkedUrl': '此库实际同步地址（只读）',
+        'sync.saved': '本地库已更新。',
+        'sync.sent': '已上传到当前库关联的 GitHub 仓库。',
+        'sync.same': '没有需要同步的变化。',
+        'sync.reverted': '本机已恢复到所选版本，GitHub 未改变。',
         'sync.invalidUrl': '仓库地址需符合 https://github.com/owner/name.git',
         'settings.modeTitle': '运行模式',
-        'settings.modeHint': '主流程需用户选择，默认询问；决定建造深度与智能体协作规模',
+        'settings.modeHint': '控制谁来设计、谁来验收。第一次建议选「标准」；多人和返工通常会消耗更多 Token。',
         'settings.reuseTitle': '复用策略',
-        'settings.reuseHint': '与运行模式相互独立，控制构件复用方式',
+        'settings.reuseHint': '决定建筑零件从哪里来，不改变团队人数。',
+        'help.ask': '每次开工前再选模式。下方对照表按当前人数和方案上限计算。',
+        'help.energy': '主管独立建造，不派其他 AI。适合小屋、试做和节省用量。',
+        'help.standard': '只做一稿，最多 3 人。适合日常建筑，人数足够时可另请 AI 验收。',
+        'help.premium': '最多 6 人。适合大型建筑群，可比较不同草模，再择优融合。',
+        'help.master': '最多 8 人、4 稿。适合重点项目；人数仍受右侧上限约束。',
+        'help.custom': '按你设定的上限分配设计、融合与验收角色，不保证用满所有席位。',
+        'help.mixed': '有合适的就用，没有就原创。通常不必手动选用。',
+        'help.reuse': '先找兼容构件，尽量减少重复设计。没有合适的再原创。',
+        'help.original': '从头设计，不调用已有构件。收藏和选用清单不会丢失。',
+        'help.specified': '只从已选用清单取现成构件。收藏不等于选用。',
+        'help.noneSelected': '还没有选用构件。请先到「构件库」点卡片上的「选用」。',
+        'help.auto': '由 AI 对照需求选方案，你仍需确认开工。',
+        'help.manual': '先看同视角草模，再由你决定采用哪一稿。多稿对比请选精致或大师。',
+        'help.numbers': '人数 1–8（含主管）；草模 1–4 稿；返工 0–3 轮，0 表示不自动返工。席位不足会减少稿数或取消独立验收。',
+        'help.research': '允许联网查建筑参考。关闭后仅用本地知识和你提供的资料。',
+        'help.extract': '验收后在项目中生成候选包。有合适的小件才会生成，不自动入库。',
+        'help.independentReview': '安排未参与设计的 AI 看图复核。需要额外席位和用量；关闭不影响程序检查。',
+        'help.split': '任一边超过 512 格或非空气方块超过 150 万时另存分区。关闭仍交付完整投影。',
+        'help.memory': '在本机记录简短风格，减少重复。关闭不删除过去的记录。',
+        'help.github': '只用于预填下载地址。保存设置不会建仓、上传或改绑本地库。',
+        'help.preview': '按当前设置预计',
+        'help.team': '{people} 人 · {drafts} 稿',
+        'help.reviewOn': '独立验收',
+        'help.reviewOff': '主管复核',
+        'help.fusion': '独立融合',
+        'help.save': '保存后，在新建的「建筑生成」会话里描述建筑。这里不会直接开工。',
         'settings.selectionTitle': '评选方式',
         'settings.maxAgents': '最多智能体',
         'settings.variants': '方案数量',
@@ -272,12 +331,22 @@ window.__ModuleLoader__.load({
         'selection.manual': 'Manual review',
         'lib.active': 'Active library',
         'lib.all': 'All libraries',
-        'lib.target': 'Publish target',
+        'lib.target': 'Copy destination',
         'lib.filter': 'Library filter',
         'lib.count': '{count} components',
         'lib.version': 'Version {version}',
         'lib.empty': 'No component library mounted yet',
-        'lib.add': 'Mount / Import',
+        'lib.add': 'Import an existing library',
+        'lib.create': 'Create local library',
+        'lib.newName': 'Library name, e.g. My gardens',
+        'lib.createHint': 'Create an empty library by name on this computer. No GitHub account or generation needed.',
+        'lib.next': 'Click Add parts, then Copy on a card. Originals stay in place. Verify candidates in Details first.',
+        'lib.fill': 'Add parts',
+        'lib.browse': 'Browse',
+        'lib.importHint': 'Import a ZIP as a separate copy. Folders are used in place, including edits.',
+        'lib.importExample': 'Example: D:\\Builds\\Library.zip. For project candidates, use Sync & Backup.',
+        'lib.local': 'Local only',
+        'lib.linked': 'Git repository',
         'lib.unmount': 'Unmount',
         'lib.personal': 'Internal private library',
         'counts.all': 'All {count}',
@@ -289,8 +358,8 @@ window.__ModuleLoader__.load({
         'item.favorited': 'Favorited',
         'item.detail': 'Details',
         'item.review': 'Review',
-        'item.promote': 'Publish to target',
-        'item.promoteHint': 'Copy a featured or verified component into the selected Git library (default: meridian)',
+        'item.promote': 'Copy',
+        'item.promoteHint': 'Copy into another library. No upload.',
         'item.dataVersion': 'Data version {min}–{max}',
         'item.noPreview': 'No preview',
         'detail.title': 'Component details',
@@ -305,8 +374,8 @@ window.__ModuleLoader__.load({
         'detail.loading': 'Loading component details…',
         'review.title': 'Review component',
         'review.message': 'Change status of {id} to {status}? The index will be updated.',
-        'promote.title': 'Publish to Git library',
-        'promote.message': 'Copy {id} from {library} into writable Git library {target}?',
+        'promote.title': 'Copy to another library',
+        'promote.message': 'Copy {id} from {library} to {target}? Keeps the original; no upload.',
         'promote.noTarget': 'Choose a writable target library first',
         'remove.title': 'Unmount library',
         'remove.message': 'Unmount {library} from the workspace? Files on disk are kept.',
@@ -335,22 +404,71 @@ window.__ModuleLoader__.load({
         'sync.export': 'Export ZIP',
         'sync.exportPath': 'Absolute host path for output ZIP',
         'sync.check': 'Check remote',
-        'sync.clone': 'Clone repository',
-        'sync.pull': 'Fast-forward pull',
-        'sync.publish': 'Publish push',
+        'sync.clone': 'Download and import',
+        'sync.pull': 'Update local library',
+        'sync.publish': 'Upload to GitHub',
         'sync.history': 'History',
         'sync.restore': 'Restore revision',
         'sync.revisions': 'Revision history',
         'sync.noRevisions': 'No revisions yet',
         'sync.repo': 'GitHub repository URL',
         'sync.library': 'Target library',
-        'sync.hosted': 'Clone destination is managed by the host; URL only',
-        'sync.guide': 'Clone from GitHub first to create a managed library, then pull / publish / restore; publish / restore require confirmation',
+        'sync.hosted': 'Enter an existing repository URL on a new computer. Requires Git. Only download once.',
+        'sync.guide': 'Optional. Use ZIP or GitHub for transfers. Create or import an entire library in Libraries.',
+        'sync.backup': 'Local backup',
+        'sync.backupHint': 'Only verified and featured parts and previews. No candidates, trash or settings. Import from Libraries.',
+        'sync.ready': '{ready} of {count} eligible for export',
+        'sync.choose': 'Select a library first. Local backup works offline.',
+        'sync.newParts': 'Collect parts from a finished build',
+        'sync.collectHint': 'Paste the project candidate ZIP path to add parts to your private review queue. No new library or upload.',
+        'sync.reviewHint': 'Open a candidate’s details, set its status to Verified and copy it to your library.',
+        'sync.review': 'Review candidates',
+        'sync.download': 'Download from GitHub',
+        'sync.linkHelp': 'Use ZIP to transfer a local library. For sync, select a GitHub library.',
+        'sync.updateHint': 'Check is read-only. Update downloads changes and stops on conflicts. Restore changes this computer only.',
+        'sync.uploadHint': 'Write access required. Publishes reviewed parts and removals. Back up first.',
+        'sync.current': 'Up to date. Remote: {count} components.',
+        'sync.localEdits': 'Unpublished local changes. Remote: {count} parts. Export a backup before deciding to upload.',
+        'settings.discard': 'Discard unsaved settings?',
+        'settings.discardHint': 'Cancel to go back and save your settings first.',
+        'settings.discardButton': 'Discard and close',
+        'sync.changed': 'Different remote revision ({count} components). Back up first.',
+        'sync.linkedUrl': 'Linked sync address (read-only)',
+        'sync.saved': 'Local library updated.',
+        'sync.sent': 'Published to the linked GitHub repository.',
+        'sync.same': 'Nothing to synchronize.',
+        'sync.reverted': 'Restored locally. GitHub was not changed.',
         'sync.invalidUrl': 'Expected https://github.com/owner/name.git',
         'settings.modeTitle': 'Operating mode',
         'settings.modeHint': 'Main flow requires user choice, default Ask; controls build depth and agent scale',
         'settings.reuseTitle': 'Reuse strategy',
         'settings.reuseHint': 'Independent of mode; controls component reuse',
+        'help.ask': 'Decide per project. Compare plans under your current limits below.',
+        'help.energy': 'One lead, no delegation. For small builds and lower usage.',
+        'help.standard': 'One draft and up to three agents for daily builds.',
+        'help.premium': 'Up to six agents comparing and combining complex designs.',
+        'help.master': 'Up to eight agents and four drafts, subject to your limits.',
+        'help.custom': 'Allocate design, integration and review within your limits. Not all seats need to be filled.',
+        'help.mixed': 'Reuse suitable parts and design the rest. No manual selection required.',
+        'help.reuse': 'Look for compatible parts first; design new ones as needed.',
+        'help.original': 'Design from scratch without library components.',
+        'help.specified': 'Only use selected components. Favorites do not count.',
+        'help.noneSelected': 'Click Use on a component card first.',
+        'help.auto': 'AI picks a proposal after you approve the project.',
+        'help.manual': 'Pick from previews. Use Premium or Master for multiple drafts.',
+        'help.numbers': '1–8 agents including lead, 1–4 drafts, 0–3 rework rounds. Zero disables automatic rework. Limited seats may reduce drafts or review.',
+        'help.research': 'Search online for references. Otherwise use local knowledge and provided material.',
+        'help.extract': 'Save a candidate ZIP when suitable parts are found. No automatic import.',
+        'help.independentReview': 'Uses an extra agent and tokens. Automated checks always run.',
+        'help.split': 'Save sections above 512 blocks on an axis or 1.5M non-air blocks. Keeps the full build.',
+        'help.memory': 'Local style notes encourage variety. Turning off does not erase history.',
+        'help.github': 'Prefills the download URL. No upload, creation or relinking.',
+        'help.preview': 'Estimated team',
+        'help.team': '{people} agents · {drafts} drafts',
+        'help.reviewOn': 'Independent review',
+        'help.reviewOff': 'Lead review',
+        'help.fusion': 'Integrator',
+        'help.save': 'Save, then describe the project in a new building session. Saving does not start a build.',
         'settings.selectionTitle': 'Selection',
         'settings.maxAgents': 'Max agents',
         'settings.variants': 'Variants',
@@ -431,9 +549,14 @@ window.__ModuleLoader__.load({
 .mcb-input::placeholder,.mcb-textarea::placeholder{color:var(--dsw-alias-label-secondary)}
 .mcb-textarea{min-height:96px;resize:vertical}
 .mcb-label{display:block;margin:0 0 5px;color:var(--dsw-alias-label-secondary);font-size:11.5px;font-weight:500}
-.mcb-hint{margin:5px 0 0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.4}
+.mcb-hint{margin:3px 0 0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.mcb-note{margin:0;padding:10px 12px;font-size:12px;line-height:1.6;background:var(--dsw-alias-bg-layer-2);border-radius:9px;overflow-wrap:anywhere}
+.mcb-estimate{display:flex;justify-content:space-between;gap:8px;font-size:12px;line-height:1.6;padding:6px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.mcb-estimate strong{flex-shrink:0}
+.mcb-estimate span{text-align:right;color:var(--dsw-alias-label-secondary)}
+.mcb-saveBar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:12px 20px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.mcb-stack{display:flex;flex-direction:column;gap:12px;min-width:0}
 .mcb-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.mcb-stack{display:flex;flex-direction:column;gap:8px}
 .mcb-scroll{flex:1;min-height:0;overflow:auto;padding:0 20px 20px}
 :is(.mcb-scroll,.mcb-grid,.mcb-settingsGrid,.mcb-filterRail,.mcb-confirm)::-webkit-scrollbar{width:8px;height:8px}
 :is(.mcb-scroll,.mcb-grid,.mcb-settingsGrid,.mcb-filterRail,.mcb-confirm)::-webkit-scrollbar-thumb{background:var(--dsw-alias-border-l2);border-radius:8px}
@@ -477,13 +600,13 @@ window.__ModuleLoader__.load({
 .mcb-cardActions .mcb-btn.mcb-delete{flex:0 0 auto;padding:3px 6px}
 .mcb-pagination{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 20px 14px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:12px}
 .mcb-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:180px;padding:28px;color:var(--dsw-alias-label-secondary);font-size:13px;text-align:center}
-.mcb-libList{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;align-content:start;padding:16px 20px}
+.mcb-libList{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:12px;align-content:start;padding:16px 0}
 .mcb-libCard{display:flex;flex-direction:column;gap:9px;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
 .mcb-libHead{display:flex;align-items:flex-start;gap:10px}
 .mcb-libTitle{margin:0;font-size:14px;font-weight:650}
 .mcb-libRoot{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);word-break:break-all}
-.mcb-formGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;align-content:start;padding:16px 20px}
-.mcb-formCard{display:flex;flex-direction:column;gap:9px;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-formGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px;align-content:start;align-items:start;padding:16px 0}
+.mcb-formCard{min-width:0;display:flex;flex-direction:column;gap:11px;padding:16px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
 .mcb-formCard h3{margin:0;font-size:13.5px;font-weight:650}
 .mcb-inlineForm{display:flex;gap:7px;align-items:flex-end;flex-wrap:wrap}
 .mcb-inlineForm>div{flex:1;min-width:170px}
@@ -491,7 +614,7 @@ window.__ModuleLoader__.load({
 .mcb-revRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
 .mcb-revId{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-primary)}
 .mcb-revTitle{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mcb-settingsGrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px;align-content:start;padding:16px 20px}
+.mcb-settingsGrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px;align-items:start;align-content:start;padding:16px 20px}
 .mcb-choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:7px}
 .mcb-choice{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:12px;text-align:left;cursor:pointer}
 .mcb-choice:hover{color:var(--dsw-alias-label-primary)}
@@ -666,6 +789,7 @@ window.__ModuleLoader__.load({
         function StudioDialog(props) {
           const [open, setOpen] = useOpenState()
           const dialogRef = useRef(null)
+          const requestClose = useRef(null)
           useEffect(() => {
             const el = dialogRef.current
             if (!el) return
@@ -682,11 +806,11 @@ window.__ModuleLoader__.load({
             ref: dialogRef,
             className: 'mcb-dialog',
             'aria-label': labelOf(t, 'app.title'),
-            onCancel: (event) => { event.preventDefault(); setOpen(false) },
-            onClick: (event) => { if (event.target === dialogRef.current) setOpen(false) },
+            onCancel: (event) => { event.preventDefault(); requestClose.current?.() },
+            onClick: (event) => { if (event.target === dialogRef.current) requestClose.current?.() },
           },
             h('style', null, CSS),
-            h(Studio, Object.assign({}, props, { t, close: () => setOpen(false) })),
+            h(Studio, Object.assign({}, props, { t, requestClose, close: () => setOpen(false) })),
           )
         }
 
@@ -708,6 +832,16 @@ window.__ModuleLoader__.load({
           const [busy, setBusy] = useState('')
           const [toast, setToast] = useState(null)
           const [confirm, setConfirm] = useState(null)
+          function closeWorkshop() {
+            if (detail) { setDetail(null); return }
+            if (!settingsDirtyRef.current) { close(); return }
+            confirmAction({title:labelOf(t,'settings.discard'),message:labelOf(t,'settings.discardHint'),
+              danger:true,button:labelOf(t,'settings.discardButton'),run:close})
+          }
+          useEffect(() => {
+            props.requestClose.current = closeWorkshop
+            return () => { props.requestClose.current = null }
+          })
           const confirmRef = useRef(null)
           useEffect(() => {
             const dialog = confirmRef.current
@@ -716,6 +850,10 @@ window.__ModuleLoader__.load({
           }, [confirm])
           const [history, setHistory] = useState(null)
           const [syncLibrary, setSyncLibrary] = useState('')
+          const [remote, setRemote] = useState(null)
+          const [newName, setNewName] = useState('')
+          const [estimate, setEstimate] = useState(null)
+          const [estimateError, setEstimateError] = useState('')
           const [targetLibrary, setTargetLibrary] = useState('meridian')
           const [brief, setBrief] = useState('')
           const [showBrief, setShowBrief] = useState(false)
@@ -780,10 +918,50 @@ window.__ModuleLoader__.load({
           useEffect(() => { void refresh() }, [refresh])
 
           const settings = settingsDraft || normalizeSettings(data && data.settings)
-          const repoUrl = (paths.repoUrl ?? settings.github).trim()
+          const savedRepo = data?.settings?.github ?? DEFAULT_SETTINGS.github
+          const repoUrl = (paths.repoUrl ?? savedRepo).trim()
+          const teamInput = JSON.stringify({ mode: settings.mode, maxAgents: settings.maxAgents,
+            variants: settings.variants, independentReview: settings.independentReview })
+          useEffect(() => {
+            if (tab !== 'settings' || !data) return
+            let active = true
+            setEstimate(null)
+            setEstimateError('')
+            const timer = setTimeout(async () => {
+              try {
+                const rows = await call('estimate', { settings: JSON.parse(teamInput) })
+                if (active) setEstimate(rows)
+              } catch (error) { if (active) setEstimateError(error.message || String(error)) }
+            }, 180)
+            return () => { active = false; clearTimeout(timer) }
+          }, [tab, teamInput, !!data])
           const libraries = (data && data.libraries) || []
           const trash = data?.trash || []
           const syncTarget = libraries.find(lib => lib.id === syncLibrary)
+          const canSync = !!syncTarget?.synced && syncLibrary !== 'personal'
+          const remoteUrl = remote?.root === syncTarget?.root ? remote?.url : null
+          useEffect(() => {
+            let active = true
+            setRemote(null)
+            if (canSync && tab === 'sync') {
+              call('remote', {library:syncLibrary}).then(
+                r => { if (active) setRemote({root:syncTarget.root, url:r.url}) },
+                err => { if (active) setRemote({root:syncTarget.root, error:err.message}) },
+              )
+            }
+            return () => { active = false }
+          }, [tab,canSync,syncLibrary,syncTarget?.root])
+          const help = (key, strong = false) => h('p', { className: strong ? 'mcb-note' : 'mcb-hint' }, labelOf(t, key))
+          function browse(library = '', status = '') {
+            setFilters({query:'', category:'', favorite:false, library, status})
+            setDebouncedQuery(''); setPage(0); setTab('library')
+          }
+          function fillLibrary(id) { setTargetLibrary(id); browse() }
+          function createLibrary() {
+            void execute(labelOf(t, 'lib.create'), () => call('create', { name: newName.trim() }), {
+              after: result => { setNewName(''); setTargetLibrary(result.library) },
+            })
+          }
           useEffect(() => {
             if (syncLibrary && !syncTarget) { setSyncLibrary(''); setHistory(null) }
             if (filters.library && data && !libraries.some(lib => lib.id === filters.library)) updateFilter('library', '')
@@ -834,7 +1012,8 @@ window.__ModuleLoader__.load({
             setBusy(name)
             try {
               const result = await fn()
-              if (result && result.message) notify(result.message, 'success')
+              if (options?.success) notify(options.success(result), 'success')
+              else if (result && result.message) notify(result.message, 'success')
               else notify(formatVars(labelOf(t, 'toast.done'), { action: name }), 'success')
               if (options && options.after) await options.after(result)
               if (detail) setDetail(null)
@@ -921,7 +1100,8 @@ window.__ModuleLoader__.load({
             confirmAction({
               title: labelOf(t, 'promote.title'),
               message: formatVars(labelOf(t, 'promote.message'), {
-                id: item.id, library: item.library, target: targetLibrary,
+                id: item.name, library: libraries.find(x => x.id === item.library)?.name || item.library,
+                target: libraries.find(x => x.id === targetLibrary)?.name || targetLibrary,
               }),
               danger: false,
               run: () => execute(labelOf(t, 'item.promote'), () => call('promote', {
@@ -963,7 +1143,6 @@ window.__ModuleLoader__.load({
             try {
               const result = await call('history', { library })
               setHistory({ library, revisions: (result && result.revisions) || [] })
-              if (result && result.message) notify(result.message, 'success')
             } catch (error) {
               notify(formatVars(labelOf(t, 'toast.error'), {
                 message: error && error.message ? error.message : String(error),
@@ -1007,7 +1186,7 @@ window.__ModuleLoader__.load({
                 }, icon('refresh', 15)),
                 h('button', {
                   type: 'button', className: 'mcb-btn mcb-iconBtn', title: labelOf(t, 'common.close'),
-                  'aria-label': labelOf(t, 'common.close'), onClick: close,
+                  'aria-label': labelOf(t, 'common.close'), onClick: closeWorkshop,
                 }, icon('close', 15)),
               ),
             ),
@@ -1229,6 +1408,33 @@ window.__ModuleLoader__.load({
                   ))),
               ),
               tab === 'libraries' && h('div', { className: 'mcb-scroll' },
+                h('div', { className: 'mcb-formGrid' },
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, icon('plus', 14), ' ', labelOf(t, 'lib.create')),
+                    help('lib.createHint'),
+                    h('div', { className: 'mcb-inlineForm' },
+                      h('div', null, h('input', { className: 'mcb-input', maxLength: 40, value: newName,
+                        placeholder: labelOf(t,'lib.newName'), 'aria-label': labelOf(t,'lib.newName'),
+                        onChange: e => setNewName(e.target.value), disabled: !!busy })),
+                      h('button', { type:'button', className:'mcb-btn', 'data-variant':'primary',
+                        disabled: !!busy || !newName.trim(), onClick: createLibrary }, labelOf(t,'lib.create')),
+                    ),
+                    help('lib.next', true),
+                  ),
+                  h('section', { className: 'mcb-formCard' },
+                    h('h3', null, icon('folder', 14), ' ', labelOf(t, 'lib.add')),
+                    help('lib.importHint'),
+                    h('div', { className: 'mcb-inlineForm' },
+                      h('div', null, h('input', { className:'mcb-input', value:paths.import,
+                        'aria-label':labelOf(t,'sync.importPath'), placeholder:labelOf(t,'common.pathHint'),
+                        onChange:e => setPath('import',e.target.value) })),
+                      h('button', { type:'button', className:'mcb-btn', disabled:!!busy || !paths.import.trim(),
+                        onClick:() => void execute(labelOf(t,'sync.import'), () => call('import',{path:paths.import.trim()}),
+                          {after:() => setPath('import','')}) }, labelOf(t,'sync.import')),
+                    ),
+                    help('lib.importExample'),
+                  ),
+                ),
                 h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'tab.libraries')),
                 libraries.length === 0
                   ? h('div', { className: 'mcb-empty' }, icon('folder', 22), labelOf(t, 'lib.empty'))
@@ -1244,12 +1450,17 @@ window.__ModuleLoader__.load({
                               : h('span', { className: 'mcb-badge', 'data-status': lib.writable ? 'verified' : undefined },
                                 labelOf(t, lib.writable ? 'common.writable' : 'common.readonly')),
                             h('span', null, formatVars(labelOf(t, 'lib.count'), { count: lib.count || 0 })),
+                            h('span', null, labelOf(t, lib.synced ? 'lib.linked' : 'lib.local')),
                             lib.version && h('span', null, formatVars(labelOf(t, 'lib.version'), { version: lib.version })),
                           ),
                         ),
                       ),
                       h('div', { className: 'mcb-libRoot' }, lib.root || ''),
                       h('div', { className: 'mcb-row' },
+                        lib.writable && lib.id !== 'personal' && h('button', {
+                          type:'button', className:'mcb-btn mcb-sm', 'data-variant':'primary', onClick:() => fillLibrary(lib.id),
+                        }, icon('plus',12),labelOf(t,'lib.fill')),
+                        h('button', { type:'button', className:'mcb-btn mcb-sm', onClick:() => browse(lib.id) }, labelOf(t,'lib.browse')),
                         h('button', {
                           type: 'button', className: 'mcb-btn mcb-sm',
                           onClick: () => { setTab('sync'); setSyncLibrary(lib.id); setHistory(null) },
@@ -1271,32 +1482,19 @@ window.__ModuleLoader__.load({
                       ),
                     )),
                   ),
-                h('div', { className: 'mcb-formCard', style: { marginTop: 14 } },
-                  h('h3', null, labelOf(t, 'lib.add')),
-                  h('div', { className: 'mcb-inlineForm' },
-                    h('div', null,
-                      h('label', { className: 'mcb-label' }, labelOf(t, 'sync.importPath')),
-                      h('input', {
-                        className: 'mcb-input', value: paths.import,
-                        placeholder: labelOf(t, 'common.pathHint'),
-                        onChange: e => setPath('import', e.target.value),
-                      }),
-                    ),
-                    h('button', {
-                      type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
-                      disabled: !!busy || !paths.import.trim(),
-                      onClick: () => void execute(labelOf(t, 'sync.import'), () => call('import', { path: paths.import.trim() })),
-                    }, icon('upload', 14), labelOf(t, 'sync.import')),
-                  ),
-                ),
               ),
               tab === 'sync' && h('div', { className: 'mcb-scroll' },
-                h('h3', { className: 'mcb-sectionTitle' }, labelOf(t, 'tab.sync')),
-                h('p', { className: 'mcb-sectionHint' }, labelOf(t, 'sync.guide')),
+                h('div', { className: 'mcb-row', style:{marginTop:16} },
+                  h('h3', { className: 'mcb-sectionTitle', style:{margin:0} }, labelOf(t, 'tab.sync')),
+                  h('button',{type:'button',className:'mcb-btn mcb-sm',onClick:()=>setTab('libraries')},icon('folder',12),labelOf(t,'tab.libraries')),
+                ),
+                help('sync.guide'),
                 h('div', { className: 'mcb-formGrid' },
                   h('section', { className: 'mcb-formCard' },
-                    h('h3', null, icon('folder', 14), ' ', labelOf(t, 'sync.library')),
+                    h('h3', null, icon('folder', 14), ' ', labelOf(t, 'sync.backup')),
+                    h('label',{className:'mcb-label',htmlFor:'mcb-backup-source'},labelOf(t,'sync.library')),
                     h('select', {
+                      id:'mcb-backup-source',
                       className: 'mcb-select', value: syncLibrary, disabled: !!busy,
                       'aria-label': labelOf(t, 'sync.library'),
                       onChange: e => { setSyncLibrary(e.target.value); setHistory(null) },
@@ -1306,120 +1504,99 @@ window.__ModuleLoader__.load({
                         `${lib.name || lib.id} (${lib.id})`,
                       )),
                     ),
-                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.exportPath')),
+                    syncTarget ? h('p',{className:'mcb-note'},formatVars(labelOf(t,'sync.ready'),{count:syncTarget.count,ready:syncTarget.exportable})) : help('sync.choose',true),
+                    help('sync.backupHint'),
+                    h('label', { className: 'mcb-label',htmlFor:'mcb-backup-path' }, labelOf(t, 'sync.exportPath')),
                     h('div', { className: 'mcb-inlineForm' },
                       h('div', null,
                         h('input', {
-                          className: 'mcb-input', value: paths.export,
-                          placeholder: labelOf(t, 'common.pathHint'),
+                          id:'mcb-backup-path',className: 'mcb-input', value: paths.export,
+                          placeholder: 'D:\\Minecraft\\backup.zip',
                           onChange: e => setPath('export', e.target.value),
                         }),
                       ),
                       h('button', {
-                        type: 'button', className: 'mcb-btn', disabled: !!busy || !syncTarget || !paths.export.trim(),
+                        type: 'button', className: 'mcb-btn', disabled: !!busy || !syncTarget?.exportable || !paths.export.trim(),
                         onClick: () => void execute(labelOf(t, 'sync.export'), () => call('export', {
                           library: syncLibrary, path: paths.export.trim(),
                         })),
                       }, icon('download', 14), labelOf(t, 'sync.export')),
                     ),
-                    h('div', { className: 'mcb-row' },
-                      h('button', {
-                        type: 'button', className: 'mcb-btn',
-                        disabled: !!busy || !syncTarget?.synced,
-                        onClick: () => { void doHistory(syncLibrary) },
-                      }, icon('clock', 14), labelOf(t, 'sync.history')),
-                      syncTarget && syncLibrary !== 'personal' && h('button', {
-                        type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'danger',
-                        disabled: !!busy,
-                        onClick: () => confirmAction({
-                          title: labelOf(t, 'remove.title'),
-                          message: formatVars(labelOf(t, 'remove.message'), { library: syncLibrary }),
-                          danger: true,
-                          run: () => execute(labelOf(t, 'tab.libraries'), () => call('remove', { library: syncLibrary })),
-                        }),
-                      }, icon('trash', 12), labelOf(t, 'lib.unmount')),
-                    ),
                   ),
                   h('section', { className: 'mcb-formCard' },
-                    h('h3', null, icon('upload', 14), ' ', labelOf(t, 'sync.import')),
-                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.importPath')),
+                    h('h3', null, icon('plus', 14), ' ', labelOf(t, 'sync.newParts')),
+                    help('sync.collectHint'),
+                    h('label', { className: 'mcb-label',htmlFor:'mcb-candidates' }, labelOf(t, 'sync.collectPath')),
                     h('div', { className: 'mcb-inlineForm' },
                       h('div', null,
                         h('input', {
-                          className: 'mcb-input', value: paths.import,
-                          placeholder: labelOf(t, 'common.pathHint'),
-                          onChange: e => setPath('import', e.target.value),
-                        }),
-                      ),
-                      h('button', {
-                        type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
-                        disabled: !!busy || !paths.import.trim(),
-                        onClick: () => void execute(labelOf(t, 'sync.import'), () => call('import', { path: paths.import.trim() })),
-                      }, labelOf(t, 'common.apply')),
-                    ),
-                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.collectPath')),
-                    h('div', { className: 'mcb-inlineForm' },
-                      h('div', null,
-                        h('input', {
-                          className: 'mcb-input', value: paths.collect,
+                          id:'mcb-candidates',className: 'mcb-input', value: paths.collect,
                           placeholder: labelOf(t, 'common.pathHint'),
                           onChange: e => setPath('collect', e.target.value),
                         }),
                       ),
                       h('button', {
                         type: 'button', className: 'mcb-btn', disabled: !!busy || !paths.collect.trim(),
-                        onClick: () => void execute(labelOf(t, 'sync.collect'), () => call('collect', { path: paths.collect.trim() })),
+                        onClick: () => void execute(labelOf(t, 'sync.collect'), () => call('collect', { path: paths.collect.trim() }),{after:()=>setPath('collect','')}),
                       }, labelOf(t, 'sync.collect')),
                     ),
+                    help('sync.reviewHint',true),
+                    h('button',{type:'button',className:'mcb-btn',onClick:()=>browse('personal','candidate')},labelOf(t,'sync.review')),
                   ),
                   h('section', { className: 'mcb-formCard' },
-                    h('h3', null, icon('sync', 14), ' ', labelOf(t, 'sync.repo')),
-                    h('label', { className: 'mcb-label' }, labelOf(t, 'sync.repo')),
+                    h('h3', null, icon('sync', 14), ' ', labelOf(t, 'sync.download')),
+                    h('label', { className: 'mcb-label',htmlFor:'mcb-sync-url' }, labelOf(t, 'sync.repo')),
                     h('input', {
-                      className: 'mcb-input', value: paths.repoUrl ?? settings.github,
+                      id:'mcb-sync-url',className: 'mcb-input', value: paths.repoUrl ?? savedRepo,
                       placeholder: labelOf(t, 'common.urlHint'),
                       onChange: e => setPath('repoUrl', e.target.value),
                     }),
                     h('p', { className: 'mcb-hint' }, labelOf(t, 'sync.hosted')),
+                    h('button', {
+                      type: 'button', className: 'mcb-btn', disabled: !!busy || !validUrl(repoUrl),
+                      onClick: () => void execute(labelOf(t, 'sync.clone'), () => call('clone', { url: repoUrl })),
+                    }, icon('download', 14), labelOf(t, 'sync.clone')),
+                    !!repoUrl && !validUrl(repoUrl) && help('sync.invalidUrl'),
+                    !canSync ? help(syncTarget ? 'sync.linkHelp' : 'sync.choose',true) : !remoteUrl
+                      ? h('p',{className:'mcb-note'},remote?.error || labelOf(t,'common.loading')) : h(React.Fragment,null,
+                    h('h3',null,labelOf(t,'tab.sync'),' · ',syncTarget.name),
+                    h('div',{className:'mcb-note'},labelOf(t,'sync.linkedUrl'),h('div',{className:'mcb-libRoot'},remoteUrl)),
+                    help('sync.updateHint'),
                     h('div', { className: 'mcb-row' },
                       h('button', {
-                        type: 'button', className: 'mcb-btn', disabled: !!busy || !validUrl(repoUrl),
-                        onClick: () => void execute(labelOf(t, 'sync.clone'), () => call('clone', { url: repoUrl })),
-                      }, icon('download', 14), labelOf(t, 'sync.clone')),
-                      h('button', {
                         type: 'button', className: 'mcb-btn',
-                        disabled: !!busy || !syncTarget || syncLibrary === 'personal' || !validUrl(repoUrl),
+                        disabled: !!busy || !validUrl(remoteUrl),
                         onClick: () => void execute(labelOf(t, 'sync.check'), () => call('check', {
-                          library: syncLibrary, url: repoUrl,
-                        })),
+                          library: syncLibrary, url: remoteUrl,
+                        }), {success:r=>formatVars(labelOf(t,r.local_only_changes?'sync.localEdits':r.up_to_date?'sync.current':'sync.changed'),{count:r.items})}),
                       }, icon('eye', 14), labelOf(t, 'sync.check')),
-                    ),
-                    h('div', { className: 'mcb-row' },
                       h('button', {
                         type: 'button', className: 'mcb-btn',
-                        disabled: !!busy || !syncTarget?.synced || !validUrl(repoUrl),
+                        disabled: !!busy || !syncTarget.writable || !validUrl(remoteUrl),
                         onClick: () => void execute(labelOf(t, 'sync.pull'), () => call('pull', {
-                          library: syncLibrary, url: repoUrl,
-                        })),
+                          library: syncLibrary, url: remoteUrl,
+                        }),{success:r=>labelOf(t,r.pushed===false?'sync.same':'sync.saved')}),
                       }, icon('download', 14), labelOf(t, 'sync.pull')),
+                      h('button', {type:'button',className:'mcb-btn',disabled:!!busy,onClick:()=>void doHistory(syncLibrary)},icon('clock',14),labelOf(t,'sync.history')),
+                    ),
+                    help('sync.uploadHint',true),
+                    h('div', { className: 'mcb-row' },
                       h('button', {
                         type: 'button', className: 'mcb-btn', 'data-variant': 'danger',
-                        disabled: !!busy || !syncTarget?.synced || syncLibrary === 'personal' || !validUrl(repoUrl),
+                        disabled: !!busy || !syncTarget.writable || !validUrl(remoteUrl),
                         onClick: () => confirmAction({
                           title: labelOf(t, 'publish.title'),
                           message: formatVars(labelOf(t, 'publish.message'), {
-                            library: syncLibrary, url: repoUrl,
+                            library: syncTarget.name, url: remoteUrl,
                           }),
                           danger: true,
                           run: () => execute(labelOf(t, 'sync.publish'), () => call('publish', {
-                            library: syncLibrary, url: repoUrl,
-                          })),
+                            library: syncLibrary, url: remoteUrl,
+                          }),{success:r=>labelOf(t,r.pushed?'sync.sent':'sync.same')}),
                         }),
                       }, icon('upload', 14), labelOf(t, 'sync.publish')),
                     ),
-                    !repoUrl || validUrl(repoUrl)
-                      ? null
-                      : h('p', { className: 'mcb-hint' }, labelOf(t, 'sync.invalidUrl')),
+                    ),
                   ),
                 ),
                 history && history.library === syncLibrary && h('section', { className: 'mcb-formCard', style: { marginTop: 12 } },
@@ -1442,7 +1619,7 @@ window.__ModuleLoader__.load({
                             danger: true,
                             run: () => execute(labelOf(t, 'sync.restore'), () => call('restore', {
                               library: history.library, revision: rev.id,
-                            })),
+                            }),{success:()=>labelOf(t,'sync.reverted')}),
                           }),
                         }, labelOf(t, 'sync.restore')),
                       )),
@@ -1450,6 +1627,7 @@ window.__ModuleLoader__.load({
                 ),
               ),
               tab === 'settings' && h('div', { className: 'mcb-settingsGrid' },
+                h('div',{className:'mcb-stack'},
                 h('section', { className: 'mcb-formCard' },
                   h('h3', null, labelOf(t, 'settings.modeTitle')),
                   h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.modeHint')),
@@ -1461,7 +1639,23 @@ window.__ModuleLoader__.load({
                       onClick: () => patchSettings({ mode }),
                     }, labelOf(t, `mode.${mode}`))),
                   ),
+                  help(`help.${settings.mode}`,true),
+                  h('h3',null,labelOf(t,'help.preview')),
+                  h('div',{'aria-live':'polite'},estimateError || (estimate ? estimate.map(row =>
+                    h('div',{key:row.mode,className:'mcb-estimate'},
+                      h('strong',null,labelOf(t,`mode.${row.mode}`)),
+                      h('span',null,[formatVars(labelOf(t,'help.team'),{people:row.headcount,drafts:row.variants}),
+                        row.fuse_role && labelOf(t,'help.fusion'),labelOf(t,row.independent_review?'help.reviewOn':'help.reviewOff')].filter(Boolean).join(' · ')),
+                    )) : labelOf(t,'common.loading'))),
                 ),
+                h('section',{className:'mcb-formCard'},
+                  h('h3',null,labelOf(t,'settings.github')),
+                  h('input',{className:'mcb-input',value:settings.github || '', 'aria-label':labelOf(t,'settings.github'),
+                    placeholder:labelOf(t,'common.urlHint'),onChange:e=>patchSettings({github:e.target.value})}),
+                  settings.github && !validUrl(settings.github) ? help('sync.invalidUrl',true) : help('help.github'),
+                ),
+                ),
+                h('div',{className:'mcb-stack'},
                 h('section', { className: 'mcb-formCard' },
                   h('h3', null, labelOf(t, 'settings.reuseTitle')),
                   h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.reuseHint')),
@@ -1473,6 +1667,8 @@ window.__ModuleLoader__.load({
                       onClick: () => patchSettings({ reuse }),
                     }, labelOf(t, `reuse.${reuse}`))),
                   ),
+                  help(`help.${settings.reuse}`,true),
+                  settings.reuse === 'specified' && !settings.selected.length && help('help.noneSelected'),
                   h('label', { className: 'mcb-label', style: { marginTop: 6 } }, labelOf(t, 'settings.selectionTitle')),
                   h('div', { className: 'mcb-row' },
                     ...SELECTION_KEYS.map(sel => h('button', {
@@ -1482,6 +1678,19 @@ window.__ModuleLoader__.load({
                       onClick: () => patchSettings({ selection: sel }),
                     }, labelOf(t, `selection.${sel}`))),
                   ),
+                  help(`help.${settings.selection}`),
+                ),
+                h('section',{className:'mcb-formCard'},
+                  h('h3', null, labelOf(t, 'settings.selected'), ' (', settings.selected.length, ')'),
+                  !settings.selected.length ? help('settings.selectedEmpty') : h('div', {className:'mcb-selectedList'},
+                    ...settings.selected.map(key=>h('div',{key,className:'mcb-selectedRow'},
+                      h('span',{style:{overflowWrap:'anywhere'}},key),
+                      h('button',{type:'button',className:'mcb-btn mcb-sm',disabled:!!busy,onClick:()=>{
+                        const [library,id]=key.split(':'); doUse({library,id})
+                      }},labelOf(t,'settings.removeSelected')),
+                    ))),
+                  h('button',{type:'button',className:'mcb-btn',onClick:()=>browse()},labelOf(t,'lib.browse')),
+                ),
                 ),
                 h('section', { className: 'mcb-formCard' },
                   h('h3', null, labelOf(t, 'settings.switches')),
@@ -1502,6 +1711,7 @@ window.__ModuleLoader__.load({
                       }),
                     )),
                   ),
+                  help('help.numbers',true),
                   ...[
                     ['research', 'settings.research'],
                     ['extract', 'settings.extract'],
@@ -1509,7 +1719,7 @@ window.__ModuleLoader__.load({
                     ['split', 'settings.split'],
                     ['memory', 'settings.memory'],
                   ].map(([key, labelKey]) => h('div', { key, className: 'mcb-switchRow' },
-                    h('span', null, labelOf(t, labelKey)),
+                    h('div', null, h('strong',null,labelOf(t,labelKey)),help(`help.${key}`)),
                     h('button', {
                       type: 'button', role: 'switch', className: 'mcb-switch',
                       'aria-checked': !!settings[key], 'aria-label': labelOf(t, labelKey),
@@ -1517,38 +1727,13 @@ window.__ModuleLoader__.load({
                     }),
                   )),
                 ),
-                h('section', { className: 'mcb-formCard' },
-                  h('h3', null, labelOf(t, 'settings.github')),
-                  h('input', {
-                    className: 'mcb-input', value: settings.github || '',
-                    placeholder: labelOf(t, 'common.urlHint'),
-                    onChange: e => patchSettings({ github: e.target.value }),
-                  }),
-                  h('h3', { style: { marginTop: 6 } }, labelOf(t, 'settings.selected'),
-                    ' (', settings.selected.length, ')'),
-                  settings.selected.length === 0
-                    ? h('p', { className: 'mcb-hint' }, labelOf(t, 'settings.selectedEmpty'))
-                    : h('div', { className: 'mcb-selectedList' },
-                      ...settings.selected.map(key => h('div', { key, className: 'mcb-selectedRow' },
-                        h('span', null, key),
-                        h('button', {
-                          type: 'button', className: 'mcb-btn mcb-sm',
-                          disabled: !!busy, onClick: () => {
-                            const [library, id] = key.split(':')
-                            doUse({ library, id })
-                          },
-                        }, labelOf(t, 'settings.removeSelected')),
-                      )),
-                    ),
-                  h('div', { className: 'mcb-row', style: { marginTop: 6 } },
-                    h('button', {
-                      type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
-                      disabled: !!busy || !settingsDirty, onClick: doSaveSettings,
-                    }, icon('check', 14), labelOf(t, 'settings.save')),
-                    settingsDirty && h('span', { className: 'mcb-hint', style: { margin: 0 } },
-                      labelOf(t, 'settings.unsaved')),
-                  ),
-                ),
+              ),
+              tab === 'settings' && h('div',{className:'mcb-saveBar'},
+                help('help.save'),
+                h('div',{className:'mcb-row'},settingsDirty && help('settings.unsaved'),
+                  h('button',{type:'button',className:'mcb-btn','data-variant':'primary',
+                    disabled:!!busy || !settingsDirty || !!(settings.github && !validUrl(settings.github)),onClick:doSaveSettings},
+                    icon('check',14),labelOf(t,'settings.save'))),
               ),
             ),
             detail && h('div', {
@@ -1629,7 +1814,7 @@ window.__ModuleLoader__.load({
                           .map(status => h('option', { key: status, value: status }, labelOf(t, `status.${status}`))),
                       ),
                     (detail.item.status === 'featured' || detail.item.status === 'verified')
-                      && targetLibrary && targetLibrary !== 'personal' && h('button', {
+                      && targetLibrary && targetLibrary !== 'personal' && targetLibrary !== detail.item.library && h('button', {
                       type: 'button', className: 'mcb-btn', disabled: !!busy,
                       title: labelOf(t, 'item.promoteHint'), onClick: () => doPromote(detail.item),
                     }, icon('arrowUp', 14), labelOf(t, 'item.promote')),

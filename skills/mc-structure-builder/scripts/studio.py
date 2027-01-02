@@ -50,6 +50,8 @@ def _settings(raw):
 
 
 def _absolute(value):
+    if isinstance(value, str):
+        value = value.strip().removeprefix('"').removesuffix('"')
     if not isinstance(value,str) or not Path(value).is_absolute() or value.startswith(('\\\\','//')):
         raise ValueError('请输入本机绝对路径')
     return Path(value)
@@ -233,6 +235,7 @@ class Studio:
                     counts=dict(all=len(all_items), **{s:sum(i['status']==s for _,i in all_items) for s in components.STATUSES}),
                     libraries=[dict(id=k,name=v['name'],version=v['version'],root=str(self.roots[k]),
                                     count=len(v['items']),writable=os.access(self.roots[k],os.W_OK),
+                                    exportable=sum(_public(i) for i in v['items']),
                                     synced=(self.roots[k]/'.mc-sync.json').exists() or (self.roots[k]/'.git').is_dir())
                                for k,v in self.libs.items()],
                     categories=sorted({i['category'] for _,i in all_items}),
@@ -246,12 +249,40 @@ class Studio:
         self.data['mounts']=list(dict.fromkeys([*self.data['mounts'],str(path)]))
         self.data['ignored']=[m for m in self.data['ignored'] if m!=str(path)]
         self.save()
-        return {'message':f"已挂载 {info['name']} · {len(info['items'])} 件"}
+        return {'library':key, 'message':f"已添加 {info['name']} · {len(info['items'])} 件"}
+
+    def create_library(self, name):
+        # A display name is not a filesystem path or a user-supplied library ID.
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+            raise ValueError('请输入 1–40 个字符的库名')
+        name = name.strip()
+        if any(c in name for c in '/\\:*?"<>|') or name in ('.','..') or not name.isprintable():
+            raise ValueError('只填库名，不要填写文件路径或特殊符号')
+        if any(lib['name'].casefold()==name.casefold() for lib in self.libs.values()):
+            raise ValueError('已有同名库，请换一个名称')
+        parent = self.home/'libraries'
+        catalog._check_ancestors(parent)
+        parent.mkdir(parents=True, exist_ok=True)
+        uid = 'local-' + uuid.uuid4().hex[:16]
+        if uid in self.libs or (parent/uid).exists(): raise ValueError('库编号冲突，请重试')
+        with tempfile.TemporaryDirectory(dir=parent) as work:
+            stage = Path(work)/'empty'
+            catalog.init(stage, uid, name)
+            stage.rename(parent/uid)
+            try:
+                result = self.mount(parent/uid)
+            except BaseException:
+                (parent/uid).rename(stage)
+                raise
+        result['message'] = f'已创建「{name}」，可从构件库复制已审核构件，不会自动上传。'
+        return result
 
     def collect(self, path):
         with tempfile.TemporaryDirectory(dir=self.home) as work:
             source=catalog.import_archive(path,Path(work)/'drafts')
             items=catalog.scan(source)['items']
+            if not items or any(i['status'] != 'candidate' for i in items):
+                raise ValueError('这里仅收集待审核的项目候选包。整库 ZIP 请到「库管理 → 导入已有构件库」。')
             present=self.libs['personal']['items']
             recipes=[i['recipe'] for i in present]
             used={i['id'] for i in present}
@@ -271,11 +302,21 @@ class Studio:
     def execute(self,action,p):
         if action=='defaults':
             return {k:v for k,v in self.settings.items() if k!='github'}
+        if action=='estimate':
+            from studio_team import settings_for_mode
+            settings = _settings(p['settings'])
+            modes = ('energy','standard','premium','master','custom') if settings['mode']=='ask' else (settings['mode'],)
+            result = []
+            for mode in modes:
+                cfg = settings_for_mode(explicit_mode=mode, settings=settings)
+                result.append({k:cfg[k] for k in ('mode','headcount','variants','independent_review','fuse_role')})
+            return result
         if action not in ('search','info') and not self.personal.exists():
             catalog.init(self.personal,'personal','个人候选库')
         self.discover()
         lib,cid=p.get('library',''),p.get('id','')
         if action=='state': return self.state(p)
+        if action=='create': return self.create_library(p.get('name'))
         if action=='search':
             return catalog.search(self.roots.values(),str(p.get('query',''))[:160],data_version=p.get('data_version'),
                                   limit=min(8,int(p.get('limit',5))),category=p.get('category') or None)
@@ -299,12 +340,18 @@ class Studio:
                 if action=='clone': repository.clone(p['url'],stage)
                 else: catalog.import_archive(path,stage)
                 key=catalog.scan(stage)['id']
+                if key=='studio.candidates':
+                    raise ValueError('这是项目候选包，请到「同步与备份 → 从建筑成品收集新构件」。')
                 if key in self.libs or key=='personal': raise ValueError('同名库已挂载，请先移除旧挂载')
                 stage.rename(dest)
             return self.mount(dest)
         if action=='collect': return self.collect(_absolute(p['path']))
         if lib not in self.libs: raise ValueError('请选择一个可用的构件库')
         root=self.roots[lib]
+        if action=='remote':
+            sync=repository._read_sync(root) if lib!='personal' else None
+            if not sync: raise ValueError('此库没有关联 GitHub。请使用本地备份。')
+            return {'url':sync['url']}
         if action in ('delete','undelete'):
             return self.recycle(lib,cid,p,restoring=action=='undelete')
         if action=='export':
@@ -358,7 +405,7 @@ class Studio:
             png=root/'previews'/(cid+'.png')
             catalog.put(target,item,png if png.exists() else components.preview(item))
             catalog.review(target,cid,item['status'])
-            return {'message':'已转入目标库，尚未上传 GitHub'}
+            return {'message':f"已复制到「{self.libs[p['target']]['name']}」，原件保留，未上传。"}
         raise ValueError('未知工坊操作')
 
 

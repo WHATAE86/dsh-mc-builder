@@ -21,7 +21,10 @@ test('owner-only channel and read-only preset share real Python settings', async
   const defaults = JSON.parse(await tool.execute({action: 'defaults'}, {}))
   assert.equal(defaults.mode, 'standard')
   assert.equal(defaults.github, undefined)
-  for (const action of ['publish','settings','collect','import','review','use','state','delete','undelete']) {
+  assert.equal((await request('estimate', {settings: {mode:'standard'}})).value[0].headcount, 3)
+  const created = await request('create', {name:'测试建库'})
+  assert.match(created.value.library, /^local-/)
+  for (const action of ['publish','settings','collect','import','review','use','state','delete','undelete','create']) {
     await assert.rejects(tool.execute({action}, {}))
     assert.equal((await call('studio', {action}, undefined, {principal:{kind:'guest'}})).error.code, 'FORBIDDEN')
   }

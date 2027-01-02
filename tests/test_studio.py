@@ -32,6 +32,57 @@ class StudioFlow(unittest.TestCase):
     def call(self, action, **payload):
         return self.studio().execute(action, payload)
 
+    def test_create_local_copy_and_transfer(self):
+        with patch('studio.repository.clone') as clone, patch('studio.repository.publish') as publish:
+            uid = self.call('create', name='  我的东方建筑  ')['library']
+            entry = next(x for x in self.call('state')['libraries'] if x['id']==uid)
+            self.assertEqual(entry['name'], '我的东方建筑')
+            self.assertEqual(Path(entry['root']).parent, self.home/'libraries')
+            self.assertEqual(entry['count'], 0)
+            self.assertFalse(entry['synced'])
+            for bad in ('我的东方建筑', ' ', '../bad', 'd:/abc', 'x'*41, 1):
+                with self.assertRaises(ValueError): self.call('create', name=bad)
+            self.call('import', path='"'+str(self.lib)+'"')
+            with self.assertRaises(ValueError): self.call('promote', library='sample', id='small', target=uid)
+            self.call('review', library='sample', id='small', status='verified')
+            self.call('promote', library='sample', id='small', target=uid)
+            self.assertEqual(self.call('state',library=uid)['total'],1)
+            self.assertEqual(self.call('state',library='sample')['total'],1)
+            export=self.base/'my.zip'
+            self.call('export',library=uid,path=str(export))
+            new=Studio(self.base/'other', self.plugin)
+            self.assertEqual(new.execute('import',{'path':str(export)})['library'],uid)
+            self.assertEqual(new.discover().libs[uid]['items'][0]['status'],'verified')
+            clone.assert_not_called()
+            publish.assert_not_called()
+
+    def test_estimate_matches_workflow_without_saving(self):
+        estimates=self.call('estimate',settings=dict(mode='ask',maxAgents=6,variants=3,retries=2))
+        self.assertEqual([x['headcount'] for x in estimates],[1,3,6,6,6])
+        self.assertEqual([x['variants'] for x in estimates],[1,1,3,3,3])
+        self.assertFalse(estimates[0]['independent_review'])
+        self.assertTrue(estimates[2]['fuse_role'])
+        self.assertFalse(self.home.exists())
+        with self.assertRaises(ValueError):self.call('estimate',settings=dict(maxAgents=9))
+
+    def test_candidates_and_backups_are_not_interchangeable(self):
+        catalog.review(self.lib,'small','verified')
+        export = catalog.export_archive(self.lib,self.base/'library.zip')
+        with self.assertRaisesRegex(ValueError,'库管理'):
+            self.call('collect',path=str(export))
+        self.assertEqual(self.call('state')['total'],0)
+        only = self.base/'only'
+        catalog.init(only,'studio.candidates','项目候选构件')
+        catalog.put(only,catalog.scan(self.lib)['items'][0])
+        bundle=catalog.export_archive(only,self.base/'candidate.zip',public_only=False)
+        with self.assertRaisesRegex(ValueError,'同步与备份'):
+            self.call('import',path=str(bundle))
+        self.call('collect',path=str(bundle))
+        self.assertEqual(self.call('state',library='personal')['total'],1)
+        self.call('import',path=str(export))
+        with self.assertRaises(ValueError): self.call('remote',library='sample')
+        self.assertEqual(self.call('state',library='sample')['total'],1)
+
     def test_recycle_and_restore_is_local_and_exact(self):
         self.call('import', path=str(self.lib))
         key = dict(library='sample',id='small')

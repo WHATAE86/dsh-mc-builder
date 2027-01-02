@@ -798,7 +798,7 @@ def check(root: Any, url: Any) -> dict[str, Any]:
     """Inspect a GitHub remote and verify compatibility with a local library."""
     root = _path(root, "root")
     url = _validate_url(url)
-    _, _, local_meta = _local_snapshot(root)
+    _, local_public, local_meta = _local_snapshot(root)
     with _TempClone(url) as work:
         head = _head(work)
         if head is None:
@@ -807,6 +807,8 @@ def check(root: Any, url: Any) -> dict[str, Any]:
     if meta["id"] != local_meta["id"]:
         raise ValueError(f"library id mismatch: local={local_meta['id']} remote={meta['id']}")
     sync = _read_sync(root)
+    same_base = bool(sync and sync['url'] == url and sync['base'] == head)
+    same_content = local_public == remote_public
     return {
         "message": f"remote library {meta['id']} is valid ({len(remote_public)} public files)",
         "ok": True,
@@ -815,7 +817,8 @@ def check(root: Any, url: Any) -> dict[str, Any]:
         "library": meta,
         "items": sum(1 for p in remote_public if p.startswith("components/")),
         "local_base": sync["base"] if sync else None,
-        "up_to_date": bool(sync and sync["base"] == head),
+        "local_only_changes": same_base and not same_content,
+        "up_to_date": same_base and same_content,
     }
 
 
