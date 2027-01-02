@@ -711,7 +711,7 @@ def make_plan(brief: str, out: str | Path, *, mode: str = "standard",
     }
 
 
-def dispatch_calls(plan: dict, *, stage: str = "design",
+def _dispatch_calls(plan: dict, *, stage: str = "design",
                     rework_issues: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
     """按阶段生成 DSH 原生工具调用参数（不执行）。"""
     if plan.get('extended'):
@@ -759,10 +759,33 @@ def dispatch_calls(plan: dict, *, stage: str = "design",
     return []
 
 
+def dispatch_calls(plan: dict, *, stage='design', rework_issues=None):
+    """Keep stored 1.4 role identities intact; enrich only the outgoing brief."""
+    calls = _dispatch_calls(plan,stage=stage,rework_issues=rework_issues)
+    cfg=plan['settings']
+    roles={r['role']:r for r in plan['roles']}
+    design_mode=cfg.get('management',{}).get('collaboration',{}).get('designers','compete')
+    for call in calls:
+        args=call['args']
+        if stage=='design' and roles[call['role']]['kind']=='draft' and design_mode!='split':
+            args['prompt']+='\n整案设计：分配的方向是侧重点，不是只做一个局部。独立交出可比较的完整草模，覆盖地形、主次建筑、园林、入口路径与配色；给出轮廓、空间体验和施工衔接理由。不可只换色。'
+        if stage=='build':
+            args['prompt']=args['prompt'].replace(f'总成品 blocks 上限 {MAX_FUSED_BLOCKS}。',
+                '不规则 blocks 合计≤30万条；规则部分可另交 fills:[[x0,x1,y0,y1,z0,z1,state],...] 闭区间，合计≤10万盒；只交 fills 时 blocks=[]。')
+        if stage=='review':
+            args['prompt']+='\n核对总平面保护区、同机位对比和巡检图（若有）。从玩家眼高检查主路是否直入内厅、建筑背面、室内用途、地形与景观分层。返工逐项写具体坐标、责任岗位、理由，缺证据不通过。'
+    return calls
+
+
 def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
     """Summarize the plan without tool arguments. Only the lead records user assent."""
     cfg = plan['settings']
-    digest = hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True,
+    import studio_zones as zones
+    site=out/'总体规划.json'
+    issues=zones.validate(out,plan)
+    if issues:raise ValueError('; '.join(issues[:3]))
+    frozen=dict(plan,site_sha256=_sha256(site)) if site.is_file() else plan
+    digest = hashlib.sha256(json.dumps(frozen, ensure_ascii=False, sort_keys=True,
                                       separators=(',', ':')).encode('utf8')).hexdigest()
     receipt = out / '分工确认.json'
     if confirmed is not None:
@@ -794,6 +817,7 @@ def roster(out: Path, plan: dict, confirmed: str | None = None) -> dict:
         row['modelCode'] = bucket['code']
         by_stage.setdefault(row['stage'],[]).append(row['agent'])
     return dict(status=status, digest=digest, calls=[], team=cfg['team'],
+                duties=zones.duties(plan),gaps=zones.gaps(plan),scopes=zones.scopes(out,plan),
                 modelGroups=list(by_model.values()), stageGroups=by_stage,
                 headcount=cfg['headcount'] + cfg.get('extraSeats',0), lead=1,
                 order=plan['stage_order'], members=rows, fusionPhases=cfg.get('fusionPhases',[]),
@@ -848,60 +872,15 @@ def validate_build_outputs(out: str | Path, plan: dict | None = None) -> list[st
     """施工产出必须是非空非空气增量，且不得与主体已有不同状态冲突覆盖。"""
     out = Path(out)
     plan = plan or _load(out / '任务清单.json')
-    builders = plan.get('builders', [])
-    size = plan.get('size', [])
+    if not any((out/m['owned_files'][0]).is_file() for m in plan.get('builders',[])):
+        return []
     fusion = _load(out / '融合方案.json') if (out / '融合方案.json').is_file() else {}
-    occupied: dict[tuple[int, int, int], str] = {}
-    if isinstance(fusion.get('blocks'), list):
-        for item in fusion['blocks']:
-            if isinstance(item, (list, tuple)) and len(item) == 4:
-                occupied[(item[0], item[1], item[2])] = item[3]
-    errors: list[str] = []
-    total = 0
-    for member in builders:
-        path = out / member['owned_files'][0]
-        if not path.is_file():
-            continue
-        try:
-            data = _load(path)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{path.name} 不是合法 JSON: {exc}")
-            continue
-        if not isinstance(data, dict) or data.get('role') != member['role']:
-            errors.append(f"{path.name} 缺少匹配的 role")
-            continue
-        if not isinstance(data.get('notes'), str):
-            errors.append(f"{path.name} notes 必须是字符串")
-        blocks = data.get('blocks')
-        if not isinstance(blocks, list) or not blocks:
-            errors.append(f"{path.name} blocks 必须是非空列表（每人至少 1 格）")
-            continue
-        seen: set[tuple[int, int, int]] = set()
-        for item in blocks:
-            if not isinstance(item, (list, tuple)) or len(item) != 4:
-                errors.append(f"{path.name} blocks 条目必须是 [x,y,z,state]")
-                continue
-            x, y, z, state = item
-            if any(isinstance(v, bool) or not isinstance(v, int) or not 0 <= v < bound
-                   for v, bound in zip((x, y, z), size)):
-                errors.append(f"{path.name} 坐标越界或非整数: {item}")
-                continue
-            if not isinstance(state, str) or not state.strip() or state.lower().endswith('air'):
-                errors.append(f"{path.name} 只允许非空气方块状态: {state!r}")
-                continue
-            key = (x, y, z)
-            if key in seen:
-                errors.append(f"{path.name} 重复坐标: {key}")
-                continue
-            seen.add(key)
-            total += 1
-            if key in occupied and occupied[key] != state:
-                errors.append(f"{path.name} 试图覆盖不同状态 {occupied[key]} → {state} @ {key}")
-            else:
-                occupied[key] = state
-    if total > MAX_FUSED_BLOCKS:
-        errors.append(f"施工总块数 {total} 超过上限 {MAX_FUSED_BLOCKS}")
-    return errors
+    from studio_bulk import assemble
+    try:
+        assemble(out,plan,fusion,require_all=False)
+    except (ValueError,TypeError,KeyError,OSError) as exc:
+        return [str(exc)]
+    return []
 
 
 # --------------------------------------------------------------------------- 设计数据 → Grid
@@ -930,6 +909,11 @@ def grid_from_design(design: dict[str, Any]) -> Any:
             raise ValueError(f'重复坐标: {(x,y,z)}')
         occupied.add((x,y,z))
         g.put(x, y, z, state)
+    if 'fills' in design:
+        if design.get('schema')!=SCHEMA_FUSION or 'contributions' not in design:
+            raise ValueError('fills 只允许用于施工装配，草稿只用 blocks')
+        from studio_bulk import place
+        place(g,design['fills'],remaining=3*math.prod(size))
     return g
 
 
@@ -1034,9 +1018,14 @@ def render_comparison(out: str | Path, *, camera: dict | None = None,
                                   max_dist=math.dist(eye, target) + max(g.X, g.Y, g.Z))
         label = f"{role} | {len(data['blocks'])} blocks | {data.get('direction_ascii', '')[:24]}"
         tile = thumb_dir / f"tile_{role}.png"
-        canvas = Image.new("RGB", (width, height + 24), (245, 246, 248))
+        top = thumb_dir / f"plan_{role}.png"
+        render.render_top(g,str(top),width=width,max_height=height,colors=data.get('plan',{}).get('colors'))
+        canvas = Image.new("RGB", (width, 2*height + 24), (245, 246, 248))
         with Image.open(png) as im:
             canvas.paste(im.convert("RGB"), (0, 24))
+        with Image.open(top) as im:
+            im.thumbnail((width,height))
+            canvas.paste(im.convert('RGB'), ((width-im.width)//2,24+height+(height-im.height)//2))
         ImageDraw.Draw(canvas).text((6, 6), label.encode("ascii", "replace").decode("ascii"),
                                     fill=(28, 32, 38))
         canvas.save(tile)
@@ -1044,6 +1033,7 @@ def render_comparison(out: str | Path, *, camera: dict | None = None,
         tiles.append(tile)
         rendered += 1
         entries.append({"role": role, "kind": "draft", "image": f"对比/{role}.png",
+                        'plan_view':f'对比/plan_{role}.png', 'plan_sha256':_sha256(top),
                         "tile": f"对比/tile_{role}.png", "blocks": len(data["blocks"]),
                         "sha256": _sha256(png), "direction": data.get("direction", "")})
     sheet = out / "方案对比.png"
@@ -1755,6 +1745,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(hint, ensure_ascii=False, indent=2 if args.emit else None))
             return 0
         if args.emit:
+            if (out/'总体规划.json').is_file():
+                from studio_zones import augment
+                for stage,calls in data['stages'].items():
+                    data['stages'][stage]=[augment(out,plan,c) for c in calls]
             print(json.dumps(data["stages"].get(args.stage, data["stages"]) if args.stage != "all"
                              else data, ensure_ascii=False, indent=2))
         else:

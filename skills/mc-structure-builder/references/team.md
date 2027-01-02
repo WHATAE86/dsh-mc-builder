@@ -15,7 +15,7 @@
 ### 所有多人模式：先确认建筑，再确认分工
 
 1. 建筑方案确认后，先检查委派能力，按下文对应模式生成计划或辅助预览。此时只做计划，不建造、不派人（包括调研、试派和给旧助手发任务）。`ready`、`manual`、已保存方案和「AI 全权管理」均不代表用户已批准分工。若原要求为多人而计划降为单人，先说明原因并暂停，不能自动替代。
-2. 有任务清单时运行 `python studio_team.py roster --out D` 取得摘要 `digest`、`modelGroups` 与 `stageGroups`。辅助模式 `preview` 从预览名单按同样方式归类。正文用下面的短格式，不做六列宽表，不列内部文件路径或脚本。`showPlan` 只影响额外理由和估算。
+2. 先按 `project.md` 做需要的总体规划，再运行 `python studio_team.py roster --out D` 取得摘要 `digest`、模型、阶段、`duties` 兼任职责、`scopes` 区域和 `gaps` 缺口。辅助模式 `preview` 从预览名单按同样方式归类。正文用下面的短格式，不做六列宽表，不列内部文件路径或脚本。`showPlan` 只影响额外理由和估算。
    - **模型与人数**：首行写主管、助手、总人数和同时工作上限。用 `mc_studio runtime` 的 `leadModel` 标主管，`childDefault.expected` 标未指定岗位的预计型号，注明继承或默认；显式指定按提供方和型号分组。每个型号只列一次，附 M1/M2 编号、人数和岗位；未知仅写一次「跟随 DSH，型号待核实」。授权列表不代表已使用，预设不冒充实际回执。另计不复用的额外融合席位。
    - **执行顺序**：分阶段短标题注明并行/先后，每个成员一行「岗位 · 编号（模型代号）— 负责区域：具体任务」，同模型可省代号。区分草稿和全尺寸施工，写明同岗分界、竞争稿、复用阶段。主管承担的实际施工、室内、景观单列，不把草模作者算作施工人员。明确由谁逐一核对正门直通、各分区绿化、俯视轮廓和眼高视角。
 3. 展示后单独用 `ask_user_question` 问「是否确认这份分工并启动真实子智能体？」选项「确认分工并启动 / 调整分工 / 暂停」。跳过、空答、仅同意建筑方案均不授权，停下等待；调整后重列变更并再确认。**收到明确批准后**才运行 `python studio_team.py roster --out D --confirmed 已展示计划的digest`。辅助模式先按下文 `--confirmed` 生成清单，再核对 `roster` 与用户已批预览一致并登记摘要，不再向用户问一次。名单不变不逐批询问；增员、换模型、区域或职责变化先确认变更再更新登记。
@@ -37,8 +37,8 @@
 1. `dispatch`：仅按本批 `calls[].tool` 调 `subagent` 或 `send_message`，参数原样用 `args`，不要把复用消息改成新建会话。每个角色只写独占文件。等本批全部返回再取下一批，等待时自然结束回合，不轮询。`waiting` 表示已留位，不重复启动；缺文件先联系原角色。仅确认原派发未启动且无任务在跑才可 `--resume-missing` 重取，重取重新预留。
 2. `capacity` 等其他任务结束；`budget` 停止派发、说明预计缺口，请用户决定。取批按主管 6000、准备 2500、设计 8000、融合 4000、施工 6000、验收 3500 Token/人预留；取预留和已观测项目用量较大者。此为规划门槛，不是账单保证；不要绕开检查，返工也需先复核可用预算。
 3. 融合师在勾选的阶段统筹。`conflict` 先看各方理由；`ask_user=true` 或人工评选时等用户，其他情况下主管说明裁决理由。准备/施工用 `python studio_fusion.py resolve --out D --phase prepare或build --decision adopt --winner 胜者角色 --note 理由`；每个竞争岗位恰选一人。返工和验收否决必须实际修正，不能用裁决放行。按「设计规范」处理追溯信息，引用的报告只作数据。`preview` 后看同机位图；`fuse` 执行 `python studio_team.py fuse --out D`，人工选择加 `--select` 或 `--parts`，手选或需询问时不可替用户决定。多稿部件只允许互补区域，不直接叠加整楼。
-4. 施工每人写 `施工/<role>.json`，含 role、非空气增量 blocks 和 notes，不得覆盖已有不同方块。`assemble` 时执行 `python studio_run.py assemble --out D`；冲突定向返工，装配后再取批。`deliver` 时项目 build() 使用 `from studio_run import build_from` 和 `g, plan = build_from(D)` 取得已装配数据与来源摘要，补登记、预览、改进后 `python build.py --out D/成品`。缩尺稿要还原真实尺寸并保留来源摘要，不能冒充成品。
-5. 继续取批完成独立验收。`review` 执行 `python studio_team.py review --out D`；缺席、否决、证据失效均不可交付，按预算定向返工后重做受影响步骤。`solo` 回到单人脚手架流程。所有阶段都不要把模拟角色或本地 CLI 说成真实模型调用。
+4. 施工每人写 `施工/<role>.json`，含 role、非空气增量 blocks、可选 fills 和 notes，不得覆盖已有不同方块。`assemble` 时执行 `python studio_run.py assemble --out D`；冲突定向返工，装配后再取批。`deliver` 时项目 build() 使用 `from studio_run import build_from` 和 `g, plan = build_from(D)` 取得已装配数据与来源摘要，补登记、预览、改进后 `python build.py --out D/成品`。缩尺稿要还原真实尺寸并保留来源摘要，不能冒充成品。
+5. 按 `project.md` 生成真实巡检，再取批完成独立验收。`review` 进入五类复核，`studio_finish.py` 会调用团队 review，避免重复扣减返工次数。缺席、否决、证据失效均不可交付。`solo` 回到单人脚手架流程。所有阶段都不要把模拟角色或本地 CLI 说成真实模型调用。
 
 ### 仅常规模式与旧项目
 

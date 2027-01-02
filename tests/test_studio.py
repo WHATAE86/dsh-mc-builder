@@ -32,6 +32,18 @@ class StudioFlow(unittest.TestCase):
     def call(self, action, **payload):
         return self.studio().execute(action, payload)
 
+    def test_fresh_original_does_not_rewrite_legacy_library_preferences(self):
+        fresh = self.call('defaults')
+        self.assertEqual((fresh['reuse'],fresh['extract'],fresh['retries']), ('original',False,3))
+        self.home.mkdir(exist_ok=True)
+        config = self.home/'studio.json'
+        config.write_text('{"settings":{"mode":"standard"}}')
+        old = self.call('defaults')
+        self.assertEqual((old['reuse'],old['extract'],old['retries']), ('mixed',True,1))
+        self.call('settings',settings=dict(fresh, reuse='specified', retries=0))
+        saved = self.call('defaults')
+        self.assertEqual((saved['reuse'],saved['extract'],saved['retries']), ('specified',False,0))
+
     def test_collect_by_delivery_folder(self):
         with self.assertRaisesRegex(ValueError,'没有候选包'):self.call('collect',path=str(self.base))
         (self.base/'候选构件.zip').write_bytes(self.archive.read_bytes())

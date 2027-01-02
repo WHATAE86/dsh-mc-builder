@@ -25,8 +25,8 @@ from studio_budget import (LEGACY as LEGACY_ROLES, MAX_PROJECT as TEAM_MAX,
 
 PLUGIN = Path(__file__).resolve().parents[3]
 URL = 'https://github.com/WHATAE86/mc-building-library.git'
-DEFAULT = dict(mode='ask', reuse='mixed', selection='auto', maxAgents=6, variants=3, retries=1,
-               research=True, extract=True, independentReview=True, split=True, memory=True,
+DEFAULT = dict(mode='ask', reuse='original', selection='auto', maxAgents=6, variants=3, retries=3,
+               research=True, extract=False, independentReview=True, split=True, memory=True,
                github=URL, selected=[], customTeam={})
 V13_DEFAULT = dict(projectLimit=30, autoBatch=True, tokenBudget=0, roleModels={},management={})
 V13_KEYS = frozenset(V13_DEFAULT)
@@ -168,6 +168,8 @@ class Studio:
         self.data = {'mounts':[], 'ignored':[], 'favorites':[], 'settings':{}, 'trash':[]}
         if self.file.exists():
             self.data.update(json.loads(self.file.read_text(encoding='utf8')))
+            # Older versions could persist sparse preferences. Preserve their implied defaults.
+            self.data['settings'] = dict({'reuse':'mixed','extract':True,'retries':1}, **self.data['settings'])
         self.data.setdefault('presets', [])
         self.settings = _settings(self.data['settings'])
         self.personal = self.home/'personal'
@@ -570,10 +572,11 @@ class Studio:
 class Library:
     """Build-side access; never writes global state, never loads library code."""
     def __init__(self,data_version,*,reuse=None,selected=None,studio=None):
-        self.studio=(studio or Studio()).discover()
+        self.studio=studio or Studio()
         self.version=data_version
         self.reuse=reuse or self.studio.settings['reuse']
         if self.reuse not in OPTIONS['reuse']: raise ValueError('未知复用策略')
+        if self.reuse!='original': self.studio.discover()
         self.selected=set(self.studio.settings['selected'] if selected is None else selected)
         self.used=[]
 

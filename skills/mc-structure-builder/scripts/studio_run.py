@@ -42,6 +42,9 @@ def _plan(out):
     for group in ('roles','builders','integrators','reviewers'):
         if fresh.get(group)!=plan.get(group):
             raise ValueError('任务或分工已改变，请使用新的项目目录')
+    import studio_zones as zones
+    issues=zones.validate(out,plan)
+    if issues: raise ValueError('; '.join(issues[:3]))
     return plan
 
 
@@ -63,7 +66,7 @@ def _ready(out,member,plan):
             and data.get('kind')==kind and data.get('size')==plan['size']
             and data.get('data_version')==plan['data_version'] and (kind=='short' or data.get('blocks')))
     elif kind=='build':
-        ok=data.get('role')==member['role'] and bool(data.get('blocks')) and isinstance(data.get('notes'),str)
+        ok=data.get('role')==member['role'] and bool(data.get('blocks') or data.get('fills')) and isinstance(data.get('notes'),str)
     else:
         schema=T.SCHEMA_INTEGRATOR if kind=='integrate' else T.SCHEMA_OPINION
         ok=data.get('schema')==schema and data.get('files_written')==[member['opinion_file']]
@@ -96,24 +99,16 @@ def assemble(folder):
             progress=out/'派发进度.json'
             if not progress.is_file() or T._load(progress).get('checkedPhases',{}).get('build')!=_digest(out,workers):
                 raise ValueError('尚未完成本轮施工融合，请先取下一批')
-    errors=T.validate_build_outputs(out,dict(plan,builders=selected))
-    if errors: raise ValueError('; '.join(errors[:3]))
-    T.grid_from_design(design)
-    occupied={tuple(row[:3]):row[3] for row in design['blocks']}
-    contributions=[]
-    for member in selected:
-        part=T._load(_file(out,member)); before=len(occupied)
-        for x,y,z,state in part['blocks']:
-            if (x,y,z) in occupied and occupied[x,y,z]!=state:
-                raise ValueError(f"{member['role']} 与已有设计冲突：{x,y,z}")
-            occupied[x,y,z]=state
-            if len(occupied)>T.MAX_FUSED_BLOCKS: raise ValueError('装配后超过体素上限，请使用缩尺草模')
-        contributions.append(dict(role=member['role'],added=len(occupied)-before,notes=part['notes'][:400]))
-    result=dict(design,blocks=[[*pos,state] for pos,state in occupied.items()],contributions=contributions,
-                fusion_sha256=T._sha256(out/'融合方案.json'),build_sha256=_digest(out,workers))
-    T.grid_from_design(result)
+    from studio_bulk import assemble as combine
+    result=combine(out,dict(plan,builders=selected),design,require_all=True)
+    result.update(fusion_sha256=T._sha256(out/'融合方案.json'),build_sha256=_digest(out,workers))
     _save(out/'装配方案.json',result)
-    return dict(status='assembled',workers=len(selected),submitted=len(workers),blocks=len(occupied),file='装配方案.json')
+    return dict(status='assembled',workers=len(selected),submitted=len(workers),blocks=result['placed'],file='装配方案.json')
+
+
+def _site_stamp(out):
+    site=out/'总体规划.json'
+    return T._sha256(site) if site.is_file() else None
 
 
 def build_from(folder):
@@ -122,7 +117,8 @@ def build_from(folder):
     source=out/('装配方案.json' if plan['builders'] else '融合方案.json')
     design=T._load(source)
     if not design.get('ok'):raise ValueError('设计仍有冲突，不能开工')
-    if plan['builders'] and (design['fusion_sha256']!=T._sha256(out/'融合方案.json') or
+    if plan['builders'] and (design.get('site_sha256')!=_site_stamp(out) or
+                             design['fusion_sha256']!=T._sha256(out/'融合方案.json') or
                              design['build_sha256']!=_digest(out,plan['builders'])):
         raise ValueError('施工或融合稿已更改，请重新装配')
     meta=dict(design['plan'],assembly_sha256=T._sha256(source))
@@ -137,7 +133,8 @@ def _gate(out, plan):
         return False
     if plan['builders']:
         source=out/'装配方案.json'; audit=folder/'审计报告.json'
-        if not audit.is_file() or T._load(audit).get('plan',{}).get('assembly_sha256')!=T._sha256(source):
+        if (not audit.is_file() or not source.is_file() or T._load(source).get('site_sha256')!=_site_stamp(out) or
+                T._load(audit).get('plan',{}).get('assembly_sha256')!=T._sha256(source)):
             return False
     return True
 
@@ -222,7 +219,8 @@ def _advance(out,plan,state,limit,running,spent,resume):
             if plan['builders']:
                 path=out/'装配方案.json'
                 assembled=T._load(path) if path.is_file() else {}
-                if (assembled.get('build_sha256')!=_digest(out,plan['builders']) or
+                if (assembled.get('site_sha256')!=_site_stamp(out) or
+                        assembled.get('build_sha256')!=_digest(out,plan['builders']) or
                         assembled.get('fusion_sha256')!=T._sha256(out/'融合方案.json')):
                     return reply('assemble')
             if not _gate(out,plan): return reply('deliver')
@@ -247,6 +245,9 @@ def next_batch(folder, *, limit, running, spent=0, usage=None, resume=False, del
             baseline=state.setdefault('baseline',usage)
             spent=max(spent,usage-baseline)
         result=_advance(out,plan,state,limit,running,spent,resume)
+        if result['status']=='dispatch':
+            from studio_zones import augment
+            result['calls']=[augment(out,plan,call) for call in result['calls']]
         if result['status']=='budget':result['ask_user']=plan['settings'].get('management',{}).get('askBudget',True)
         _save(path,state)
         return result

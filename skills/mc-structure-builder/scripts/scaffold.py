@@ -49,6 +49,8 @@ def build():
     g = Grid(*SIZE)
     library = Library({args.data_version})  # 可传 reuse 和 selected 覆盖本项目选项
     # library.place(g, 'meridian:stairs.open', (x,y,z), steps=6)；检查覆盖数和楼板开口
+    # 按总体规划分区施工，主轴与接口共用坐标；有已装配团队成果时用 studio_run.build_from 载入。
+    # 直通迎宾段登记 plan['entry_axes']；完整园林逐区登记 plan['garden_zones']。字段见 references/quick.md。
     # 只在用户允许区域建造。用 shapes.staircase，宽拱用 grand_entrance。不要照抄示例坐标。
     # box 和 portals 均为闭区间 [x0,x1,y0,y1,z0,z1]；脚点是站立空气格，不是地板。
     plan = dict(brief='', ground_y=0, buildings=[],  # 原提示词和确认条件；每栋填 dict(name=...,box=[...],footprint_y=[低,高])
@@ -66,7 +68,8 @@ if __name__ == '__main__':
     if not readme.exists():
         readme.write_text(f'# {name} · {args.size} · DataVersion {args.data_version}\n\n'
                           '填写 build.py 的 build()，运行 python build.py --draft 看总览，再 python build.py 正式复核。'
-                          '可加 --split。保留 out 中的完整版，分区按清单偏移放置。离线验证不等于游戏实测。\n',encoding='utf-8')
+                          '可加 --split。保留 out 中的完整版，分区按清单偏移放置。离线验证不等于游戏实测。\n'
+                          '工程通过后按工坊 project.md 做总图核对、玩家巡检与五类复核，不能以工程通过代替最终验收。\n',encoding='utf-8')
     print('编辑',build,'→ python build.py --draft → python build.py')
     return 0
 

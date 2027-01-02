@@ -92,16 +92,16 @@ window.__ModuleLoader__.load({
 
     const DEFAULT_SETTINGS = {
       mode: 'ask',
-      reuse: 'mixed',
+      reuse: 'original',
       selection: 'auto',
       maxAgents: 6,
       projectLimit: 30,
       autoBatch: true,
       tokenBudget: 0,
       variants: 3,
-      retries: 1,
+      retries: 3,
       research: true,
-      extract: true,
+      extract: false,
       independentReview: true,
       split: true,
       memory: true,
@@ -121,7 +121,35 @@ window.__ModuleLoader__.load({
         'tab.library': '构件库',
         'tab.libraries': '库管理',
         'tab.sync': '同步与备份',
-        'tab.settings': '设置',
+        'tab.home': '常用',
+        'tab.settings': '进阶',
+        'tab.browse': '浏览构件',
+        'home.start': '新建会话 → 建筑生成',
+        'home.guide': '关闭工坊后，选择这个预设并描述想建的建筑。保存设置不会开工。',
+        'home.mode': '建造模式',
+        'home.ask': '每次开工前再选',
+        'home.selection': '谁来选稿',
+        'home.auto': 'AI 选稿',
+        'home.manual': '我来选',
+        'home.reuse': '构件使用',
+        'home.original': '从头原创',
+        'home.more': '分工、模型、预算与方案',
+        'home.team': '分工与模型',
+        'home.custom': '选择「自定义」后，可设置岗位分工、模型与项目预算。',
+        'home.cost': '多人协作和返工可能增加用量。',
+        'home.limits': '项目上限 {agents} 人 · Token 预算 {tokens}',
+        'home.noLimit': '不限',
+        'home.over': '预计超出预算，请在进阶页核对用量。',
+        'home.replace': '载入「{name}」将替换当前的分工、模型、锁定、预算和流程设置。构件偏好不变，保存后才生效。',
+        'home.leave': '切换后仍保留自定义配置，但项目人数、Token 预算和岗位锁只在自定义模式下生效。',
+        'home.review': '确认切换到「{mode}」？',
+        'home.fix': '检查设置',
+        'home.saved': '已保存，下次建造时生效。',
+        'team.pending': '正在估算岗位人数…',
+        'team.unavailable': '暂时无法估算岗位人数。',
+        'team.retry': '重新估算',
+        'brief.discard': '关闭会丢失建造需求草稿。请先复制需要保留的内容。',
+        'brief.discardTitle': '放弃建造需求草稿？',
         'common.refresh': '刷新',
         'common.close': '关闭',
         'common.cancel': '取消',
@@ -275,7 +303,7 @@ window.__ModuleLoader__.load({
         'sync.current': '本地已同步到最新版本，远端 {count} 件。',
         'sync.localEdits': '本机有尚未上传的改动，远端 {count} 件。请先导出备份，再决定是否上传。',
         'settings.discard': '放弃未保存的设置？',
-        'settings.discardHint': '点「取消」可返回工坊，在设置页保存后再关闭。',
+        'settings.discardHint': '点「取消」可返回工坊，在常用或进阶页保存后再关闭。',
         'settings.discardButton': '放弃更改并关闭',
         'sync.changed': '远端版本与本地不同，共 {count} 件。请先备份再更新。',
         'sync.linkedUrl': '此库实际同步地址（只读）',
@@ -294,7 +322,7 @@ window.__ModuleLoader__.load({
         'help.energy': '主管独立建造，不派其他 AI。适合小屋、试做和节省用量。',
         'help.standard': '只做一稿，最多 3 人。适合日常建筑，人数足够时可另请 AI 验收。',
         'help.premium': '最多 6 人。适合大型建筑群，可比较不同草模，再择优融合。',
-        'help.master': '最多 8 人、4 稿。适合重点项目；人数仍受「同时工作上限」约束。',
+        'help.master': '最多 4 稿比选，由主管施工。要把建筑、室内或园林分给不同成员，请选「自定义」。',
         'help.custom': '主管固定 1 人；按 5 个阶段自由填写各岗位人数，总人数可超过同时工作上限并自动分批。',
         'team.title': '自定义团队分工',
         'team.lead': '主管（固定 1 人）',
@@ -521,7 +549,35 @@ window.__ModuleLoader__.load({
         'tab.library': 'Library',
         'tab.libraries': 'Repositories',
         'tab.sync': 'Sync & Backup',
-        'tab.settings': 'Settings',
+        'tab.home': 'Basics',
+        'tab.settings': 'Advanced',
+        'tab.browse': 'Browse',
+        'home.start': 'New session → 建筑生成',
+        'home.guide': 'Close the workshop, choose this preset in a new session and describe your build. Saving does not start a build.',
+        'home.mode': 'Build mode',
+        'home.ask': 'Ask on each project',
+        'home.selection': 'Pick the design',
+        'home.auto': 'Let AI pick',
+        'home.manual': 'I’ll pick',
+        'home.reuse': 'Components',
+        'home.original': 'Design from scratch',
+        'home.more': 'Roles, models, budget & presets',
+        'home.team': 'Roles & models',
+        'home.custom': 'Choose Custom to set roles, models and a project budget.',
+        'home.cost': 'More agents and rework can increase usage.',
+        'home.limits': 'Up to {agents} agents · Token budget: {tokens}',
+        'home.noLimit': 'unlimited',
+        'home.over': 'Over the estimated budget. Check usage in Advanced.',
+        'home.replace': 'Loading “{name}” replaces the current roles, models, locks, budget and workflow settings. Component preferences stay intact. Save to apply.',
+        'home.leave': 'Your custom setup stays saved, but project size, token budget and role locks apply only in Custom mode.',
+        'home.review': 'Switch to {mode}?',
+        'home.fix': 'Check settings',
+        'home.saved': 'Settings saved for your next build.',
+        'team.pending': 'Estimating role counts…',
+        'team.unavailable': 'Role counts are unavailable.',
+        'team.retry': 'Retry estimate',
+        'brief.discard': 'Closing will discard the build brief. Copy anything you want to keep first.',
+        'brief.discardTitle': 'Discard the draft brief?',
         'common.refresh': 'Refresh',
         'common.close': 'Close',
         'common.cancel': 'Cancel',
@@ -694,7 +750,7 @@ window.__ModuleLoader__.load({
         'help.energy': 'One lead, no delegation. For small builds and lower usage.',
         'help.standard': 'One draft and up to three agents for daily builds.',
         'help.premium': 'Up to six agents comparing and combining complex designs.',
-        'help.master': 'Up to eight agents and four drafts, subject to your concurrent limit.',
+        'help.master': 'Compare up to four drafts; the lead builds. Choose Custom for separate construction, interiors or landscaping roles.',
         'help.custom': 'One fixed lead; fill in each role across five stages. Total agents may exceed the concurrent limit and run in automatic batches.',
         'team.title': 'Custom team allocation',
         'team.lead': 'Lead (fixed 1)',
@@ -1115,7 +1171,32 @@ window.__ModuleLoader__.load({
 .mcb-confirm{margin:auto;width:min(420px,90vw);box-sizing:border-box;max-height:90vh;overflow:auto;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);padding:18px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent)}
 .mcb-confirm h3{margin:0 0 8px;font-size:15px}
 .mcb-confirm p{margin:0 0 14px;color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:1.55}
-.mcb-brief{margin:10px 20px 0;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+.mcb-brief{margin:10px 20px 0;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);max-height:30%;overflow:auto}
+.mcb-dialog{box-sizing:border-box}
+.mcb-dialog:has(.mcb-homeShell){width:min(660px,96vw);height:min(552px,92dvh)}
+.mcb-dialog:has(.mcb-homeShell .mcb-brief){height:min(760px,92dvh)}
+.mcb-shell :is(button,select,input,textarea):focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.mcb-shell .mcb-tab:focus-visible{outline-offset:-3px}
+.mcb-subnav{gap:8px;padding-block:7px;background:var(--dsw-alias-bg-layer-1)}
+.mcb-subnav .mcb-tab{font-size:12px;padding:7px 10px;border:0;border-radius:7px}
+.mcb-subnav .mcb-tab[data-active]{background:var(--dsw-alias-bg-layer-2);font-weight:600}
+.mcb-home{padding:22px 24px 14px;overflow-wrap:anywhere}
+.mcb-home h3{margin:0;font-size:17px;font-weight:600;line-height:1.45}
+.mcb-homeFields{margin:19px 0 12px;padding:0 16px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px}
+.mcb-homeField{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,48%);align-items:center;gap:10px;padding:12px 0;font-size:13px;font-weight:500}
+.mcb-homeField+.mcb-homeField{border-top:1px solid var(--dsw-alias-border-l1)}
+.mcb-homeField .mcb-select,.mcb-homeField .mcb-choice{min-height:37px;font-size:13px}
+.mcb-homeField .mcb-helpBtn{width:22px;height:22px}
+.mcb-homePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.mcb-homePair .mcb-choice{text-align:center;padding:7px 4px}
+.mcb-homeLinks{justify-content:space-between;margin-top:8px}
+.mcb-homeLinks .mcb-btn{white-space:normal;text-align:left;padding-inline:2px}
+.mcb-saveBar{flex-wrap:wrap;overflow:auto;max-height:max(110px,32%);box-sizing:border-box;overflow-wrap:anywhere}
+.mcb-saveBar>div:first-child{flex:1 1 170px;min-width:0}
+.mcb-saveBar>.mcb-row{margin-left:auto}
+.mcb-saveBar .mcb-btn{min-height:36px}
+.mcb-toast{overflow-wrap:anywhere;overflow:auto;max-height:16%}
+.mcb-btn[data-variant=primary]:hover:not(:disabled){background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-label-primary)}
 @media (max-width: 860px){
   .mcb-dialog{width:100vw;height:96vh;max-width:100vw;max-height:96vh;border-radius:0}
   .mcb-filterRail{width:164px;padding:12px 10px 16px 12px}
@@ -1124,12 +1205,43 @@ window.__ModuleLoader__.load({
   .mcb-subtitle{display:none}
 }
 @media (max-width: 620px){
+  .mcb-dialog,.mcb-dialog:has(.mcb-homeShell),.mcb-dialog:has(.mcb-homeShell .mcb-brief){width:100vw;height:100dvh;max-height:100dvh}
+  .mcb-header{padding-block:10px;gap:6px}
+  .mcb-brand,.mcb-headerActions{gap:6px}
+  .mcb-brandMark{width:32px;height:32px}
+  .mcb-title{font-size:14px}
+  .mcb-headerActions .mcb-briefLabel{display:none}
+  .mcb-tabs{padding-inline:8px;gap:2px}
+  .mcb-tab{padding-inline:9px}
+  .mcb-tabs:not(.mcb-subnav) .mcb-tab{flex:1;justify-content:center}
+  .mcb-subnav{flex-wrap:wrap;justify-content:space-evenly}
+  .mcb-subnav .mcb-tab{padding-inline:6px}
+  .mcb-home,.mcb-settingsGrid,.mcb-saveBar{padding:12px}
+  .mcb-homeFields{padding-inline:12px}
+  .mcb-homeField{grid-template-columns:minmax(0,1fr) minmax(0,58%)}
+  .mcb-roleRow,.mcb-roleTools{flex-wrap:wrap}
+  .mcb-formCard{padding:12px}
+  .mcb-numRow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mcb-toolbar{max-height:22vh;overflow:auto;box-sizing:border-box}
   .mcb-libraryView{flex-direction:column}
   .mcb-filterRail{box-sizing:border-box;max-height:22vh;width:100%;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l1)}
   .mcb-catList{flex-direction:row;flex-wrap:wrap}
   .mcb-catBtn{width:auto}
   .mcb-grid{grid-template-columns:1fr}
   .mcb-headerActions .mcb-chip{display:none}
+}
+@media (max-width:440px){
+  .mcb-homeField{grid-template-columns:minmax(0,1fr);gap:6px}
+  .mcb-tab svg{display:none}
+  .mcb-homeField .mcb-select,.mcb-homeField .mcb-choice{min-height:40px}
+  .mcb-saveBar{gap:6px}
+  .mcb-brief,.mcb-toast{margin:6px 10px 0}
+}
+@media (max-height:560px){
+  .mcb-shell{overflow:auto}
+  .mcb-body{min-height:260px}
+  .mcb-toast,.mcb-brief{flex-shrink:0}
+  .mcb-subnav{flex-wrap:nowrap;justify-content:flex-start}
 }
 `
 
@@ -1480,7 +1592,21 @@ window.__ModuleLoader__.load({
 
         function Studio(props) {
           const { t, close } = props
-          const [tab, setTab] = useState('library')
+          const [tab, setTab] = useState('home')
+          const editing = tab === 'home' || tab === 'settings'
+          const advancedRef = useRef(null)
+          const [jump, setJump] = useState('')
+          function showSettings(section = 'mode') {
+            setTab('settings')
+            setJump(section)
+          }
+          useEffect(() => {
+            if (!jump || tab !== 'settings' || !advancedRef.current) return
+            const target = advancedRef.current.querySelector(`[data-section="${jump}"]`)
+            target?.focus({ preventScroll: true })
+            target?.scrollIntoView({ block: 'start' })
+            setJump('')
+          }, [jump, tab])
           const [data, setData] = useState(null)
           const [loading, setLoading] = useState(true)
           const [loadError, setLoadError] = useState('')
@@ -1492,14 +1618,18 @@ window.__ModuleLoader__.load({
           const [settingsDraft, setSettingsDraft] = useState(null)
           const [settingsDirty, setSettingsDirty] = useState(false)
           const settingsDirtyRef = useRef(false)
+          const draftRevision = useRef(0)
+          const [saveError, setSaveError] = useState('')
           const [detail, setDetail] = useState(null)
           const [busy, setBusy] = useState('')
           const [toast, setToast] = useState(null)
           const [confirm, setConfirm] = useState(null)
           function closeWorkshop() {
             if (detail) { setDetail(null); return }
-            if (!settingsDirtyRef.current) { close(); return }
-            confirmAction({title:labelOf(t,'settings.discard'),message:labelOf(t,'settings.discardHint'),
+            const dirty = settingsDirtyRef.current
+            if (!dirty && !brief.trim()) { close(); return }
+            confirmAction({title:labelOf(t,dirty ? 'settings.discard' : 'brief.discardTitle'),
+              message:[dirty && labelOf(t,'settings.discardHint'), brief.trim() && labelOf(t,'brief.discard')].filter(Boolean).join(' '),
               danger:true,button:labelOf(t,'settings.discardButton'),run:close})
           }
           useEffect(() => {
@@ -1517,8 +1647,6 @@ window.__ModuleLoader__.load({
           const [remote, setRemote] = useState(null)
           const [newName, setNewName] = useState('')
           const [estimate, setEstimate] = useState(null)
-          const [estimateError, setEstimateError] = useState('')
-          const [estimateNonce, setEstimateNonce] = useState(0)
           const [modelsInfo, setModelsInfo] = useState(null)
           const [presetName, setPresetName] = useState('')
           const [selectedPreset, setSelectedPreset] = useState('')
@@ -1537,8 +1665,8 @@ window.__ModuleLoader__.load({
           })
           const toastTimer = useRef(null)
 
-          const notify = useCallback((text, tone) => {
-            setToast({ text, tone: tone || 'success' })
+          const notify = useCallback((text, tone, savedDraft = false) => {
+            setToast({ text, tone: tone || 'success', savedDraft })
             if (toastTimer.current) clearTimeout(toastTimer.current)
             toastTimer.current = setTimeout(() => setToast(null), 4600)
           }, [])
@@ -1596,13 +1724,19 @@ window.__ModuleLoader__.load({
           const custom = settings.mode === 'custom'
           const allocation = settings.customTeam || {}
           const automatic = !Object.keys(allocation).length
-          const autoTeam = estimate?.find(row => row.mode === 'custom')?.team
+          const teamInput = JSON.stringify(teamPresetPayload(settings))
+          // Reuse the same preview across Basics and Advanced, never across different drafts.
+          const matchingEstimate = estimate?.input === teamInput ? estimate : null
+          const currentEstimate = matchingEstimate?.rows
+          const estimateError = matchingEstimate?.error
+          const autoTeam = currentEstimate?.find(row => row.mode === 'custom')?.team
+          const awaitingTeam = custom && automatic && !autoTeam
           const assigned = automatic ? normalizeTeam(autoTeam) : normalizeTeam(allocation)
           const sizes = stageSizes(assigned)
           const mgmt = settings.management
           const fusionPreview = localFusionPreview(assigned, mgmt)
           const used = 1 + ROLE_KEYS.reduce((sum, key) => sum + (assigned[key] || 0), 0) + fusionPreview.extraSeats
-          const checkedTeam = !custom || (automatic && !autoTeam) ? null : assigned
+          const checkedTeam = !custom || awaitingTeam ? null : assigned
           const checkedUsed = used
           const checkedSizes = checkedTeam ? stageSizes(checkedTeam) : sizes
           const checkedOverflow = checkedTeam
@@ -1636,27 +1770,43 @@ window.__ModuleLoader__.load({
               r: norm.structural + norm.artistic + norm.access + norm.reviewers,
             })
           }
-          const teamPresetPayload = src => {
+          function teamPresetPayload(src) {
             const result = {}
             PRESET_KEYS.forEach(key => { if (src[key] !== undefined) result[key] = src[key] })
             return result
           }
           const savedRepo = data?.settings?.github ?? DEFAULT_SETTINGS.github
           const repoUrl = (paths.repoUrl ?? savedRepo).trim()
-          const teamInput = JSON.stringify(teamPresetPayload(settings))
+          // The brief is available even in Library. Its automatic team must not depend on the visible tab.
+          const needsEstimate = !!data && (custom || tab === 'settings') && !teamError && !matchingEstimate
           useEffect(() => {
-            if (tab !== 'settings' || !data || teamError) return
+            if (!needsEstimate) return
             let active = true
-            setEstimate(null)
-            setEstimateError('')
             const timer = setTimeout(async () => {
               try {
                 const rows = await call('estimate', { settings: JSON.parse(teamInput) })
-                if (active) setEstimate(rows)
-              } catch (error) { if (active) setEstimateError(error.message || String(error)) }
+                if (custom && automatic) {
+                  const team = rows?.find(row => row.mode === 'custom')?.team
+                  if (!team || !ROLE_KEYS.every(key => Number.isInteger(team[key]) && team[key] >= 0)) {
+                    throw new Error(labelOf(t, 'team.unavailable'))
+                  }
+                }
+                if (active) setEstimate({ input: teamInput, rows })
+              } catch (error) {
+                if (active) setEstimate({ input: teamInput, error: error.message || String(error) })
+              }
             }, 180)
             return () => { active = false; clearTimeout(timer) }
-          }, [tab, teamInput, !!data, teamError, estimateNonce])
+          }, [needsEstimate, teamInput, custom, automatic])
+          function retryEstimate() {
+            setEstimate(null)
+          }
+          function teamStatus() {
+            return h('div', { role: 'status', className: 'mcb-row mcb-hint' },
+              labelOf(t, estimateError ? 'team.unavailable' : 'team.pending'),
+              estimateError && h('button', { type: 'button', className: 'mcb-btn mcb-sm', onClick: retryEstimate },
+                labelOf(t, 'team.retry')))
+          }
           const loadModels = useCallback(async () => {
             try {
               const result = await call('models', {})
@@ -1735,9 +1885,23 @@ window.__ModuleLoader__.load({
             setPaths(prev => Object.assign({}, prev, { [key]: value }))
           }
           function patchSettings(partial) {
+            ++draftRevision.current
+            setToast(prev => prev?.savedDraft ? null : prev)
+            setSaveError('')
             settingsDirtyRef.current = true
             setSettingsDirty(true)
             setSettingsDraft(prev => Object.assign({}, normalizeSettings(prev || (data && data.settings)), partial))
+          }
+          function chooseMode(mode) {
+            if (mode === settings.mode) return
+            // Fixed modes don't apply the custom project budget or role locks.
+            if (custom) {
+              confirmAction({
+                title: formatVars(labelOf(t, 'home.review'), { mode: labelOf(t, `mode.${mode}`) }),
+                message: labelOf(t, 'home.leave'),
+                run: () => patchSettings({ mode }),
+              })
+            } else patchSettings({ mode })
           }
           function patchManagement(partial) {
             const current = settingsDraft?.management || normalizeSettings(data && data.settings).management
@@ -1750,6 +1914,7 @@ window.__ModuleLoader__.load({
             setOpenStages(prev => Object.assign({}, prev, { [id]: !prev[id] }))
           }
           function toggleCountLock(key) {
+            if (awaitingTeam) return
             const mg = settings.management
             const locked = mg.countLocks.includes(key)
             const countLocks = locked ? mg.countLocks.filter(entry => entry !== key) : mg.countLocks.concat(key)
@@ -1761,12 +1926,14 @@ window.__ModuleLoader__.load({
             })
           }
           function toggleModelLock(key) {
+            if (awaitingTeam) return
             const mg = settings.management
             const locked = mg.modelLocks.includes(key)
             const modelLocks = locked ? mg.modelLocks.filter(entry => entry !== key) : mg.modelLocks.concat(key)
             patchManagement({ modelLocks })
           }
           function applySuggestedTeam(size, example = false) {
+            if (awaitingTeam) return
             const suggested = RECOMMENDED_TEAMS[size]
             if (!suggested) return
             const base = Object.assign({}, normalizeTeam(assigned), normalizeTeam(suggested))
@@ -1801,15 +1968,18 @@ window.__ModuleLoader__.load({
             setBusy(name)
             try {
               const result = await fn()
-              if (options?.success) notify(options.success(result), 'success')
-              else if (result && result.message) notify(result.message, 'success')
+              if (options?.success) {
+                const message = options.success(result)
+                if (message) notify(message, 'success', options.savedDraft)
+              } else if (result && result.message) notify(result.message, 'success')
               else notify(formatVars(labelOf(t, 'toast.done'), { action: name }), 'success')
               if (options && options.after) await options.after(result)
               if (detail) setDetail(null)
               await refresh()
             } catch (error) {
               const message = error && error.message ? error.message : String(error)
-              notify(formatVars(labelOf(t, 'toast.error'), { message }), 'error')
+              if (options?.onError) options.onError(message)
+              else notify(formatVars(labelOf(t, 'toast.error'), { message }), 'error')
             } finally {
               setBusy('')
             }
@@ -1899,8 +2069,15 @@ window.__ModuleLoader__.load({
             })
           }
           function doSaveSettings() {
+            if (!data || busy || loading || !settingsDirty || validationError) return
+            const revision = draftRevision.current
+            setSaveError('')
             void execute(labelOf(t, 'settings.save'), () => call('settings', { settings }), {
+              savedDraft: true,
+              success: () => revision === draftRevision.current ? labelOf(t, 'home.saved') : null,
+              onError: message => { if (revision === draftRevision.current) setSaveError(message) },
               after: () => {
+                if (revision !== draftRevision.current) return
                 settingsDirtyRef.current = false
                 setSettingsDirty(false)
               },
@@ -1926,10 +2103,16 @@ window.__ModuleLoader__.load({
           function doLoadPreset(name) {
             const entry = presets.find(item => item.name === name)
             if (!entry) { notify(labelOf(t, 'settings.presetChoose'), 'error'); return }
-            const loaded = normalizeSettings(Object.assign({}, settings, teamPresetPayload(entry.settings || {})))
-            patchSettings(loaded)
-            setSelectedPreset(name)
-            notify(formatVars(labelOf(t, 'settings.presetLoaded'), { name }), 'success')
+            confirmAction({
+              title: labelOf(t, 'settings.presetLoad'),
+              message: formatVars(labelOf(t, 'home.replace'), { name }),
+              button: labelOf(t, 'settings.presetLoad'),
+              run: () => {
+                patchSettings(teamPresetPayload(normalizeSettings({ ...settings, ...teamPresetPayload(entry.settings || {}) })))
+                setSelectedPreset(name)
+                notify(formatVars(labelOf(t, 'settings.presetLoaded'), { name }), 'success')
+              },
+            })
           }
           function doDeletePreset(name) {
             if (!name) { notify(labelOf(t, 'settings.presetChoose'), 'error'); return }
@@ -1953,6 +2136,7 @@ window.__ModuleLoader__.load({
             patchSettings({ roleModels: next })
           }
           function doCopyBrief() {
+            if (awaitingTeam) return
             if (teamError) { notify(teamError,'error'); return }
             const chosen = Array.from(selectedKeys).sort()
             const lines = [
@@ -1989,33 +2173,80 @@ window.__ModuleLoader__.load({
           }
 
           const tabs = [
-            { id: 'library', label: labelOf(t, 'tab.library'), icon: 'blueprint' },
+            { id: 'home', label: labelOf(t, 'tab.home'), icon: 'blueprint' },
+            { id: 'settings', label: labelOf(t, 'tab.settings'), icon: 'gear' },
+            { id: 'library', label: labelOf(t, 'tab.library'), icon: 'folder' },
+          ]
+          const libraryTabs = [
+            { id: 'library', label: labelOf(t, 'tab.browse'), icon: 'search' },
             { id: 'libraries', label: labelOf(t, 'tab.libraries'), icon: 'folder' },
             { id: 'sync', label: labelOf(t, 'tab.sync'), icon: 'sync' },
-            { id: 'settings', label: labelOf(t, 'tab.settings'), icon: 'gear' },
             { id: 'trash', label: `${labelOf(t, 'trash.tab')} (${trash.length})`, icon: 'trash' },
           ]
+          function navigation(entries, nested = false) {
+            const current = nested || editing ? tab : 'library'
+            return h('nav', {
+              className: nested ? 'mcb-tabs mcb-subnav' : 'mcb-tabs',
+              'aria-label': labelOf(t, nested ? 'tab.library' : 'app.title'),
+            }, ...entries.map(entry => h('button', {
+              key: entry.id, type: 'button', className: 'mcb-tab',
+              'aria-current': current === entry.id ? 'page' : undefined,
+              'data-active': current === entry.id || undefined,
+              onClick: () => { if (current !== entry.id) setTab(entry.id) },
+            }, icon(entry.icon, 14), entry.label)))
+          }
+          const invalidRepo = settings.github && !validUrl(settings.github)
+          const validationError = teamError || (invalidRepo ? labelOf(t, 'sync.invalidUrl') : '')
+          const issue = validationError || saveError || loadError
+          const activeModeHelp = settings.mode === 'ask' ? 'home.ask' : `help.${settings.mode}`
+          const customPreview = custom && currentEstimate?.find(row => row.mode === 'custom')
+          const estimateWarning = custom && (estimateError || customPreview?.policyError ||
+            (customPreview?.budgetExceeded && labelOf(t, 'home.over')))
+          function quickField(key, options) {
+            const title = labelOf(t, `home.${key}`)
+            const selected = settings[key]
+            const isPair = key === 'selection'
+            const caption = value => labelOf(t, isPair || value === 'ask' || value === 'original'
+              ? `home.${value}` : `${key}.${value}`)
+            const tip = labelOf(t, key === 'mode' ? activeModeHelp : `help.${selected}`)
+            return h('div', { className: 'mcb-homeField' },
+              h('div', null,
+                isPair ? h('span', { id: 'mcb-selection' }, title) : h('label', { htmlFor: `mcb-quick-${key}` }, title),
+                h(HelpTip, { text: tip, label: title })),
+              isPair ? h('div', { className: 'mcb-homePair', role: 'group', 'aria-labelledby': 'mcb-selection' },
+                ...options.map(value => h('button', {
+                  key: value, type: 'button', className: 'mcb-choice',
+                  'data-active': selected === value || undefined, 'aria-pressed': selected === value,
+                  onClick: () => { if (selected !== value) patchSettings({ selection: value }) },
+                }, caption(value)))) : h('select', {
+                  className: 'mcb-select', id: `mcb-quick-${key}`, value: selected,
+                  onChange: e => key === 'mode' ? chooseMode(e.target.value) : patchSettings({ reuse: e.target.value }),
+                }, ...options.map(value => h('option', { key: value, value }, caption(value)))),
+            )
+          }
 
-          return h('div', { className: 'mcb-shell', 'data-mc-studio': true },
+          return h('div', { className: `mcb-shell${tab === 'home' ? ' mcb-homeShell' : ''}`, 'data-mc-studio': true },
             h('header', { className: 'mcb-header' },
               h('div', { className: 'mcb-brand' },
                 h('span', { className: 'mcb-brandMark' }, icon('blueprint', 22)),
                 h('div', { className: 'mcb-brandText' },
                   h('h2', { className: 'mcb-title' }, labelOf(t, 'app.title')),
-                  h('p', { className: 'mcb-subtitle' }, labelOf(t, 'app.subtitle')),
+                  tab !== 'home' && h('p', { className: 'mcb-subtitle' }, labelOf(t, 'app.subtitle')),
                 ),
               ),
               h('div', { className: 'mcb-headerActions' },
-                h('span', { className: 'mcb-chip' },
+                !editing && h('span', { className: 'mcb-chip' },
                   labelOf(t, 'brief.selected'), ' ',
                   h('strong', null, selectedKeys.size),
                 ),
                 h('button', {
                   type: 'button',
                   className: 'mcb-btn',
+                  title: labelOf(t, 'brief.toggle'), 'aria-label': labelOf(t, 'brief.toggle'),
+                  'aria-expanded': showBrief, disabled: !data,
                   'data-active': showBrief || undefined,
                   onClick: () => setShowBrief(v => !v),
-                }, icon('copy', 14), labelOf(t, 'brief.toggle')),
+                }, icon('copy', 14), h('span', { className: 'mcb-briefLabel' }, labelOf(t, 'brief.toggle'))),
                 h('button', {
                   type: 'button', className: 'mcb-btn mcb-iconBtn', title: labelOf(t, 'common.refresh'),
                   'aria-label': labelOf(t, 'common.refresh'), disabled: !!busy, onClick: () => { void refresh() },
@@ -2026,15 +2257,8 @@ window.__ModuleLoader__.load({
                 }, icon('close', 15)),
               ),
             ),
-            h('nav', { className: 'mcb-tabs', role: 'tablist' },
-              ...tabs.map(entry => h('button', {
-                key: entry.id, type: 'button', role: 'tab',
-                'aria-selected': tab === entry.id,
-                'data-active': tab === entry.id || undefined,
-                className: 'mcb-tab',
-                onClick: () => setTab(entry.id),
-              }, icon(entry.icon, 14), entry.label)),
-            ),
+            navigation(tabs),
+            !editing && navigation(libraryTabs, true),
             toast && h('div', { className: 'mcb-toast', 'data-tone': toast.tone, role: 'status' },
               icon(toast.tone === 'error' ? 'close' : 'check', 14), toast.text,
             ),
@@ -2047,14 +2271,37 @@ window.__ModuleLoader__.load({
                 onChange: e => setBrief(e.target.value),
               }),
               h('div', { className: 'mcb-row', style: { marginTop: 8 } },
-                h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'primary', onClick: doCopyBrief },
+                h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'primary', disabled: awaitingTeam, onClick: doCopyBrief },
                   icon('copy', 14), labelOf(t, 'brief.copy')),
+                awaitingTeam && teamStatus(),
                 h('span', { className: 'mcb-hint', style: { margin: 0 } },
                   `${labelOf(t, 'brief.selected')}: ${Array.from(selectedKeys).sort().join(', ') || labelOf(t, 'brief.none')}`,
                 ),
               ),
             ),
             h('div', { className: 'mcb-body' },
+              editing && !data && h('div', { className: 'mcb-scroll' },
+                h('div', { className: 'mcb-empty', role: 'status' }, loading ? labelOf(t, 'common.loading') :
+                  h('button', { type: 'button', className: 'mcb-btn', onClick: refresh }, icon('refresh'), labelOf(t, 'common.refresh')))),
+              tab === 'home' && data && h('section', { className: 'mcb-scroll mcb-home' },
+                h('h3', null, labelOf(t, 'home.start')),
+                help('home.guide'),
+                h('div', { className: 'mcb-homeFields' },
+                  quickField('mode', MODE_KEYS),
+                  quickField('selection', SELECTION_KEYS),
+                  quickField('reuse', REUSE_KEYS),
+                ),
+                custom && h('p', { className: 'mcb-hint', role: 'status' }, labelOf(t, `mgmt.mode.${mgmt.mode}`), ' · ',
+                  formatVars(labelOf(t, 'home.limits'), { agents: settings.projectLimit,
+                    tokens: settings.tokenBudget ? formatNumber(settings.tokenBudget) : labelOf(t, 'home.noLimit') })),
+                !custom && settings.mode !== 'ask' && help(activeModeHelp),
+                settings.reuse === 'specified' && !settings.selected.length && help('help.noneSelected'),
+                h('div', { className: 'mcb-row mcb-homeLinks' },
+                  h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'ghost',
+                    onClick: () => showSettings('shortcuts') }, icon('gear', 14), labelOf(t, 'home.more')),
+                  settings.reuse === 'specified' && h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'ghost',
+                    onClick: () => browse() }, icon('folder', 14), labelOf(t, 'tab.browse'), ` (${selectedKeys.size})`)),
+              ),
               tab === 'library' && h('div', { className: 'mcb-libraryView' },
                 h('aside', { className: 'mcb-filterRail' },
                   h('div', null,
@@ -2466,8 +2713,14 @@ window.__ModuleLoader__.load({
                     ),
                 ),
               ),
-              tab === 'settings' && h('div', { className: 'mcb-settingsGrid' },
-                h('div', { className: 'mcb-settingsTop' },
+              tab === 'settings' && data && h('div', { className: 'mcb-settingsGrid', ref: advancedRef },
+                h('div', { className: 'mcb-row', 'data-section': 'shortcuts', tabIndex: -1 },
+                  ...[['mode', 'settings.budgetTitle'], ['presets', 'settings.presets'], ['team', 'home.team'],
+                    ['estimate', 'estimate.title'], ['flow', 'settings.switches']].map(([section, key]) =>
+                    h('button', { key: section, type: 'button', className: 'mcb-btn mcb-sm',
+                      onClick: () => showSettings(section === 'team' && !custom ? 'mode' : section) }, labelOf(t, key))),
+                  !custom && help('home.custom')),
+                h('div', { className: 'mcb-settingsTop', 'data-section': 'mode', tabIndex: -1 },
                   h('section', { className: 'mcb-formCard' },
                     h('h3', null, labelOf(t, 'settings.modeTitle')),
                     h('p', { className: 'mcb-hint', style: { marginTop: 0 } }, labelOf(t, 'settings.modeHint')),
@@ -2476,7 +2729,7 @@ window.__ModuleLoader__.load({
                         key: mode, type: 'button', className: 'mcb-choice',
                         'data-active': settings.mode === mode || undefined,
                         'aria-pressed': settings.mode === mode,
-                        onClick: () => patchSettings({ mode }),
+                        onClick: () => chooseMode(mode),
                       }, labelOf(t, `mode.${mode}`))),
                     ),
                     help(`help.${settings.mode}`, true),
@@ -2558,7 +2811,7 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                 ),
-                h('section', { className: 'mcb-formCard' },
+                h('section', { className: 'mcb-formCard', 'data-section': 'presets', tabIndex: -1 },
                   h('h3', null, labelOf(t, 'settings.presets')),
                   help('settings.presetHint'),
                   h('div', { className: 'mcb-presetBar' },
@@ -2597,13 +2850,13 @@ window.__ModuleLoader__.load({
                   ),
                   !presets.length && help('settings.presetEmpty'),
                 ),
-                custom && h('section', { className: 'mcb-formCard mcb-teamPanel' },
+                custom && h('section', { className: 'mcb-formCard mcb-teamPanel', 'data-section': 'team', tabIndex: -1 },
                   h('div', { className: 'mcb-teamHead' },
                     h('h3', { style: { margin: 0 } }, labelOf(t, 'team.title')),
                     h('div', { className: 'mcb-row' },
                       h('button', {
                         type: 'button', className: 'mcb-btn mcb-sm', 'data-variant': 'primary',
-                        title: labelOf(t, 'team.example30Hint'),
+                        title: labelOf(t, 'team.example30Hint'), disabled: awaitingTeam,
                         onClick: () => applySuggestedTeam('large',true),
                       }, icon('plus', 12), labelOf(t, 'team.example30')),
                       h('button', {
@@ -2618,7 +2871,7 @@ window.__ModuleLoader__.load({
                     ...[['small', 'mgmt.small'], ['normal', 'mgmt.normal'], ['large', 'mgmt.large']].map(([size, title]) =>
                       h('button', {
                         key: size, type: 'button', className: 'mcb-btn mcb-sm',
-                        onClick: () => applySuggestedTeam(size),
+                        disabled: awaitingTeam, onClick: () => applySuggestedTeam(size),
                       }, labelOf(t, title))),
                   ),
                   help('team.recommendNote'),
@@ -2627,17 +2880,17 @@ window.__ModuleLoader__.load({
                       h('strong', null, labelOf(t, 'team.lead')),
                       h(HelpTip, { text: labelOf(t, 'job.lead'), label: labelOf(t, 'team.lead') })),
                     h('span', { className: 'mcb-leadFixed' }, '1')),
-                  h('div', { className: 'mcb-progress', 'aria-hidden': true },
+                  !awaitingTeam && h('div', { className: 'mcb-progress', 'aria-hidden': true },
                     h('div', {
                       className: 'mcb-progressFill', 'data-over': used > settings.projectLimit || undefined,
                       style: { width: `${Math.min(100, Math.round(used / Math.max(1, settings.projectLimit) * 100))}%` },
                     })),
-                  h('strong', { style: { fontSize: 13 }, 'aria-live': 'polite' },
+                  awaitingTeam ? teamStatus() : h('strong', { style: { fontSize: 13 }, 'aria-live': 'polite' },
                     formatVars(labelOf(t, 'team.count'), { used, limit: settings.projectLimit })),
                   used > 1 && help('team.depth'),
-                  (mgmt.countLocks.length || mgmt.modelLocks.length) && h('div', { className: 'mcb-lockBadges' },
+                  !!(mgmt.countLocks.length || mgmt.modelLocks.length) && h('div', { className: 'mcb-lockBadges' },
                     mgmt.countLocks.map(key => h('span', { key: 'c-' + key, className: 'mcb-chip' },
-                      icon('lock', 11), labelOf(t, `team.${key}`), ' ', assigned[key])),
+                      icon('lock', 11), labelOf(t, `team.${key}`), ' ', awaitingTeam ? '—' : assigned[key])),
                     mgmt.modelLocks.map(key => h('span', { key: 'm-' + key, className: 'mcb-chip' },
                       icon('gear', 11), labelOf(t, `team.${key}`), ' ',
                       labelOf(t, settings.roleModels[key] ? 'mgmt.modelLockedCustom' : 'mgmt.modelLockedFollow'))),
@@ -2669,7 +2922,7 @@ window.__ModuleLoader__.load({
                         }),
                         h('span', { className: 'mcb-stageName' }, labelOf(t, `team.stage.${stage.id}`)),
                         h('span', { className: 'mcb-hint', style: { marginLeft: 8 } }, labelOf(t, `team.stageHint.${stage.id}`))),
-                      h('span', { className: 'mcb-chip' },
+                      !awaitingTeam && h('span', { className: 'mcb-chip' },
                         formatVars(labelOf(t, 'team.stageCount'), { count: sizes[stage.id] })),
                     ),
                     openStages[stage.id] && h('div', { className: 'mcb-stageRoles' },
@@ -2695,7 +2948,7 @@ window.__ModuleLoader__.load({
                                 'aria-label': labelOf(t, countLocked ? 'mgmt.countUnlock' : 'mgmt.countLock')
                                   + ' · ' + labelOf(t, `team.${key}`),
                                 title: labelOf(t, countLocked ? 'mgmt.countLockHint' : 'mgmt.countUnlockHint'),
-                                onClick: () => toggleCountLock(key),
+                                disabled: awaitingTeam, onClick: () => toggleCountLock(key),
                               }, icon(countLocked ? 'lock' : 'unlock', 12)),
                               h('button', {
                                 type: 'button', className: 'mcb-btn mcb-sm mcb-modelBtn',
@@ -2714,13 +2967,13 @@ window.__ModuleLoader__.load({
                                 'aria-label': labelOf(t, modelLocked ? 'mgmt.modelUnlock' : 'mgmt.modelLock')
                                   + ' · ' + labelOf(t, `team.${key}`),
                                 title: labelOf(t, modelLocked ? 'mgmt.modelLockHint' : 'mgmt.modelUnlockHint'),
-                                onClick: () => toggleModelLock(key),
+                                disabled: awaitingTeam, onClick: () => toggleModelLock(key),
                               }, icon(modelLocked ? 'lock' : 'unlock', 12)),
                               h('input', {
-                                id: `mcb-role-${key}`, className: 'mcb-input mcb-roleNum', type: 'number', disabled: countLocked,
-                                min: 0, max: Math.max(0, settings.projectLimit - 1), value: assigned[key],
+                                id: `mcb-role-${key}`, className: 'mcb-input mcb-roleNum', type: 'number', disabled: countLocked || awaitingTeam,
+                                min: 0, max: Math.max(0, settings.projectLimit - 1), value: awaitingTeam ? '' : assigned[key], placeholder: '—',
                                 'aria-label': labelOf(t, `team.${key}`),
-                                onChange: e => patchSettings({
+                                onChange: e => !awaitingTeam && patchSettings({
                                   customTeam: Object.assign({}, assigned, {
                                     [key]: clampInt(e.target.value, 0, Math.max(0, settings.projectLimit - 1), 0),
                                   }),
@@ -2863,7 +3116,7 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                 ),
-                h('section', { className: 'mcb-formCard' },
+                h('section', { className: 'mcb-formCard', 'data-section': 'estimate', tabIndex: -1 },
                   h('h3', null, labelOf(t, 'estimate.title')),
                   custom && mgmt.mode!=='manual' && help('mgmt.previewNote',true),
                   h('div', { 'aria-live': 'polite' },
@@ -2874,13 +3127,13 @@ window.__ModuleLoader__.load({
                         h('div', { className: 'mcb-fixRow' },
                           h('button', {
                             type: 'button', className: 'mcb-btn mcb-sm',
-                            onClick: () => setEstimateNonce(n => n + 1),
+                            onClick: retryEstimate,
                           }, icon('refresh', 12), labelOf(t, 'common.refresh')),
                           custom && h('button', {
                             type: 'button', className: 'mcb-btn mcb-sm',
                             onClick: () => patchSettings({ autoBatch: true }),
                           }, labelOf(t, 'team.fixBatch')))) :
-                        estimate ? estimate.map(row => {
+                        currentEstimate ? currentEstimate.map(row => {
                           const isCustom = row.mode === 'custom'
                           const preview = localFusionPreview(normalizeTeam(row.team || assigned), mgmt)
                           const extraSeats = typeof row.extraSeats === 'number' ? row.extraSeats : preview.extraSeats
@@ -2918,7 +3171,7 @@ window.__ModuleLoader__.load({
                           )
                         }) : labelOf(t, 'common.loading')),
                 ),
-                h('div', { className: 'mcb-settingsBottom' },
+                h('div', { className: 'mcb-settingsBottom', 'data-section': 'flow', tabIndex: -1 },
                   h('div', { className: 'mcb-stack' },
                     h('section', { className: 'mcb-formCard' },
                       h('h3', null, labelOf(t, 'settings.reuseTitle')),
@@ -2958,7 +3211,7 @@ window.__ModuleLoader__.load({
                     h('section', { className: 'mcb-formCard' },
                       h('h3', null, labelOf(t, 'settings.github')),
                       h('input', {
-                        className: 'mcb-input', value: settings.github || '',
+                        className: 'mcb-input', value: settings.github || '', 'data-section': 'github', 'aria-invalid': !!invalidRepo,
                         'aria-label': labelOf(t, 'settings.github'),
                         placeholder: labelOf(t, 'common.urlHint'),
                         onChange: e => patchSettings({ github: e.target.value }),
@@ -2982,7 +3235,7 @@ window.__ModuleLoader__.load({
                       )),
                     ),
                     help(custom ? 'team.budgetHint' : 'help.numbers', true),
-                    custom && h('strong', { style: { fontSize: 12 } }, teamText(assigned)),
+                    custom && !awaitingTeam && h('strong', { style: { fontSize: 12 } }, teamText(assigned)),
                     ...[
                       ['research', 'settings.research'],
                       ['extract', 'settings.extract'],
@@ -3000,13 +3253,22 @@ window.__ModuleLoader__.load({
                   ),
                 ),
               ),
-              tab === 'settings' && h('div',{className:'mcb-saveBar'},
-                h('div', null, help('help.save'), !custom && teamError
-                  && h('p', { role: 'alert', className: 'mcb-assignmentError', style: { marginBottom: 0 } }, teamError)),
-                h('div',{className:'mcb-row'},settingsDirty && help('settings.unsaved'),
-                  h('button',{type:'button',className:'mcb-btn','data-variant':'primary',
-                    disabled:!!busy || !settingsDirty || !!teamError || !!(settings.github && !validUrl(settings.github)),onClick:doSaveSettings},
-                    icon('check',14),labelOf(t,'settings.save'))),
+              editing && h('footer', { className: 'mcb-saveBar' },
+                h('div', null, issue ? h('div', { role: 'alert', className: 'mcb-assignmentError' },
+                  issue, ' ', (validationError || saveError) && h('button', {
+                    type: 'button', className: 'mcb-btn mcb-sm',
+                    onClick: () => showSettings(teamError ? 'team' : invalidRepo ? 'github' : custom ? 'team' : 'mode'),
+                  }, labelOf(t, 'home.fix'))) :
+                  tab === 'settings' ? help('help.save') : awaitingTeam ? teamStatus() : estimateWarning ?
+                    h('div', { role: 'status', className: 'mcb-assignmentError' }, estimateWarning, ' ',
+                      h('button', { type: 'button', className: 'mcb-btn mcb-sm', onClick: () => showSettings('estimate') },
+                        labelOf(t, 'estimate.title'))) : help('home.cost'),
+                  settingsDirty && help('settings.unsaved')),
+                h('div', { className: 'mcb-row' },
+                  h('button', { type: 'button', className: 'mcb-btn', onClick: closeWorkshop }, labelOf(t, 'common.close')),
+                  h('button', { type: 'button', className: 'mcb-btn', 'data-variant': 'primary',
+                    disabled: !!busy || loading || !data || !settingsDirty || !!validationError, onClick: doSaveSettings },
+                    icon('check', 14), labelOf(t, 'settings.save'))),
               ),
             ),
             detail && h('div', {
